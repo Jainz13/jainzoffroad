@@ -2,15 +2,16 @@ package com.jainz.offroad;
 import java.util.ArrayList; import java.util.PriorityQueue;
 /** Finds the way along the roads. Distances to one target are worked out once, then asking is cheap. */
 public final class Route {
-    private final float[] nx, nz; private final int[][] to; private final int n; private float[] D, real; private final byte[] rk; private int[] next; public float tx, tz; public boolean on;
+    private final float[] nx, nz; private final int[][] to; private final int n; private float[] D, real; private final byte[] rk; /** part of a highway, or a point where another road is tied to it */ private final boolean[] fast; private int[] next; public float tx, tz; public boolean on;
     public Route(World w) {
         int c = 0; for (float[] r : w.roads) c += r.length / 3; n = c; rk = new byte[n]; nx = new float[n]; nz = new float[n]; int[] first = new int[w.roads.length]; @SuppressWarnings("unchecked") ArrayList<Integer>[] e = new ArrayList[n]; c = 0;
         for (int i = 0; i < w.roads.length; i++) { first[i] = c; float[] r = w.roads[i]; for (int k = 0; k < r.length; k += 3) { nx[c] = r[k]; nz[c] = r[k + 1]; rk[c] = (byte) w.roadKind[i]; if (rk[c] == 2 && w.plane(World.P_WET, r[k], r[k + 1]) > .5f) rk[c] = 5; e[c] = new ArrayList<Integer>(); if (k > 0) { e[c].add(c - 1); e[c - 1].add(c); } c++; } }
         for (int i = 0; i < w.roads.length; i++) for (int end = 0; end < 2; end++) { int a = end == 0 ? first[i] : first[i] + w.roads[i].length / 3 - 1; for (int j = 0; j < w.roads.length; j++) { if (j == i) continue; int b = -1; float bd = 45 * 45; for (int k = first[j]; k < first[j] + w.roads[j].length / 3; k++) { float d = sq(nx[k] - nx[a]) + sq(nz[k] - nz[a]); if (d < bd) { bd = d; b = k; } } if (b >= 0) { e[a].add(b); e[b].add(a); } } }
+        fast = new boolean[n]; int hc = 0; int[] hi = new int[n]; for (int i = 0; i < n; i++) if (rk[i] == 3) hi[hc++] = i; for (int i = 0; i < n; i++) { fast[i] = rk[i] == 3; for (int k = 0; k < hc && !fast[i]; k++) if (sq(nx[hi[k]] - nx[i]) + sq(nz[hi[k]] - nz[i]) < 25) fast[i] = true; }
         to = new int[n][]; for (int i = 0; i < n; i++) { to[i] = new int[e[i].size()]; for (int k = 0; k < to[i].length; k++) to[i][k] = e[i].get(k); }
     }
     /** a second traveller on the same roads */
-    public Route(Route o) { n = o.n; nx = o.nx; nz = o.nz; to = o.to; rk = o.rk; }
+    public Route(Route o) { n = o.n; nx = o.nx; nz = o.nz; to = o.to; rk = o.rk; fast = o.fast; }
     private static float sq(float a) { return a * a; }
     private float len(int a, int b) { return (float) Math.sqrt(sq(nx[a] - nx[b]) + sq(nz[a] - nz[b])); }
     private int near(float x, float z) { int b = 0; float bd = 1e18f; for (int i = 0; i < n; i++) { float d = sq(nx[i] - x) + sq(nz[i] - z); if (d < bd) { bd = d; b = i; } } return b; }
@@ -31,11 +32,13 @@ public final class Route {
     private int cur = -1; private float along;      // where the traveller is: the road point last passed and metres on from it
     /** keeps the place on the road by going from point to point, never across to another leg of a hairpin; looks round afresh only far off the road */
     private int here(float x, float z) {
-        if (cur >= 0) for (int g = 0; g < 200; g++) { pb = cur; pd = sq(nx[cur] - x) + sq(nz[cur] - z) - .01f; probe(cur, -1, 12.5f, x, z); if (pb == cur) break; cur = pb; }
+        // on along the way first: in the right lane of a highway the points of a side road can be closer than those of the way
+        if (cur >= 0) { float d = sq(nx[cur] - x) + sq(nz[cur] - z); for (boolean go = true; go; ) { go = false; float l = 0; for (int k = next[cur], f = cur; k >= 0 && l < 14; f = k, k = next[k]) { l += len(f, k); float e = sq(nx[k] - x) + sq(nz[k] - z); if (e < d - .01f) { d = e; cur = k; go = true; break; } } } lane = fast[cur] && d < 81; }
+        if (cur >= 0 && !lane) for (int g = 0; g < 200; g++) { pb = cur; pd = sq(nx[cur] - x) + sq(nz[cur] - z) - .01f; probe(cur, -1, 12.5f, x, z); if (pb == cur) break; cur = pb; }
         if (cur < 0) cur = best(x, z); else if (sq(nx[cur] - x) + sq(nz[cur] - z) > 24 * 24) { int b = best(x, z); if (score(b, x, z) + (heavy ? 200 : 30) < score(cur, x, z)) cur = b; }
         int a = cur, b = next[a]; along = 0; if (b >= 0) { float ux = nx[b] - nx[a], uz = nz[b] - nz[a], l = Math.max(.01f, (float) Math.hypot(ux, uz)); along = Math.max(0, Math.min(l, ((x - nx[a]) * ux + (z - nz[a]) * uz) / l)); } return a;
     }
-    private int pb; private float pd;
+    private int pb; private float pd; private boolean lane;
     /** the closest road point within a few metres by road, so two points in one spot, as where roads meet, don't hold it up */
     private void probe(int i, int from, float room, float x, float z) { for (int k : to[i]) { if (k == from) continue; float d = sq(nx[k] - x) + sq(nz[k] - z), l = len(i, k) + 3; if (d < pd) { pd = d; pb = k; } if (l < room) probe(k, i, room - l, x, z); } }
     private float pull = 6; // on a road the way starts on that road, off the road a shorter way across is fine
@@ -44,7 +47,7 @@ public final class Route {
     public void guide(float x, float z, float[] out) { guide(x, z, out, 38); }
     public void guide(float x, float z, float[] out, float ah) {
         float s = (float) Math.hypot(tx - x, tz - z); int b = here(x, z); float side = next[b] < 0 ? 0 : off(b, x, z), l = Math.max(s, real[b] - along + Math.max(0, side - 5) + end); out[2] = l; if (l < ah || s < ah && (l < s * 1.3f + 6 || side > 12)) { out[0] = tx; out[1] = tz; if (s < ah) out[2] = s; return; }
-        float w = ah + along; while (next[b] >= 0) { int k = next[b]; float d = len(b, k); if (w < d) { out[0] = nx[b] + (nx[k] - nx[b]) * w / d; out[1] = nz[b] + (nz[k] - nz[b]) * w / d; if (rk[b] == 3 && rk[k] == 3 && l > 40) { out[0] -= (nz[k] - nz[b]) / d * 5; out[1] += (nx[k] - nx[b]) / d * 5; } return; } /* a highway has a barrier in the middle: keep to the right of it */ w -= d; b = k; } out[0] = tx; out[1] = tz;
+        float w = ah + along; while (next[b] >= 0) { int k = next[b]; float d = len(b, k); if (w < d) { out[0] = nx[b] + (nx[k] - nx[b]) * w / d; out[1] = nz[b] + (nz[k] - nz[b]) * w / d; if (fast[b] && fast[k] && l > 40) { int a = b, e = k; for (int g = 0; g < 4 && len(a, e) < 15 && next[e] >= 0 && fast[next[e]]; g++) e = next[e]; d = Math.max(.01f, len(a, e)); out[0] -= (nz[e] - nz[a]) / d * 5; out[1] += (nx[e] - nx[a]) / d * 5; } return; } /* a highway has a barrier in the middle: keep to the right of it */ w -= d; b = k; } out[0] = tx; out[1] = tz;
     }
     /** how far beside the road */
     private float off(int a, float x, float z) { int b = next[a]; float l = Math.max(.01f, len(a, b)), t = along / l; return (float) Math.hypot(nx[a] + (nx[b] - nx[a]) * t - x, nz[a] + (nz[b] - nz[a]) * t - z); }

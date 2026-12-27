@@ -20,9 +20,11 @@ final class Particles {
     }
     private float g() { return (float) r.nextGaussian(); }
     private final float[] acc = new float[8];
+    /** sparks off a steel rail, dust and chips off wood and concrete */
+    private void rub(Vehicle v, float dt) { if (v.rub < 1.5f) return; float k = Math.min(1, v.rub / 14); if (r.nextFloat() < dt * (v.dusty ? 40 : 90) * (.3f + k)) { float x = v.rubX + g() * .1f, y = v.rubY + g() * .08f, z = v.rubZ + g() * .1f; if (v.dusty) add(x, y, z, v.v[0] * .35f + g() * .4f, .5f, v.v[2] * .35f + g() * .4f, .10f, .7f, .9f, .55f, .52f, .47f, .30f, 0); else add(x, y, z, v.v[0] * .7f + g() * 1.6f, 1.2f + g(), v.v[2] * .7f + g() * 1.6f, .018f, 0, .25f + .35f * r.nextFloat(), 6f, 3.1f, .9f, 1, 1); } }
     /** thrown up by the tyres */
     void wheels(Vehicle v, float dt) {
-        float fwd = v.speed();
+        float fwd = v.speed(); rub(v, dt);
         for (int i = 0; i < 4; i++) {
             if (!v.touch[i]) continue;
             float sl = v.slip[i], as = Math.abs(sl), ws = Math.abs(v.spin[i] * v.s.R), side = Math.abs(v.latSlip[i]);

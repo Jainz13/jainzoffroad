@@ -1337,7 +1337,26 @@ def rd_pier(): box((0,0,-.35),(6.6,.95,.75),'rdconc',0); [cyl((x,0,-13),(x,0,-.6
 def rd_para():
     box((0,.05,.62),(.10,.12,1.05),'rdzinc',0); box((0,1.5,.55),(.05,.05,.60),'rdzinc',0)
     for z in(.42,.72,1.1): box((0,1.5,z),(.07,3,.07),'rdzinc',0)
-RD=(rd_lamp,rd_lamp2,rd_pole,rd_pylon,rd_wire,rd_wireh,rd_delin,rd_snowp,rd_rail,rd_median,rd_km,rd_board,rd_warn,rd_chev,rd_fence,rd_culv,rd_deck,rd_deckh,rd_pier,rd_para)
+def rd_beam(pts,mat='rdzinc'):   # the steel W along points (x, y, z at its middle)
+    pr=[(-.01,-.155),(-.06,-.105),(-.06,-.045),(-.01,-.005),(-.06,.045),(-.06,.105),(-.01,.155)]; n=len(pts); q=[(i*7+a,i*7+a+1,i*7+a+8,i*7+a+7) for i in range(n-1) for a in range(6)]
+    for o,f in((0,1),(.012,-1)): add([(x+a+o,y,z+b) for x,y,z in pts for a,b in pr],[t[::f] for t in q],mat)
+def rd_raile(): rd_beam([(0,0,.625),(.0,1.0,.56),(.0,2.1,.24),(.0,3,-.22)]); box((.09,.12,.20),(.07,.12,1.1),'rdzinc',0); box((.09,1.3,.05),(.07,.12,.75),'rdzinc',0); box((-.066,.12,.625),(.012,.05,.08),'rdred',0)
+def rd_railb(): rd_beam([(0,0,.625),(.10,.5,.61),(.30,1.1,.55),(.34,1.6,.53),(.16,2.3,.60),(0,3,.625)]); box((.13,.12,.28),(.07,.12,1.0),'rdzinc',0,(0,.10,0)); box((.33,1.45,.18),(.07,.12,.7),'rdzinc',0,(0,.5,0))
+def rd_post(x,y,h,t=0): cyl((x,y,-.6),(x+t,y,h),.095,'rdwood',7,.085)
+def rd_wood():
+    rd_post(.10,.15,.92); rd_post(.10,1.65,.92)
+    for z in(.36,.68): cyl((0,-.02,z),(0,3.02,z),.075,'rdwood',7,.075)
+    for y in(.15,1.65): box((.10,y,.80),(.21,.21,.05),'rdwhite',0)
+def rd_woode(): rd_post(.10,.15,.92); rd_post(.06,1.7,.42); cyl((0,-.02,.68),(0,3,-.10),.075,'rdwood',7,.075); cyl((0,-.02,.36),(0,1.7,.22),.075,'rdwood',7,.075); box((.10,.15,.80),(.21,.21,.05),'rdwhite',0)
+def rd_woodb():
+    rd_post(.10,.15,.90,.16); rd_post(.25,1.65,.35,.35); cyl((0,-.02,.68),(.55,1.25,.42),.075,'rdwood',7,.05); cyl((0,-.02,.36),(.35,1.0,.05),.075,'rdwood',7,.05); cyl((0,3.02,.68),(.9,1.9,.10),.075,'rdwood',7,.05); cyl((0,3.02,.36),(.3,2.2,.03),.075,'rdwood',7,.05)
+def rd_jersey(y0,y1,dx=0,rot=0):
+    prism([(-.29,-.35),(.29,-.35),(.29,.07),(.16,.27),(.11,.82),(-.11,.82),(-.16,.27),(-.29,.07)],y0,y1,'rdconc',0); PARTS[-1].data.transform(Matrix.Rotation(math.pi/2+rot,4,'Z')); PARTS[-1].data.transform(Matrix.Translation((dx,0,0)))
+def rd_block(): rd_jersey(.03,1.485); rd_jersey(1.515,2.97); box((-.135,.75,.62),(.02,.10,.12),'rdred',0); box((-.135,2.25,.62),(.02,.10,.12),'rdwhite',0)
+def rd_blockb(): rd_jersey(.03,1.485,.10,-.13); rd_jersey(1.515,2.97,.26,.09); box((.02,2.9,-.0),(.5,.3,.10),'rdconc',0)
+def rd_blocke():
+    a=[(-.29,.0),(.29,.0),(.16,.27),(.11,.82),(-.11,.82),(-.16,.27)]; add([(x,.03,z) for x,z in a]+[(x,2.95,z*.12-.08) for x,z in a]+[(-.29,.03,-.4),(.29,.03,-.4),(-.29,2.95,-.4),(.29,2.95,-.4)],[(1,7,8,2),(2,8,9,3),(3,9,10,4),(4,10,11,5),(5,11,6,0),(0,1,2,3,4,5),(13,15,7,1),(0,6,14,12)],'rdconc',smooth=False)
+RD=(rd_raile,rd_railb,rd_wood,rd_woode,rd_woodb,rd_block,rd_blockb,rd_blocke,rd_lamp,rd_lamp2,rd_pole,rd_pylon,rd_wire,rd_wireh,rd_delin,rd_snowp,rd_rail,rd_median,rd_km,rd_board,rd_warn,rd_chev,rd_fence,rd_culv,rd_deck,rd_deckh,rd_pier,rd_para)
 
 # ---- the denser map: houses, farm, forest and harbour things. Front to +Y, origin on the ground. Few triangles, since a village shows many at once.
 MP_M=dict(leaf=(.075,.16,.035,.85,0,0,0), rice=(.22,.33,.06,.85,0,0,0), plaster=(.62,.57,.47,.85,0,0,0), clad=(.30,.36,.36,.7,0,0,0), tile=(.10,.115,.14,.6,.1,0,0), tilered=(.30,.095,.055,.7,0,0,0), straw=(.52,.40,.16,.9,0,0,0), rust=(.24,.10,.045,.85,.2,0,0), concrete=(.40,.39,.37,.88,0,0,0), film=(.55,.62,.62,.35,0,0,0))
