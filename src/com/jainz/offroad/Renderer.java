@@ -273,7 +273,7 @@ final class Renderer implements World.Listener {
         // ---- light in the air
         g.glDisable(GL20.GL_DEPTH_TEST); g.glDepthMask(false); g.glDisable(GL20.GL_BLEND); g.glDisable(GL20.GL_CULL_FACE); g.glBindVertexArray(emptyVao);
         vol.fresh(); if (pVol == null || q.vol == 0) { g.glClearColor(0, 0, 0, 0); g.glClear(GL20.GL_COLOR_BUFFER_BIT); } else { common(pVol); pVol.tex("uDepth", 5, scene.depth); pVol.m("uIVP", ivp); pVol.f("uVolP", q.vol, env.volSun, lampsOn && veh != null ? env.volLamp : 0, frame % 16); tri(); }
-        if (ao != null) { ao.fresh(); pAO.use(); pAO.tex("uDepth", 5, scene.depth); pAO.m("uIVP", ivp); pAO.f("uCam", cam[0], cam[1], cam[2]); pAO.f("uP", 1f / W, 1f / H, 1 / (float) Math.tan(Math.toRadians(fov / 2)) / 2, (float) H / W); tri(); }
+        if (ao != null) { ao.fresh(); pAO.use(); pAO.tex("uDepth", 5, scene.depth); { float ty = (float) Math.tan(Math.toRadians(fov / 2)); pAO.f("uV", ty * W / H, ty, .28f, 7000); } pAO.f("uP", 1f / W, 1f / H, 1 / (float) Math.tan(Math.toRadians(fov / 2)) / 2, (float) H / W); tri(); }
         int src = scene.color; boolean moves = q.motion > 0 && pMot != null && pvp != null && !noMotion && moved();
         // ---- bloom
         pDown.use(); int in = src; int pw = W, ph = H; for (int i = 0; i < bl.length; i++) { bl[i].fresh(); pDown.tex("uT", 0, in); pDown.f("uP", 1f / pw, 1f / ph, 1.15f / env.exposure, i == 0 ? 1 : 0); tri(); in = bl[i].color; pw = bl[i].w; ph = bl[i].h; }
