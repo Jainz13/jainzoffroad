@@ -188,7 +188,8 @@ public final class World {
         Scatter s = new Scatter(); s.bx = bx; s.bz = bz; if (bx < 0 || bz < 0 || bx >= SIZE / BL || bz >= SIZE / BL) return s; java.util.Random r = new java.util.Random(bx * 7919L + bz * 104729L + 5); float[] q = new float[4]; float ox = bx * BL, oz = bz * BL; int G = 26; float gs = BL / (float) G;
         for (int a = 0; a < G; a++) for (int b = 0; b < G; b++) {
             float x = ox + (b + .1f + .8f * r.nextFloat()) * gs, z = oz + (a + .1f + .8f * r.nextFloat()) * gs, pr = r.nextFloat(), sz = .75f + .6f * r.nextFloat(), yaw = r.nextFloat() * 6.2832f, kd = r.nextFloat(), kd2 = r.nextFloat(); float d = plane(P_DENS, x, z), sa = plane(P_SAND, x, z), g = vn(x, z, 88, 21), h = vn(x, z, 41, 22);
-            float open = vn(x, z, 60, 23); d *= open > .50f ? .12f : open < -.2f ? 1.25f : 1; if (sa > .45f) d = Math.max(d, ss(.15f, .6f, h) * .11f); if (pr > d * .48f || s.n >= TCAP - 150) continue; if (road(x, z, q) && q[0] < HW[(int) q[2]] + 2.4f) continue;     // clearings, and thicker stands between them
+            float open = vn(x, z, 60, 23); d *= open > .50f ? .12f : open < -.2f ? 1.25f : 1; if (sa > .45f) d = Math.max(d, ss(.15f, .6f, h) * .11f); else if (d < .12f && plane(P_ROCK, x, z) < .5f && coarse(x, z) < 300) d = Math.max(d, ss(.12f, .65f, h) * .13f);   // copses in open country
+            if (pr > d * .48f || s.n >= TCAP - 150) continue; if (road(x, z, q) && q[0] < HW[(int) q[2]] + 2.4f) continue;     // clearings, and thicker stands between them
             float sn = plane(P_SNOW, x, z), we = plane(P_WET, x, z), y = wild(x, z), wa = waterAt(x, z); if (y < wa + .1f) continue; int t = species(g, h, kd, sn, we, sa, y, wa > .5f ? y - wa : sa > .45f && y < 7 ? 1 : 99); if (y > 190) sz *= .8f; if (t == 7 || t == 21) sz *= .8f + kd2; if ((t == 16 || t == 9 || t == 20) && road(x, z, q) && q[0] < HW[(int) q[2]] + 4.6f) sz *= .7f;
             tree(s, x, z, sz, yaw, t, y);
         }
