@@ -182,7 +182,7 @@ public final class Spec {
     /** Heavy trailers for the big loads: a low-loader with its deck between the wheels, and a flatbed on two close axles. Couplings as high as on the small one. */
     public static Spec heavyTrailer(boolean low) {
         Spec s = trailer(); s.id = low ? "tr_low" : "tr_tan"; s.name = low ? "Low-loader" : "Heavy trailer"; s.mass = low ? 1450 : 1400; s.ix = 4300; s.iy = 4700; s.iz = 1100; s.wheelbase = 1.0f; s.zFront = .30f; s.track = low ? 2.16f : 1.86f; s.R = low ? .34f : .37f; s.hubY = s.R - .62f; s.W = .34f; s.wheelI = 2.4f; s.unsprung = 75;
-        s.kF = s.kR = 30e3f; s.cF = s.cR = 3300; s.droop = .10f; s.bump = .11f; s.arbF = s.arbR = 26e3f; s.brakeN = 4600; s.drag = 1.1f; s.length = low ? 6.30f : 6.50f; s.width = low ? 2.34f : 2.16f; s.height = 1.1f; s.belly = -.24f; s.zBack = low ? -2.90f : -3.00f; s.wide = 1.7f; s.push = .55f;
+        s.kF = s.kR = 30e3f; s.cF = s.cR = 3300; s.droop = .10f; s.bump = .11f; s.arbF = s.arbR = 26e3f; s.brakeN = 4600; s.drag = 1.1f; s.length = low ? 6.30f : 6.50f; s.width = low ? 2.34f : 2.16f; s.height = 1.1f; s.belly = -.24f; s.zBack = low ? -2.90f : -3.00f; s.wide = 1.7f; s.push = .75f;
         float w = low ? .9f : 1.05f, d = low ? -.28f : .12f, f = low ? 2.05f : 2.30f, b = s.zBack; s.pts = new float[]{w, d, f, -w, d, f, w, d, b, -w, d, b, 0, -.50f, s.zBack + s.length - .5f, 0, d, 0, w, d + .1f, f, -w, d + .1f, f, w, d + .1f, b, -w, d + .1f, b, 0, d + .1f, b, w, d + .3f, 0, -w, d + .3f, 0}; return s;
     }
     /** Cab-over delivery lorry: heavy and helpless off the road. */
