@@ -2,7 +2,7 @@ package com.jainz.offroad; import java.io.*;
 /** drives whole jobs without graphics: java JobTest kind home car */
 public class JobTest {
     static float[] G=new float[3]; static World w; static Jobs j; static float T; static int fails;
-    static void run(float sec, Runnable c){ for(float t=0;t<sec;t+=1/60f){ T=t; if(((int)(t*60))%10==0){w.centre(j.me.p[0],j.me.p[2],false);} w.install(4); j.places.near(j.me.p[0],j.me.p[2]); if(c!=null)c.run(); for(int i=0;i<4;i++)j.sim.step(); j.update(1/60f); if(j.say!=null){out("    %5.1fs %s%n",t,j.say);j.say=null;} watch(); if(j.paid||rolled>4||gaveUp)return; } }
+    static void run(float sec, Runnable c){ for(float t=0;t<sec;t+=1/60f){ T=t; if(((int)(t*60))%10==0){w.centre(j.me.p[0],j.me.p[2],false);AutoTest.w=w;AutoTest.land();} w.install(4); j.places.near(j.me.p[0],j.me.p[2]); if(c!=null)c.run(); for(int i=0;i<4;i++)j.sim.step(); j.update(1/60f); if(j.say!=null){out("    %5.1fs %s%n",t,j.say);j.say=null;} watch(); if(j.paid||rolled>4||gaveUp)return; } }
     static boolean table; static int winches; static float rolled, lean, pull; static void out(String f,Object... o){ if(!table)System.out.printf(f,o); }
     /** anything on its side for a few seconds has rolled over */
     static void watch(){ float u=j.me.m[4]; if(j.trailer!=null&&j.me.trailer==j.trailer)u=Math.min(u,j.trailer.m[4]); lean=Math.min(lean,u); rolled=u<.35f?rolled+1/60f:0; if(table&&j.route.on){ if(j.left<bestLeft-4||j.left>bestLeft+400){bestLeft=j.left;bestT=T;} if(T-bestT>150)gaveUp=true; } }
