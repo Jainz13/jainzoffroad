@@ -224,7 +224,7 @@ public class OffroadGame extends ApplicationAdapter implements InputProcessor {
     private String[] rows() { return new String[]{"Picture", quals[qual].name, "Weather", WEATHER[weather], "Time of day", Env.all()[tod].name, "Steering", steerMode == 0 ? "Wheel" : "Arrows", "Sound", sound ? "On" : "Off", "Damage", damageOn ? "On" : "Off", "Speed readout", showFps ? "On" : "Off"}; }
     private void menuUi() {
         ui.rect(0, 0, ui.W, Ui.H, INK, .62f); float x = ui.W / 2 - 430; ui.text(back == DRIVE ? "Paused" : "Settings", x, 52, 60, -1, WHITE, 1); String[] s = rows(); for (int i = 0; i < 7; i++) { float y = 132 + i * 78; ui.panel(x, y, 500, 66, 18, INK, .72f); ui.text(s[i * 2], x + 24, y + 16, 30, -1, WHITE, .85f); ui.text(s[i * 2 + 1], x + 476, y + 16, 30, 1, AMBER, 1); }
-        float bx = x + 530; String[] b = back == DRIVE ? new String[]{"Resume", "Recover here", "Tow to a garage", "Garage, workshop"} : new String[]{"Back"}; for (int i = 0; i < b.length; i++) { ui.panel(bx, 140 + i * 92, 330, 78, 22, i == 0 ? AMBER : INK, i == 0 ? 1 : .8f); ui.text(b[i], bx + 165, 140 + i * 92 + 20, 34, 0, i == 0 ? INK : WHITE, 1); } ui.text("Version 0.3", bx, 640, 22, -1, WHITE, .5f);
+        float bx = x + 530; String[] b = back == DRIVE ? new String[]{"Resume", "Recover here", "Tow to a garage", "Garage, workshop"} : new String[]{"Back"}; for (int i = 0; i < b.length; i++) { ui.panel(bx, 140 + i * 92, 330, 78, 22, i == 0 ? AMBER : INK, i == 0 ? 1 : .8f); ui.text(b[i], bx + 165, 140 + i * 92 + 20, 34, 0, i == 0 ? INK : WHITE, 1); } ui.text("Version 0.4", bx, 640, 22, -1, WHITE, .5f);
     }
 
     // ------------------------------------------------------------------ fingers
