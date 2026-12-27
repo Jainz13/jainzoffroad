@@ -74,7 +74,7 @@ public final class World {
         ByteBuffer b = ByteBuffer.wrap(bo.toByteArray()).order(ByteOrder.LITTLE_ENDIAN); bo = null; b.getInt(); if (b.getInt() != NC || b.getFloat() != C) throw new IOException("map size");
         hMin = b.getFloat(); hRange = b.getFloat(); lakeY = b.getFloat(); waterMax = b.getFloat(); lakeX = b.getFloat(); lakeZ = b.getFloat(); scale = b.getFloat();
         hc = grid16(b, NC); wc = grid16(b, NP); cp = new byte[10][NP * NP]; for (byte[] p : cp) b.get(p);
-        int nr = b.getInt(); roads = new float[nr][]; roadKind = new int[nr]; for (int i = 0; i < nr; i++) { int n = b.getInt(); roadKind[i] = b.getInt(); roads[i] = new float[n * 3]; for (int k = 0; k < n * 3; k++) roads[i][k] = b.getFloat(); roads[i] = unloop(roads[i]); } wide = new float[nr][]; for (int i = 0; i < nr; i++) wide[i] = wider(roads[i], roadKind[i]);
+        int nr = b.getInt(); roads = new float[nr][]; roadKind = new int[nr]; for (int i = 0; i < nr; i++) { int n = b.getInt(); roadKind[i] = b.getInt(); roads[i] = new float[n * 3]; for (int k = 0; k < n * 3; k++) roads[i][k] = b.getFloat(); roads[i] = unjog(unloop(roads[i])); } wide = new float[nr][]; for (int i = 0; i < nr; i++) wide[i] = wider(roads[i], roadKind[i]);
         int ns = b.getInt(); sites = new Site[ns]; for (int i = 0; i < ns; i++) { Site s = new Site(); byte[] nm = new byte[16]; b.get(nm); s.name = new String(nm, "UTF-8").replace("\0", ""); s.x = b.getFloat(); s.z = b.getFloat(); s.y = b.getFloat(); s.kind = b.getInt(); sites[i] = s; }
         @SuppressWarnings("unchecked") ArrayList<Integer>[] sc = new ArrayList[SN * SN];
         for (int i = 0; i < nr; i++) for (int k = 0; k + 5 < roads[i].length; k += 3) { float[] p = roads[i]; int x0 = (int) ((Math.min(p[k], p[k + 3]) - 14) / SC), x1 = (int) ((Math.max(p[k], p[k + 3]) + 14) / SC), z0 = (int) ((Math.min(p[k + 1], p[k + 4]) - 14) / SC), z1 = (int) ((Math.max(p[k + 1], p[k + 4]) + 14) / SC); for (int z = Math.max(0, z0); z <= Math.min(SN - 1, z1); z++) for (int x = Math.max(0, x0); x <= Math.min(SN - 1, x1); x++) { if (sc[z * SN + x] == null) sc[z * SN + x] = new ArrayList<Integer>(); sc[z * SN + x].add(i << 16 | k / 3); } }
@@ -108,6 +108,13 @@ public final class World {
         int n = p.length / 3; float[] t = new float[n], o = new float[n]; if (kind == 0) return o;
         for (int i = 2; i < n - 2; i++) { double a = Math.atan2(p[i * 3] - p[i * 3 - 6], p[i * 3 + 1] - p[i * 3 - 5]) - Math.atan2(p[i * 3 + 6] - p[i * 3], p[i * 3 + 7] - p[i * 3 + 1]); t[i] = 2.6f * ss(.45f, 1.35f, (float) Math.abs(Math.atan2(Math.sin(a), Math.cos(a)))); }
         for (int i = 0; i < n; i++) for (int k = -3; k <= 3; k++) if (i + k >= 0 && i + k < n) o[i] = Math.max(o[i], t[i + k] * (1 - Math.max(0, Math.abs(k) - 1) * .33f)); return o;
+    }
+    /** short zigzags in a road (a sharp bend one way and at once back) are drawn out into a gentle S; real hairpins stay */
+    private static float[] unjog(float[] p) {
+        int n = p.length / 3; float[] t = new float[n];
+        for (int g = 0; g < 14; g++) { for (int i = 1; i < n - 1; i++) { double a = Math.atan2(p[i * 3 + 3] - p[i * 3], p[i * 3 + 4] - p[i * 3 + 1]) - Math.atan2(p[i * 3] - p[i * 3 - 3], p[i * 3 + 1] - p[i * 3 - 2]); t[i] = (float) Math.atan2(Math.sin(a), Math.cos(a)); }
+            for (int i = 6; i < n - 6; i++) { float net = 0, most = 0; for (int k = -5; k <= 5; k++) { net += t[i + k]; most = Math.max(most, Math.abs(t[i + k])); } if (most < .5f || Math.abs(net) > .95f) continue; for (int c = 0; c < 2; c++) p[i * 3 + c] += .5f * ((p[i * 3 - 3 + c] + p[i * 3 + 3 + c]) / 2 - p[i * 3 + c]); } }
+        return p;
     }
     /** A road drawn as a loop over itself has two heights in one place. Such a loop becomes a plain hairpin, and the climb is shared out along the way before and after it. */
     static float[] unloop(float[] p) {
