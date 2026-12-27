@@ -390,7 +390,7 @@ public final class Vehicle {
             }
             pillar(tx, tz, r, hw, zf, zb);
         }
-        for (float[] c : w.solids) { float ddx = c[0] - p[0], ddz = c[1] - p[2], rr = c[2] + 4; if (ddx * ddx + ddz * ddz < rr * rr) pillar(c[0], c[1], c[2], hw, zf, zb); }
+        for (float[] c : w.solids) { float ddx = c[0] - p[0], ddz = c[1] - p[2], rr = c[2] + 4; if (ddx * ddx + ddz * ddz < rr * rr) pillar(c[0], c[1], c[2], hw, zf, zb); } if (w.side != null) for (float[] c : w.side.posts(p[0], p[2])) { float ddx = c[0] - p[0], ddz = c[1] - p[2], rr = c[2] + 4; if (ddx * ddx + ddz * ddz < rr * rr) pillar(c[0], c[1], c[2], hw, zf, zb); }
     }
     private void pillar(float tx, float tz, float r, float hw, float zf, float zb) {
         // work in the plan view of the body at a height the trunk really has

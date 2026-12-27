@@ -14,7 +14,10 @@ void main(){
   if(uClip.y>.5&&(vP.y-uClip.x)*uClip.z<0.) discard;
   vec2 p=vP.xz; float dist=length(vP-uCam); plain=uQ<1&&dist>45.;
   float ww=winW(p); vec4 Z=land4(p,0.,ww),A=land4(p,1.,ww),B=land4(p,2.,ww),E=land4(p,3.,ww);
-  float snow=A.r*.75,mud=A.g,rock=A.b,pack=A.a,ice=smoothstep(.35,.65,B.r),ao=Z.b,sun=Z.a,thaw=B.g,sand=B.b,grass=B.a,tar=E.r,forest=E.b*(1.-ww);
+  float snow=A.r*.75,mud=A.g,rock=A.b,pack=A.a,ice=smoothstep(.35,.65,B.r),ao=Z.b,sun=Z.a,thaw=B.g,sand=B.b,grass=B.a,tar=E.r,forest=E.b*(1.-ww)*(1.-E.r);
+  // across the road (metres from the middle), along it (0..1..0 every 12 m), and what kind it is
+  float hwy=(1.-E.a)*step(.2,tar)*ww,sd=hwy>.5?E.g*10.:(E.g-.5)*9.,asd=abs(sd),trk=(1.-E.a)*(1.-tar)*ww,rut=trk*(1.-smoothstep(.18,.44,abs(asd-.82))),mid=trk*(1.-smoothstep(.26,.52,asd)),grv=E.a*pack*(1.-tar)*ww*(1.-smoothstep(2.7,3.1,asd));
+  grass=max(grass*(1.-rut),mid*.8*(1.-sand)*(1.-smoothstep(.03,.12,snow)));pack*=1.-mid*.8;mud=max(mud*(1.-mid*.6),rut*.42*(1.-sand)*(1.-smoothstep(.05,.2,snow)));snow*=1.-.45*rut;
   vec2 bn=(Z.rg*2.-1.)*1.5;
   // fine layer: height of ruts and how worked the ground is
   float fw=vFine; vec2 fg=vec2(0.); float churn=0.,press=0.,conv=0.;
@@ -43,9 +46,22 @@ void main(){
   if(wa>.01){mediump vec4 a2,n1;float cv=clamp(max(churn*1.2,pack),0.,1.);vec2 hp=hop;hop=patchId*vec2(.5,-1./11.);ground(6.,.21,a2,n1);hop=hp;vec3 sc=a2.rgb*mix(.86,1.12,big)*mix(vec3(1.),vec3(.88,.86,.84),cv);alb=mix(alb,sc,wa);dt=mix(dt,vec3((n1.xy*2.-1.)*(1.-cv*.8),a2.a),wa);rough=mix(rough,n1.z,wa);mao=mix(mao,mix(n1.w,1.,cv),wa);}
   float pan=uQ>0?wa*smoothstep(.60,.68,big+(nz.r-.5)*.15)*(1.-smoothstep(.01,.05,slope))*(1.-churn)*(1.-pack):0.; // clay flats between the dunes
   if(pan>.01){mediump vec4 a2,n1;ground(11.,.24,a2,n1);alb=mix(alb,a2.rgb*vec3(1.25,1.15,1.),pan);dt=mix(dt,vec3(n1.xy*2.-1.,a2.a),pan);rough=mix(rough,n1.z,pan);mao=mix(mao,n1.w,pan);}
-  float wp=pack*(1.-tar)*(1.-.75*sand); if(wp>.05){mediump vec4 a2,n1;ground(10.,.50,a2,n1);vec3 gv=a2.rgb*.80+vec3(.045,.038,.030);alb=mix(alb,gv,wp);dt=mix(dt,vec3(n1.xy*2.-1.,a2.a),wp);rough=mix(rough,.88,wp);mao=mix(mao,n1.w,wp);}
-  float wt=smoothstep(.35,.62,tar);
-  if(wt>.01){mediump vec4 a2,n1;lay(8.,p*.30,dx*.30,dy*.30,a2,n1);vec3 tc=a2.rgb*mix(.75,1.2,nz.b);float sd=(E.g-.5)*16.,wear=smoothstep(.34,.60,n2.g*.6+nz.r*.4)*ww;float ln=(1.-smoothstep(.055,.095,abs(abs(sd)-3.05)))+(1.-smoothstep(.055,.095,abs(sd)));tc=mix(tc,vec3(.42,.41,.38),clamp(ln,0.,1.)*wear*.8*(1.-smoothstep(60.,160.,dist)));tc*=1.-.22*(1.-smoothstep(.2,.8,abs(abs(sd)-1.5)));alb=mix(alb,tc,wt);dt=mix(dt,vec3(n1.xy*2.-1.,a2.a),wt);rough=mix(rough,n1.z,wt);mao=mix(mao,n1.w,wt);}
+  float wp=pack*(1.-tar)*(1.-.75*sand); if(wp>.05){mediump vec4 a2,n1;ground(10.,.50,a2,n1);vec3 gv=a2.rgb*.80+vec3(.045,.038,.030);alb=mix(alb,gv,wp);dt=mix(dt,vec3(n1.xy*2.-1.,a2.a),wp);rough=mix(rough,.88,wp);mao=mix(mao,n1.w,wp);
+    // gravel: two swept tracks, loose stones between and at the edge, damp hollows
+    if(grv>.01){float tr=1.-smoothstep(.15,.50,abs(asd-.82));alb*=mix(1.,mix(1.16,.80,tr),grv);dt.xy*=1.-.45*tr*grv;alb=mix(alb,alb*vec3(.55,.50,.45),grv*smoothstep(.56,.70,n2.b*.5+nz.r*.5)*.6);}}
+  float broke=(1.-hwy)*smoothstep(3.05,3.75,asd)*ww; float wt=smoothstep(.35,.62,tar-broke*smoothstep(.40,.66,n2.g*.6+n2.r*.4)*.8);
+  if(wt>.01){mediump vec4 a2,n1;float ts=hwy>.5?.62:.30;lay(8.,p*ts,dx*ts,dy*ts,a2,n1);vec3 tc=a2.rgb*mix(.75,1.2,nz.b);float px=dist*.0011,al=E.b,near1=1.-smoothstep(60.,200.,dist),wear=mix(smoothstep(.34,.60,n2.g*.6+nz.r*.4),smoothstep(.22,.40,n2.g*.6+nz.r*.4),hwy)*ww,ln=0.;
+    float nb1=1.;
+    if(hwy>.5){ // smooth dark tarmac: solid lines at the edges, broken ones between the lanes, a joint every 12 m, concrete under the barrier
+      tc=mix(tc,vec3(dot(tc,vec3(.333)))*vec3(1.,1.,1.03),.6)*.86;ln=1.-smoothstep(.07,.10+px,abs(asd-7.35));ln+=1.-smoothstep(.07,.10+px,abs(asd-1.10));ln+=(1.-smoothstep(.06,.09+px,abs(asd-4.22)))*smoothstep(.60,.64,al);
+      tc*=1.-.13*(1.-smoothstep(.25,.75,abs(abs(asd-mix(2.66,5.80,step(4.22,asd)))-.80)));tc*=1.-.5*(1.-smoothstep(.006,.014,min(al,1.-al)))*near1;
+      tc=mix(tc,vec3(.24,.235,.22)*(.8+.4*n2.r),1.-smoothstep(.62,.70,asd));nb1=.55;
+      float pt=smoothstep(.62,.64,texture(uNoise,p*.011+.37).g);tc*=1.-.28*pt;}
+    else{ // an older road: cracks sealed with tar, darker repairs, dashes in the middle
+      ln=(1.-smoothstep(.05,.08+px,abs(asd-3.05)))+(1.-smoothstep(.05,.08+px,asd))*smoothstep(.46,.52,al);tc*=1.-.22*(1.-smoothstep(.2,.8,abs(asd-1.5)));
+      float pt=smoothstep(.60,.615,texture(uNoise,p*.017).g);tc=mix(tc,tc*.55+.004,pt*.8);nb1=1.-.4*pt;
+      if(dist<55.){float c1=texture(uNoise,p*.045+n2.rg*.02).r,c2=texture(uNoise,p*.083+.5).b;float cr=(1.-smoothstep(.004,.013,abs(c1-.5)))*smoothstep(.45,.6,nz.g)+(1.-smoothstep(.004,.012,abs(c2-.47)))*smoothstep(.5,.62,nz.r)*.8;tc*=1.-.62*clamp(cr,0.,1.)*(1.-smoothstep(20.,55.,dist));}}
+    tc=mix(tc,vec3(.46,.45,.42),clamp(ln,0.,1.)*wear*.85*near1);alb=mix(alb,tc,wt);dt=mix(dt,vec3((n1.xy*2.-1.)*nb1,a2.a),wt);rough=mix(rough,mix(n1.z,.62,hwy*.6),wt);mao=mix(mao,mix(n1.w,1.,hwy*.5),wt);}
   float wm=smoothstep(.12,.55,mud+(nz.r-.5)*.5)*(1.-.9*wt);
   if(wm>.01){mediump vec4 a2,n1;ground(2.,.30,a2,n1); float crk=uQ>0?(1.-smoothstep(.12,.34,thaw+churn*.6+uWx.y))*smoothstep(.45,.6,nz.b*.5+nz.a*.5):0.; if(crk>.01){mediump vec4 a3,n3;ground(11.,.30,a3,n3);a2=mix(a2,vec4(a3.rgb*.62,.6+.4*a3.a),crk);n1=mix(n1,n3,crk);} wet=clamp(thaw*.7+churn*.6+(.45-a2.a)*1.2,0.,1.)*wm; alb=mix(alb,a2.rgb*(1.-.35*wet),wm);dt=mix(dt,vec3(n1.xy*2.-1.,a2.a),wm);rough=mix(rough,n1.z-.45*wet,wm);mao=mix(mao,n1.w,wm);}
   float gr=uQ>0?smoothstep(.05,.24,rock+slope*.35+(nz.r-.5)*.22)*(1.-tar)*(1.-pack):0.; // loose stones around rock and below steep ground

@@ -24,6 +24,9 @@ vec3 runs(vec2 p){vec2 g=p*vec2(24.,3.6);float c=floor(g.x),i=hash12(vec2(c,3.7)
 void main(){
   if(uClip.y>.5&&(vP.y-uClip.x)*uClip.z<0.) discard;
   vec3 N=normalize(vN),V=normalize(uCam-vP); int k=int(vX.z+.5); vec3 alb=vC.rgb*vC.rgb; float rough=vX.x,metal=vX.y,ao=vC.a; vec3 em=vec3(0.); float sss=0.;
+#ifdef ROAD
+  if(dot(N,V)<0.)N=-N;
+#endif
   vec4 mb=mapB(vP.xz); float sun=mix(1.,mb.b,uInMap);
 #ifdef ROCK
   vec3 an=abs(N);vec2 q=an.y>.6?vO.xz:(an.x>an.z?vO.zy:vO.xy);vec4 ta=texture(uGA,vec3(q*.42,3.)),tn=texture(uGN,vec3(q*.42,3.));alb=ta.rgb*ta.rgb*1.05;rough=tn.z;
@@ -53,9 +56,11 @@ void main(){
       if(k==5)em=vec3(1.,.33,.02)*uLampOn.x*(.06+.28*gl)*cell;
       if(k==6)em=vec3(1.,.97,.92)*uLampOn.w*(.3+1.3*gl+core*8.)*cell;}
     coat=1.;}
+  if(k==13)em=vec3(1.,.74,.42)*max(0.,uLitP.x)*9.;
+  if(k==14&&uHC.r>0.){vec3 t=vP-uHP[0];float r2=dot(t,t),r=sqrt(r2);em+=alb*uHC*beam(t,r)*4./(6.+r2*.10)*max(dot(N,V),0.);}   // foil that throws lamp light back
   if(k==8){em=vec3(1.,.52,.18)*2.6;}
   if(k==11)em=vec3(.020,.046,.055)*step(.001,uLampOn.x);
-  bool cabin=k>=10; bool in_=k==2&&dot(N,V)<0.;if(in_)N=-N;
+  bool cabin=k>=10&&k<13; bool in_=k==2&&dot(N,V)<0.;if(in_)N=-N;
   // dirt climbs from the sills, snow sits on what faces up
   float aw=min(length(vO.zy-uArch.xz),length(vO.zy-uArch.yz)),arch=uTurn>0.?0.:1.-smoothstep(uArch.w*.95,uArch.w*1.9,aw);
   float low=clamp(.62-vO.y*.95+uTurn+arch*.45,0.,1.4); float pat=no.r*.55+no.g*.35+no2.b*.2;

@@ -29,8 +29,11 @@ public final class World {
     public short[] hc; public float hMin, hRange, waterMax; public short[] wc; public byte[][] cp;   // cp: snow mud rock ice wet sand grass dens ao sun
     public static final int P_SNOW = 0, P_MUD = 1, P_ROCK = 2, P_ICE = 3, P_WET = 4, P_SAND = 5, P_GRASS = 6, P_DENS = 7, P_AO = 8, P_SUN = 9;
     public float lakeY, lakeX, lakeZ, scale;
-    public float[][] roads; public int[] roadKind;                         // x,z,y per point; 0 sealed, 1 gravel, 2 trail
-    static final float[] HW = {3.7f, 2.9f, 2.2f};
+    public float[][] roads; public int[] roadKind;                         // x,z,y per point; 0 sealed, 1 gravel, 2 trail, 3 highway, 4 side track
+    static final float[] HW = {3.7f, 2.9f, 2.2f, 8f, 1.5f}, BIAS = {0, .8f, 1.6f, -4.3f, 1.9f};   // half widths; where two roads meet the lower distance plus bias wins
+    static boolean paved(int k) { return k == 0 || k == 3; } static boolean rutted(int k) { return k == 2 || k == 4; }
+    /** metres along each road up to each point; bridges per road: from, to (metres along), level of the ground below */
+    public float[][] run; public float[][][] bridge; public Roadside side;
     public static final class Site { public String name; public float x, z, y; public int kind; }
     public Site[] sites;
     private int[][] segCell; private static final int SC = 64, SN = SIZE / SC;   // road pieces by 64 m square, packed road<<16|index
@@ -39,7 +42,7 @@ public final class World {
     public final float[] h = new float[WN * WN];
     public final byte[] snow = new byte[WN * WN], mud = new byte[WN * WN], rock = new byte[WN * WN], packed = new byte[WN * WN], ice = new byte[WN * WN], ao = new byte[WN * WN], sun = new byte[WN * WN], thaw = new byte[WN * WN], sand = new byte[WN * WN], grass = new byte[WN * WN], tar = new byte[WN * WN];
     final int[] have = new int[BW * BW]; public volatile float cx = -1e6f, cz = -1e6f;
-    public static final class Block { int bx, bz; final float[] h = new float[BL * BL]; final byte[][] p = new byte[11][BL * BL]; final byte[] g = new byte[BL * BL * 16]; }
+    public static final class Block { int bx, bz; final float[] h = new float[BL * BL]; final byte[][] p = new byte[11][BL * BL]; final byte[] g = new byte[BL * BL * 16]; float[] low; /* what is drawn where a bridge spans the ground */ }
     final ConcurrentLinkedQueue<Block> done = new ConcurrentLinkedQueue<Block>(), spare = new ConcurrentLinkedQueue<Block>(); private final ConcurrentHashMap<Integer, Boolean> asked = new ConcurrentHashMap<Integer, Boolean>(); private ThreadPoolExecutor pool;
 
     // trees and boulders, 16 x 16 blocks around the player
@@ -74,17 +77,19 @@ public final class World {
     /** strong enough for the winch rope? */
     public static boolean holds(float[] t, int i) { int k = (int) t[i + 4]; return k != 4 && k != 7 && k != 10 && k < 21 && t[i + 2] >= .61f; }
 
+    /** for tests: x treats a sealed road as a highway and a trail as a side track, read in turn for each road */
+    private static final String TESTKINDS = System.getProperty("offroad.kinds");
     public void load(InputStream in) throws IOException {
         GZIPInputStream g = new GZIPInputStream(in, 1 << 16); ByteArrayOutputStream bo = new ByteArrayOutputStream(22 << 20); byte[] t = new byte[1 << 16]; int r; while ((r = g.read(t)) > 0) bo.write(t, 0, r); g.close();
         ByteBuffer b = ByteBuffer.wrap(bo.toByteArray()).order(ByteOrder.LITTLE_ENDIAN); bo = null; b.getInt(); if (b.getInt() != NC || b.getFloat() != C) throw new IOException("map size");
         hMin = b.getFloat(); hRange = b.getFloat(); lakeY = b.getFloat(); waterMax = b.getFloat(); lakeX = b.getFloat(); lakeZ = b.getFloat(); scale = b.getFloat();
         hc = grid16(b, NC); wc = grid16(b, NP); cp = new byte[10][NP * NP]; for (byte[] p : cp) b.get(p);
-        int nr = b.getInt(); roads = new float[nr][]; roadKind = new int[nr]; for (int i = 0; i < nr; i++) { int n = b.getInt(); roadKind[i] = b.getInt(); roads[i] = new float[n * 3]; for (int k = 0; k < n * 3; k++) roads[i][k] = b.getFloat(); roads[i] = unjog(unloop(roads[i])); } wide = new float[nr][]; for (int i = 0; i < nr; i++) wide[i] = wider(roads[i], roadKind[i]);
+        int nr = b.getInt(); roads = new float[nr][]; roadKind = new int[nr]; for (int i = 0; i < nr; i++) { int n = b.getInt(); roadKind[i] = b.getInt(); roads[i] = new float[n * 3]; for (int k = 0; k < n * 3; k++) roads[i][k] = b.getFloat(); roads[i] = unjog(unloop(roads[i])); if (TESTKINDS != null && TESTKINDS.length() > 0) roadKind[i] = TESTKINDS.charAt(i % TESTKINDS.length()) == 'x' ? roadKind[i] == 0 ? 3 : roadKind[i] == 2 ? 4 : roadKind[i] : roadKind[i]; } run = new float[nr][]; for (int i = 0; i < nr; i++) { float[] p = roads[i], a = new float[p.length / 3]; for (int k = 1; k < a.length; k++) a[k] = a[k - 1] + (float) Math.hypot(p[k * 3] - p[k * 3 - 3], p[k * 3 + 1] - p[k * 3 - 2]); run[i] = a; } wide = new float[nr][]; for (int i = 0; i < nr; i++) wide[i] = wider(roads[i], roadKind[i]);
         int ns = b.getInt(); sites = new Site[ns]; for (int i = 0; i < ns; i++) { Site s = new Site(); byte[] nm = new byte[16]; b.get(nm); s.name = new String(nm, "UTF-8").replace("\0", ""); s.x = b.getFloat(); s.z = b.getFloat(); s.y = b.getFloat(); s.kind = b.getInt(); sites[i] = s; }
         @SuppressWarnings("unchecked") ArrayList<Integer>[] sc = new ArrayList[SN * SN];
-        for (int i = 0; i < nr; i++) for (int k = 0; k + 5 < roads[i].length; k += 3) { float[] p = roads[i]; int x0 = (int) ((Math.min(p[k], p[k + 3]) - 14) / SC), x1 = (int) ((Math.max(p[k], p[k + 3]) + 14) / SC), z0 = (int) ((Math.min(p[k + 1], p[k + 4]) - 14) / SC), z1 = (int) ((Math.max(p[k + 1], p[k + 4]) + 14) / SC); for (int z = Math.max(0, z0); z <= Math.min(SN - 1, z1); z++) for (int x = Math.max(0, x0); x <= Math.min(SN - 1, x1); x++) { if (sc[z * SN + x] == null) sc[z * SN + x] = new ArrayList<Integer>(); sc[z * SN + x].add(i << 16 | k / 3); } }
+        for (int i = 0; i < nr; i++) for (int k = 0; k + 5 < roads[i].length; k += 3) { float[] p = roads[i]; int x0 = (int) ((Math.min(p[k], p[k + 3]) - 18) / SC), x1 = (int) ((Math.max(p[k], p[k + 3]) + 18) / SC), z0 = (int) ((Math.min(p[k + 1], p[k + 4]) - 18) / SC), z1 = (int) ((Math.max(p[k + 1], p[k + 4]) + 18) / SC); for (int z = Math.max(0, z0); z <= Math.min(SN - 1, z1); z++) for (int x = Math.max(0, x0); x <= Math.min(SN - 1, x1); x++) { if (sc[z * SN + x] == null) sc[z * SN + x] = new ArrayList<Integer>(); sc[z * SN + x].add(i << 16 | k / 3); } }
         segCell = new int[SN * SN][]; for (int i = 0; i < sc.length; i++) if (sc[i] != null) { segCell[i] = new int[sc[i].size()]; for (int k = 0; k < segCell[i].length; k++) segCell[i][k] = sc[i].get(k); }
-        java.util.Arrays.fill(have, -1); java.util.Arrays.fill(tHave, -1); makeDetail();
+        java.util.Arrays.fill(have, -1); java.util.Arrays.fill(tHave, -1); makeDetail(); findBridges(); side = new Roadside(this);
         pool = new ThreadPoolExecutor(2, 2, 1, TimeUnit.SECONDS, new LinkedBlockingQueue<Runnable>(), new java.util.concurrent.ThreadFactory() { public Thread newThread(Runnable q) { Thread th = new Thread(q, "land"); th.setDaemon(true); th.setPriority(Thread.NORM_PRIORITY - 1); return th; } });
     }
     private static short[] grid16(ByteBuffer b, int n) { byte[] lo = new byte[n * n], hi = new byte[n * n]; b.get(lo); b.get(hi); short[] o = new short[n * n]; for (int z = 0, i = 0; z < n; z++) { int v = 0; for (int x = 0; x < n; x++, i++) { v = (v + (lo[i] & 255) + ((hi[i] & 255) << 8)) & 0xffff; o[i] = (short) v; } } return o; }
@@ -112,7 +117,7 @@ public final class World {
     private float[][] wide;
     /** metres added to both sides of a gravel road or trail in tight bends, so there is room to turn */
     private static float[] wider(float[] p, int kind) {
-        int n = p.length / 3; float[] t = new float[n], o = new float[n]; if (kind == 0) return o;
+        int n = p.length / 3; float[] t = new float[n], o = new float[n]; if (paved(kind)) return o;
         for (int i = 2; i < n - 2; i++) { double a = Math.atan2(p[i * 3] - p[i * 3 - 6], p[i * 3 + 1] - p[i * 3 - 5]) - Math.atan2(p[i * 3 + 6] - p[i * 3], p[i * 3 + 7] - p[i * 3 + 1]); t[i] = 2.6f * ss(.45f, 1.35f, (float) Math.abs(Math.atan2(Math.sin(a), Math.cos(a)))); }
         for (int i = 0; i < n; i++) for (int k = -3; k <= 3; k++) if (i + k >= 0 && i + k < n) o[i] = Math.max(o[i], t[i + k] * (1 - Math.max(0, Math.abs(k) - 1) * .33f)); return o;
     }
@@ -141,30 +146,52 @@ public final class World {
         for (int s : segCell[cz * SN + cx]) { float[] p = roads[s >> 16]; int k = (s & 0xffff) * 3; float ax = p[k], az = p[k + 1], bx = p[k + 3] - ax, bz = p[k + 4] - az, l2 = bx * bx + bz * bz, t = l2 > 0 ? ((x - ax) * bx + (z - az) * bz) / l2 : 0; t = t < 0 ? 0 : t > 1 ? 1 : t; float dx = x - ax - bx * t, dz = z - az - bz * t, d = dx * dx + dz * dz; if (d < best) { best = d; out[1] = p[k + 2] + (p[k + 5] - p[k + 2]) * t; out[2] = roadKind[s >> 16]; out[3] = bx * dz - bz * dx > 0 ? 1 : -1; } }
         out[0] = (float) Math.sqrt(best); return best < 400;
     }
+    /** metres this road is wider here, in a bend */
+    float extra(int i, int k) { return wide[i][Math.min(k, wide[i].length - 1)]; }
+    /** no road, with this much room beside its edge, at this spot */
+    boolean clear(float x, float z, float room) {
+        int cx = (int) (x / SC), cz = (int) (z / SC); if (cx < 0 || cz < 0 || cx >= SN || cz >= SN) return false; if (segCell[cz * SN + cx] == null) return true;
+        for (int s : segCell[cz * SN + cx]) { int i = s >> 16, k = s & 0xffff; float[] p = roads[i]; float ax = p[k * 3], az = p[k * 3 + 1], bx = p[k * 3 + 3] - ax, bz = p[k * 3 + 4] - az, l2 = bx * bx + bz * bz, t = l2 > 0 ? ((x - ax) * bx + (z - az) * bz) / l2 : 0; t = t < 0 ? 0 : t > 1 ? 1 : t; float dx = x - ax - bx * t, dz = z - az - bz * t, m = HW[roadKind[i]] + wide[i][k] + room; if (dx * dx + dz * dz < m * m) return false; } return true;
+    }
+    /** height of the finished land beside a road, near enough to stand things on */
+    float stand(float x, float z, float[] q) { float y = wild(x, z); if (!road(x, z, q)) return y; float hw = HW[(int) q[2]], c = q[2] == 3 ? 1 - ss(hw + 1.6f, hw + 7, q[0]) : 1 - ss(hw + .5f, hw + 5, q[0]); return y * (1 - c) + q[1] * c; }
+    /** roads go over water and gullies on a deck where the ground on both sides lies well below them */
+    private void findBridges() {
+        bridge = new float[roads.length][][]; for (int i = 0; i < roads.length; i++) { int kd = roadKind[i]; if (rutted(kd)) continue; float[] p = roads[i]; int n = p.length / 3, from = -1; float bed = 0; ArrayList<float[]> o = new ArrayList<float[]>();
+            for (int k = 3; k < n - 3; k++) { float x = p[k * 3], z = p[k * 3 + 1], y = p[k * 3 + 2], ux = p[k * 3 + 3] - p[k * 3 - 3], uz = p[k * 3 + 4] - p[k * 3 - 2], l = Math.max(.01f, (float) Math.hypot(ux, uz)), off = HW[kd] + 14; float a = coarse(x + uz / l * off, z - ux / l * off), b = coarse(x - uz / l * off, z + ux / l * off), w = waterAt(x, z), hi = Math.max(a, b); boolean site = false; for (Site s : sites) if (Math.hypot(s.x - x, s.z - z) < 60) site = true;
+                boolean on = !site && wide[i][k] < .1f && plane(P_ICE, x, z) < .1f && y - hi > 1.5f && (w > hi + .3f && w < y - .5f || y - hi > 3.4f); if (on) { if (from < 0) { from = k; bed = 1e9f; } bed = Math.min(bed, Math.min(Math.min(a, b), w > hi ? w - 1.2f : 1e9f)); }
+                if ((!on || k == n - 4) && from >= 0) { int len = k - from; if (len >= 2 && len <= 22) o.add(new float[]{run[i][from] - 5, run[i][k - 1] + 5, bed}); from = -1; } }
+            if (o.size() > 0) bridge[i] = o.toArray(new float[0][]); }
+    }
 
     // ------------------------------------------------------------------ making one block of 1 m land
     private Block make(int bx, int bz) {
         Block k = spare.poll(); if (k == null) k = new Block(); k.bx = bx; k.bz = bz; int M = BL + 2; float[] H = new float[M * M], D = new float[M * M], PH = new float[M * M]; byte[] K = new byte[M * M]; float[] SD = new float[M * M], WP = new float[M * M]; java.util.Arrays.fill(D, 1e6f); float ox = bx * BL - 1, oz = bz * BL - 1;
         // roads first: distance to the middle line
-        int c0 = (int) Math.floor(ox / SC), c1 = (int) Math.floor((ox + M) / SC), d0 = (int) Math.floor(oz / SC), d1 = (int) Math.floor((oz + M) / SC); boolean any = false; final float R = 10.5f;
-        for (int cz = Math.max(0, d0); cz <= Math.min(SN - 1, d1); cz++) for (int cx = Math.max(0, c0); cx <= Math.min(SN - 1, c1); cx++) { int[] L = segCell[cz * SN + cx]; if (L == null) continue; for (int s : L) { int kd = roadKind[s >> 16]; float[] p = roads[s >> 16]; int q = (s & 0xffff) * 3; float ax = p[q], az = p[q + 1], ux = p[q + 3] - ax, uz = p[q + 4] - az, l2 = Math.max(.01f, ux * ux + uz * uz); int x0 = Math.max(0, (int) (Math.min(ax, ax + ux) - R - ox)), x1 = Math.min(M - 1, (int) (Math.max(ax, ax + ux) + R - ox) + 1), z0 = Math.max(0, (int) (Math.min(az, az + uz) - R - oz)), z1 = Math.min(M - 1, (int) (Math.max(az, az + uz) + R - oz) + 1); float bias = kd * .8f - wide[s >> 16][s & 0xffff]; for (int z = z0; z <= z1; z++) for (int x = x0; x <= x1; x++) { float px = ox + x - ax, pz = oz + z - az, t = (px * ux + pz * uz) / l2; t = t < 0 ? 0 : t > 1 ? 1 : t; float dx = px - ux * t, dz = pz - uz * t, d = (float) Math.sqrt(dx * dx + dz * dz) + bias; int i = z * M + x; float g = dx * dx + dz * dz + .6f; g = 1 / (g * g); PH[i] += (p[q + 2] + (p[q + 5] - p[q + 2]) * t) * g; WP[i] += g; if (d < D[i]) { D[i] = d; K[i] = (byte) kd; SD[i] = ux * dz - uz * dx > 0 ? d - bias : bias - d; any = true; } } } }
+        int c0 = (int) Math.floor(ox / SC), c1 = (int) Math.floor((ox + M) / SC), d0 = (int) Math.floor(oz / SC), d1 = (int) Math.floor((oz + M) / SC); boolean any = false; float[] AL = new float[M * M], VH = null; k.low = null; int[] RD = new int[M * M];
+        for (int cz = Math.max(0, d0); cz <= Math.min(SN - 1, d1); cz++) for (int cx = Math.max(0, c0); cx <= Math.min(SN - 1, c1); cx++) { int[] L = segCell[cz * SN + cx]; if (L == null) continue; for (int s : L) { int kd = roadKind[s >> 16]; final float R = kd == 3 ? 16 : 10.5f; float[] p = roads[s >> 16]; float along = run[s >> 16][s & 0xffff], sl = run[s >> 16][(s & 0xffff) + 1] - along; int q = (s & 0xffff) * 3; float ax = p[q], az = p[q + 1], ux = p[q + 3] - ax, uz = p[q + 4] - az, l2 = Math.max(.01f, ux * ux + uz * uz); int x0 = Math.max(0, (int) (Math.min(ax, ax + ux) - R - ox)), x1 = Math.min(M - 1, (int) (Math.max(ax, ax + ux) + R - ox) + 1), z0 = Math.max(0, (int) (Math.min(az, az + uz) - R - oz)), z1 = Math.min(M - 1, (int) (Math.max(az, az + uz) + R - oz) + 1); float bias = BIAS[kd] - wide[s >> 16][s & 0xffff]; for (int z = z0; z <= z1; z++) for (int x = x0; x <= x1; x++) { float px = ox + x - ax, pz = oz + z - az, t = (px * ux + pz * uz) / l2; t = t < 0 ? 0 : t > 1 ? 1 : t; float dx = px - ux * t, dz = pz - uz * t, d = (float) Math.sqrt(dx * dx + dz * dz) + bias; int i = z * M + x; float g = dx * dx + dz * dz + .6f; g = 1 / (g * g); PH[i] += (p[q + 2] + (p[q + 5] - p[q + 2]) * t) * g; WP[i] += g; if (d < D[i]) { D[i] = d; K[i] = (byte) kd; RD[i] = s >> 16; AL[i] = along + sl * t; SD[i] = ux * dz - uz * dx > 0 ? d - bias : bias - d; any = true; } } } }
         Site near = null; for (Site s : sites) if (Math.abs(s.x - ox - 64) < 120 && Math.abs(s.z - oz - 64) < 120) near = s;
         for (int z = 0; z < M; z++) for (int x = 0; x < M; x++) {
             int i = z * M + x; float wx = ox + x, wz = oz + z; float px = Math.min(NP - 1.001f, Math.max(0, (wx - 2) / 8)), pz = Math.min(NP - 1.001f, Math.max(0, (wz - 2) / 8)); int ix = (int) px, iz = (int) pz, pi = iz * NP + ix; px -= ix; pz -= iz; float rk = at(cp[P_ROCK], pi, px, pz), sn = at(cp[P_SNOW], pi, px, pz), sa = at(cp[P_SAND], pi, px, pz), we = at(cp[P_WET], pi, px, pz), mu = at(cp[P_MUD], pi, px, pz), gr = at(cp[P_GRASS], pi, px, pz), ic = at(cp[P_ICE], pi, px, pz), pk = 0, ta = 0; float cy = coarse(wx, wz), wl = waterAt(wx, wz); float dry = ss(0, 1.5f, cy - wl + .6f);
             float n1 = vn(wx, wz, 23, 11), n2 = vn(wx, wz, 7, 12); float y = cy + relief(wx, wz, rk, sn, sa, we) * dry; float ry = 0; if (near != null) { float d = (float) Math.hypot(wx - near.x, wz - near.z); float w = 1 - ss(24, 40, d); y = y * (1 - w) + near.y * w; pk = (1 - ss(19, 25, d + n2 * 2)) * .85f; ry = pk; }
             if (any && D[i] < 1e5f) {
-                int kd = K[i]; float hw = HW[kd], d = D[i] - kd * .8f, core = 1 - ss(hw + .5f, hw + 5, d); float ph = PH[i] / WP[i]; if (kd == 0) ph += .05f - .015f * d; else { float a = Math.abs(d - .82f); ph += (1 - ss(.15f, .55f, a)) * -(kd == 2 ? .10f : .035f) + (kd == 2 ? .10f * n2 + .07f * vn(wx, wz, 3.1f, 13) : .025f * n2); } y = y * (1 - core) + ph * core;
-                float on = 1 - ss(hw - .3f, hw + .5f, d + (kd == 0 ? 0 : n2 * .4f)); 
-                if (kd == 0) { ta = on; sn *= 1 - .90f * on; mu *= 1 - .95f * on; sa *= 1 - .93f * on + .0f; pk = Math.max(pk * (1 - on), (1 - ss(hw + .2f, hw + 1.5f, d)) * (1 - on) * .8f); }
+                int kd = K[i]; float hw = HW[kd], d = D[i] - BIAS[kd], core = kd == 3 ? 1 - ss(hw + 1.6f, hw + 7, d) : 1 - ss(hw + .5f, hw + 5, d); boolean tm = paved(kd), rut = rutted(kd); float ph = PH[i] / WP[i]; if (tm) ph += kd == 3 ? .09f - .012f * d : .05f - .015f * d; else { float a = Math.abs(d - .82f); ph += (1 - ss(.15f, .75f, a)) * (rut ? -.03f : -.01f) + (rut ? .05f * n2 + .05f * vn(wx, wz, 3.1f, 13) : .02f * n2); }
+                float[] br = null; if (bridge[RD[i]] != null) for (float[] c : bridge[RD[i]]) if (AL[i] > c[0] && AL[i] < c[1]) br = c;
+                if (br != null) { float e = ss(0, 5, AL[i] - br[0]) * ss(0, 5, br[1] - AL[i]), bed = br[2] + .35f * n1 + Math.max(0, d - hw - 7) * .7f, yl = y + (Math.min(y, bed) - y) * e; y = y * (1 - core) + ph * core; float ow = y + (Math.min(y, yl) - y) * e; if (e > .02f) { if (VH == null) { VH = new float[M * M]; java.util.Arrays.fill(VH, 1e9f); } VH[i] = ow; if (d > hw + 1.1f) y = ow; } }
+                else y = y * (1 - core) + ph * core;
+                float on = 1 - ss(hw - .3f, hw + .5f, d + (tm ? 0 : n2 * .4f)); 
+                if (tm) { ta = on; sn *= 1 - .90f * on; mu *= 1 - .95f * on; sa *= 1 - .93f * on + .0f; pk = Math.max(pk * (1 - on), (1 - ss(hw + .2f, hw + (kd == 3 ? 2.4f : 1.5f), d)) * (1 - on) * .8f); }
                 else if (kd == 1) { pk = Math.max(pk, on); sn *= 1 - .84f * on; mu *= 1 - (we > .4f ? .5f : .75f) * on; sa *= 1 - .88f * on; mu = Math.max(mu, on * (1 - sn * 3) * (1 - sa) * ss(.35f, .9f, n1) * .65f); }
                 else { pk = Math.max(pk, on * .35f); sn *= 1 - .62f * on; sa *= 1 - .30f * on; mu = Math.max(mu, on * (1 - Math.min(1, sn * 3)) * (1 - sa) * (.35f + .65f * ss(-.35f, .5f, n1))); }
-                rk *= 1 - on * (kd == 2 ? .6f : 1); gr *= 1 - on * (kd == 2 ? .75f : 1); ry = Math.max(ry, on);
+                rk *= 1 - on * (rut ? .6f : 1); gr *= 1 - on * (rut ? .75f : 1); ry = Math.max(ry, on);
             }
             sn *= 1 - .75f * pk * (near != null ? 1 : 0); if (near != null) { gr *= 1 - pk; mu *= 1 - .6f * pk; rk *= 1 - pk; sa *= 1 - .6f * pk; }
             if (ic > .02f && y < lakeY + .02f) { y = lakeY; ic = 1; pk = mu = 0; sn = Math.max(0, .012f + .16f * ss(.1f, .9f, n1) + .03f * n2); } else ic = 0;
             H[i] = y; if (x == 0 || z == 0 || x == M - 1 || z == M - 1) continue; int o = (z - 1) * BL + x - 1; k.h[o] = y; byte[][] P = k.p; P[0][o] = b(sn); P[1][o] = b(mu); P[2][o] = b(rk); P[3][o] = b(pk); P[4][o] = b(ic); P[5][o] = b(we); P[6][o] = b(sa); P[7][o] = b(gr); P[8][o] = b(ta); P[9][o] = b(at(cp[P_AO], pi, px, pz)); P[10][o] = b(at(cp[P_SUN], pi, px, pz));
-            int g = o * 16; byte[] G = k.g; G[g + 2] = P[9][o]; G[g + 3] = P[10][o]; G[g + 4] = P[0][o]; G[g + 5] = P[1][o]; G[g + 6] = P[2][o]; G[g + 7] = P[3][o]; G[g + 8] = P[4][o]; G[g + 9] = P[5][o]; G[g + 10] = P[6][o]; G[g + 11] = P[7][o]; G[g + 12] = P[8][o]; float sd = any && D[i] < 1e5f && K[i] == 0 ? SD[i] : 8; G[g + 13] = b(sd / 16 + .5f); G[g + 14] = 0; G[g + 15] = (byte) 255;
+            int g = o * 16; byte[] G = k.g; G[g + 2] = P[9][o]; G[g + 3] = P[10][o]; G[g + 4] = P[0][o]; G[g + 5] = P[1][o]; G[g + 6] = P[2][o]; G[g + 7] = P[3][o]; G[g + 8] = P[4][o]; G[g + 9] = P[5][o]; G[g + 10] = P[6][o]; G[g + 11] = P[7][o]; G[g + 12] = P[8][o]; if (any && D[i] < 1e5f) { int kd = K[i]; float d = Math.abs(SD[i]), t = AL[i] / 12; t -= (float) Math.floor(t); G[g + 13] = b(kd == 3 ? d / 10 : SD[i] / 9 + .5f); G[g + 14] = d < HW[kd] + 1.5f ? b(Math.abs(t * 2 - 1)) : 0; G[g + 15] = (byte) (kd == 3 && d < 12 || rutted(kd) && d < HW[kd] + 1.5f ? 0 : 255); } else { G[g + 13] = (byte) 255; G[g + 14] = 0; G[g + 15] = (byte) 255; }
+            if (VH != null && VH[i] < 1e8f) { G[g + 5] = b(.55f); G[g + 7] = 0; G[g + 12] = 0; G[g + 13] = (byte) 255; G[g + 15] = (byte) 255; G[g + 11] = b(.3f); }
         }
+        if (VH != null) { for (int i = 0; i < M * M; i++) if (VH[i] < 1e8f) H[i] = VH[i]; k.low = new float[BL * BL]; for (int z = 0; z < BL; z++) for (int x = 0; x < BL; x++) k.low[z * BL + x] = H[(z + 1) * M + x + 1]; }
         for (int z = 1; z <= BL; z++) for (int x = 1; x <= BL; x++) { int i = z * M + x, g = ((z - 1) * BL + x - 1) * 16; k.g[g] = nrm((H[i - 1] - H[i + 1]) / 2); k.g[g + 1] = nrm((H[i - M] - H[i + M]) / 2); }
         return k;
     }
@@ -264,8 +291,19 @@ public final class World {
         }
     }
 
+    /** road pieces that cross one 16 m tile and are not tarred */
+    private int[] near(int tx, int tz) { int[] o = null; int n = 0; float mx = tx * 16 + 8, mz = tz * 16 + 8; int c0 = Math.max(0, (int) ((mx - 13) / SC)), c1 = Math.min(SN - 1, (int) ((mx + 13) / SC)), d0 = Math.max(0, (int) ((mz - 13) / SC)), d1 = Math.min(SN - 1, (int) ((mz + 13) / SC)); boolean soft = false;
+        for (int cz = d0; cz <= d1; cz++) for (int cx = c0; cx <= c1; cx++) if (segCell[cz * SN + cx] != null) for (int s : segCell[cz * SN + cx]) { float[] p = roads[s >> 16]; int k = (s & 0xffff) * 3; if (Math.min(p[k], p[k + 3]) > mx + 13 || Math.max(p[k], p[k + 3]) < mx - 13 || Math.min(p[k + 1], p[k + 4]) > mz + 13 || Math.max(p[k + 1], p[k + 4]) < mz - 13) continue; if (o == null) o = new int[64]; boolean dup = false; for (int i = 0; i < n; i++) dup |= o[i] == s; if (dup || n >= 64) continue; o[n++] = s; soft |= !paved(roadKind[s >> 16]); } return soft ? java.util.Arrays.copyOf(o, n) : null; }
+    /** ruts, washboard and holes of gravel roads and tracks, metres up or down */
+    private float worn(int[] L, float x, float z, float rock) {
+        float best = 1e9f, d = 0, al = 0, sd = 0, wd = 0; int kd = 0, rd = 0; for (int s : L) { int i = s >> 16, k = s & 0xffff; float[] p = roads[i]; float ax = p[k * 3], az = p[k * 3 + 1], ux = p[k * 3 + 3] - ax, uz = p[k * 3 + 4] - az, l2 = Math.max(.01f, ux * ux + uz * uz), t = ((x - ax) * ux + (z - az) * uz) / l2; t = t < 0 ? 0 : t > 1 ? 1 : t; float dx = x - ax - ux * t, dz = z - az - uz * t, q = (float) Math.sqrt(dx * dx + dz * dz), e = q + BIAS[roadKind[i]] - wide[i][k]; if (e < best) { best = e; d = q; kd = roadKind[i]; rd = i; wd = wide[i][k]; al = run[i][k] + (float) Math.sqrt(l2) * t; sd = ux * dz - uz * dx > 0 ? q : -q; } }
+        if (paved(kd)) return 0; float on = 1 - ss(HW[kd] + wd - .7f, HW[kd] + wd, d); if (on <= 0) return 0; float a = Math.abs(d - .82f), n = vn(al, rd * 9.7f + (sd > 0 ? 40 : 0), 7, 21), v;
+        if (kd == 1) { float wb = ss(.05f, .5f, vn(al, rd * 3.1f, 46, 22)); v = -(1 - ss(.12f, .42f, a)) * (.030f + .015f * n) + .010f * wb * (1 - ss(.35f, .8f, a)) * (float) Math.sin(al * 8.4f + sd * .5f); int c = (int) (al / 4.5f); if (hash(c, rd, 23) < .24f) { float ha = (c + .3f + .4f * hash(c, rd, 24)) * 4.5f, hs = (hash(c, rd, 25) - .5f) * 2.9f, hr = .32f + .34f * hash(c, rd, 26), h = (float) Math.hypot(al - ha, sd - hs) / hr; if (h < 1.4f) v += -(.05f + .05f * hash(c, rd, 27)) * (1 - ss(.35f, 1, h)) + .012f * (1 - ss(.1f, .35f, Math.abs(h - 1.08f))); } }
+        else { float dp = kd == 4 ? .16f : .125f; v = -(1 - ss(.10f, .30f, a)) * dp * (.85f + .35f * n) * (1 - .6f * rock) + .035f * (1 - ss(.05f, .20f, Math.abs(a - .36f))) + .02f * (1 - ss(.2f, .5f, d)); }
+        return v * on;
+    }
     private Tile makeTile(int tx, int tz) {
-        Tile t = new Tile();
+        Tile t = new Tile(); final int[] rl = near(tx, tz);
         for (int z = 0; z < TS; z++) {
             float wz = tz * 16 + z / (float) FINE;
             for (int x = 0; x < TS; x++) {
@@ -275,7 +313,7 @@ public final class World {
                 float n = detNoise[(gz & DN - 1) * DN + (gx & DN - 1)];
                 float n2 = detNoise[(gz * 3 & DN - 1) * DN + (gx * 3 + 77 & DN - 1)];
                 float a = n * (.022f + .07f * s + .02f * sa) * (1 - .75f * p) * (1 - ic) + n * .06f * m + n2 * .05f * rk + ic * (Math.max(0, n) * s * .12f);
-                t.det[z * TS + x] = (short) (a / Q);
+                if (rl != null) { float e = worn(rl, wx, wz, rk); if (e != 0) a = a * .6f + e; } t.det[z * TS + x] = (short) (a / Q);
             }
         }
         return t;

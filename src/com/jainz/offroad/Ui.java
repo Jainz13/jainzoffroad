@@ -26,6 +26,8 @@ final class Ui {
     void cover(float[] c, float a) { rect(0, -top, W, H + 2 * top, c, a); }
     void begin() { fit(); n = 0; plates = 0; buf.clear(); bound = tex; g.glBindFramebuffer(GL20.GL_FRAMEBUFFER, 0); g.glViewport(0, 0, Gdx.graphics.getBackBufferWidth(), Gdx.graphics.getBackBufferHeight()); g.glDisable(GL20.GL_DEPTH_TEST); g.glDisable(GL20.GL_CULL_FACE); g.glEnable(GL20.GL_BLEND); g.glBlendFunc(GL20.GL_SRC_ALPHA, GL20.GL_ONE_MINUS_SRC_ALPHA); g.glUseProgram(prog); g.glUniform4f(lM, 2 / W, 2 / (H + 2 * top), top, 0); }
     void flush() { if (n == 0) return; buf.flip(); g.glUseProgram(prog); g.glActiveTexture(GL20.GL_TEXTURE0); g.glBindTexture(GL20.GL_TEXTURE_2D, bound); g.glBindVertexArray(vao); g.glBindBuffer(GL20.GL_ARRAY_BUFFER, vbo); g.glBufferSubData(GL20.GL_ARRAY_BUFFER, 0, buf.remaining() * 4, buf); g.glDrawArrays(GL20.GL_TRIANGLES, 0, n); g.glBindVertexArray(0); buf.clear(); n = 0; }
+    /** the picture that holds the letters, for writing on signs */
+    int letters() { return tex; }
     void end() { flush(); g.glDisable(GL20.GL_BLEND); }
     void use(int t) { if (t != bound) { flush(); bound = t; } }
     private void v(float x, float y, float u, float w, float[] c, float a) { buf.put(x).put(y).put(u).put(w).put(c[0]).put(c[1]).put(c[2]).put(c.length > 3 ? c[3] * a : a); n++; }
