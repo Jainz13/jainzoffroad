@@ -27,5 +27,5 @@ final class FeelPage {
         if (in(px, py, x, 112, h, 84)) { g.feel.stiff = (g.feel.stiff + 1) % Feel.STIFF.length; g.platform.stiff(g.feel.stiff > 0, true); g.save(); return; } if (in(px, py, x + h + 14, 112, h, 84)) { g.feel.vibe = (g.feel.vibe + 1) % Feel.VIBE.length; g.save(); return; }
         for (int i = 0; i < Feel.TESTS.length; i++) if (in(px, py, bx(i), by(i), bw(), 84)) { run = run == i ? -1 : i; t = 0; return; }
     }
-    private static boolean in(float x, float y, float bx, float by, float bw, float bh) { return x >= bx && y >= by && x <= bx + bw && y <= by + bh; }
+    private boolean in(float x, float y, float bx, float by, float bw, float bh) { return g.in(x, y, bx, by, bw, bh); }
 }

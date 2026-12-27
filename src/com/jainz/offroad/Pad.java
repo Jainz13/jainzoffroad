@@ -4,9 +4,11 @@ package com.jainz.offroad;
  *  Events come from Android's own thread, poll() from the drawing thread. Buttons are named by their place on a PlayStation pad; A B X Y of other pads sit in the same places. */
 public final class Pad {
     static final int CROSS = 0, CIRCLE = 1, SQUARE = 2, TRIANGLE = 3, L1 = 4, R1 = 5, L2 = 6, R2 = 7, CREATE = 8, OPTIONS = 9, L3 = 10, R3 = 11, UP = 12, DOWN = 13, LEFT = 14, RIGHT = 15, TOUCH = 16, BUTTONS = 17;
-    static final int GAS = 0, BRAKE = 1, ACT = 2, HAND = 3, WINCH = 4, OUT = 5, CAM = 6, VIEW = 7, GEAR_DOWN = 8, GEAR_UP = 9, LOW = 10, DIFFS = 11, LAMPS = 12, CRUISE = 13, AUTO = 14, MAP = 15, MENU = 16, JOBS = 17, TRAILER = 18, RECOVER = 19, ACTIONS = 20;
-    static final String[] NAME = {"Gas", "Brake", "Job, load, hook up", "Handbrake", "Winch", "Let rope out", "Camera", "Look ahead", "Gear down", "Gear up", "2H, 4H, 4L", "Lock diffs", "Lights", "Cruise", "Auto drive", "Map", "Menu", "Job list", "Trailer off", "Recover here"};
-    static final int[] STANDARD = {ACT, HAND, WINCH, CAM, GEAR_DOWN, GEAR_UP, BRAKE, GAS, MAP, MENU, OUT, VIEW, LOW, LAMPS, CRUISE, DIFFS, AUTO}; static final String[] FEEL = {"Calm", "Medium", "Quick"};
+    static final int GAS = 0, BRAKE = 1, ACT = 2, HAND = 3, WINCH = 4, OUT = 5, CAM = 6, VIEW = 7, LOW = 10, DIFFS = 11, LAMPS = 12, CRUISE = 13, AUTO = 14, MAP = 15, MENU = 16, JOBS = 17, TRAILER = 18, RECOVER = 19, ACTIONS = 20;
+    static final String[] NAME = {"Gas", "Brake and reverse", "Job, load, hook up", "Handbrake", "Winch", "Let rope out", "Camera", "Look ahead", null, null, "2H, 4H, 4L", "Lock diffs", "Lights", "Cruise", "Auto drive", "Map", "Menu", "Job list", "Trailer off", "Recover here"};
+    static final int[] STANDARD = {ACT, JOBS, WINCH, CAM, HAND, LAMPS, BRAKE, GAS, MAP, MENU, OUT, VIEW, LOW, TRAILER, CRUISE, DIFFS, AUTO}, OLD = {ACT, HAND, WINCH, CAM, 8, 9, BRAKE, GAS, MAP, MENU, OUT, VIEW, LOW, LAMPS, CRUISE, DIFFS, AUTO}; static final String[] FEEL = {"Calm", "Medium", "Quick"};
+    /** the actions in the order they are shown. 8 and 9 were the gears, which the pedals change by themselves now: the numbers stay free, so that saved buttons keep their meaning */
+    static final int[] SHOWN = {GAS, BRAKE, HAND, LAMPS, WINCH, OUT, ACT, JOBS, TRAILER, LOW, DIFFS, CRUISE, AUTO, CAM, VIEW, MAP, MENU, RECOVER};
     /** action of each button, -1 for none */
     final int[] map = STANDARD.clone(); int feel = 1;
 
@@ -73,7 +75,7 @@ public final class Pad {
     void standard() { System.arraycopy(STANDARD, 0, map, 0, BUTTONS); feel = 1; }
     String store() { StringBuilder s = new StringBuilder(); for (int i : map) s.append(i).append(' '); return s.append(feel).toString(); }
     /** takes back what store() gave; anything odd means the standard */
-    void restore(String s) { try { String[] p = s.trim().split(" "); if (p.length != BUTTONS + 1) return; int seen = 0; int[] m = new int[BUTTONS]; for (int i = 0; i < BUTTONS; i++) { m[i] = Integer.parseInt(p[i]); if (m[i] >= ACTIONS || m[i] >= 0 && (seen >> m[i] & 1) != 0) return; if (m[i] >= 0) seen |= 1 << m[i]; } int need = 1 << GAS | 1 << BRAKE | 1 << MENU; if ((seen & need) != need) return; System.arraycopy(m, 0, map, 0, BUTTONS); feel = Math.max(0, Math.min(2, Integer.parseInt(p[BUTTONS]))); } catch (NumberFormatException e) { /* keep the standard */ } }
+    void restore(String s) { try { String[] p = s.trim().split(" "); if (p.length != BUTTONS + 1) return; int seen = 0; int[] m = new int[BUTTONS]; for (int i = 0; i < BUTTONS; i++) { m[i] = Integer.parseInt(p[i]); if (m[i] >= ACTIONS || m[i] >= 0 && (seen >> m[i] & 1) != 0) return; if (m[i] >= 0) seen |= 1 << m[i]; } int need = 1 << GAS | 1 << BRAKE | 1 << MENU; if ((seen & need) != need) return; if (java.util.Arrays.equals(m, OLD)) m = STANDARD.clone(); for (int i = 0; i < BUTTONS; i++) if (m[i] == 8 || m[i] == 9) { m[i] = (seen >> JOBS & 1) == 0 ? JOBS : (seen >> TRAILER & 1) == 0 ? TRAILER : -1; if (m[i] >= 0) seen |= 1 << m[i]; } System.arraycopy(m, 0, map, 0, BUTTONS); feel = Math.max(0, Math.min(2, Integer.parseInt(p[BUTTONS]))); } catch (NumberFormatException e) { /* keep the standard */ } }
     /** the wheels: fine near the middle, finer still at speed, full lock at the end of the stick. metres a second */
     float steer(float speed) { return curve(x, feel, speed); }
     static float curve(float x, int feel, float speed) { float a = Math.abs(x), fine = (feel == 0 ? .62f : feel == 1 ? .42f : .15f) + .25f * Math.min(1, Math.abs(speed) / 25); return Math.signum(x) * a * (1 - fine + fine * a * a); }

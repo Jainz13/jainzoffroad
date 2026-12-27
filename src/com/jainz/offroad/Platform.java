@@ -13,6 +13,12 @@ public interface Platform {
     default void tilt(TiltSteer to) { }
     /** Draw on the whole screen (0), or only on a 16:9 part in its middle (1). */
     default void shape(int s) { }
+    /** Pictures a second the player wants while driving: 30, 60 or 120. */
+    default void rate(int fps) { }
+    /** The most pictures a second this screen can show, 0 when that is not known. */
+    default int hertz() { return 0; }
+    /** What the manifest says. The desktop build reads that file itself. */
+    default String version() { try { java.util.regex.Matcher m = java.util.regex.Pattern.compile("versionName=\"([^\"]+)").matcher(com.badlogic.gdx.Gdx.files.local("android/AndroidManifest.xml").readString()); return m.find() ? m.group(1) : "?"; } catch (RuntimeException e) { return "?"; } }
     /** 0: there is only one screen, 1: shown on the phone and there is another screen, 2: shown on the other screen. */
     default int screens() { return 0; }
     /** Take the picture to the other screen, or back. */

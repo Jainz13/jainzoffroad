@@ -43,19 +43,18 @@ public class MainActivity extends AndroidApplication implements Platform {
     }
     @Override public int edge(int which) { int b = screen == null ? 0 : screen.bar; return b == 0 ? edge[which] : which == 2 ? 0 : Math.max(0, edge[which] - b); }
     @Override public void shape(final int s) { runOnUiThread(new Runnable() { public void run() { if (screen != null) screen.shape(s); } }); }
+    @Override public void rate(final int fps) { runOnUiThread(new Runnable() { public void run() { if (screen != null) screen.want(fps); } }); }
+    @Override public int hertz() { return screen == null ? 0 : screen.most; }
+    @Override public String version() { return StartActivity.version(this); }
     @Override public int screens() { return screen == null ? 0 : screen.others; }
     @Override public void otherScreen() { runOnUiThread(new Runnable() { public void run() { if (screen != null) screen.move(); } }); }
     // a game controller comes before everything else, see PadInput
-    @Override public boolean dispatchKeyEvent(KeyEvent e) { return pads != null && pads.key(e) || super.dispatchKeyEvent(e); }
+    @Override public boolean dispatchKeyEvent(KeyEvent e) { if (screen != null) screen.used(); return pads != null && pads.key(e) || super.dispatchKeyEvent(e); }
     @Override public boolean dispatchGenericMotionEvent(MotionEvent e) { return pads != null && pads.motion(e) || super.dispatchGenericMotionEvent(e); }
-    @Override public boolean dispatchTouchEvent(MotionEvent e) { return pads != null && pads.touchPad(e) || super.dispatchTouchEvent(e); }
-    @Override protected void onDestroy() { if (pads != null) pads.close(); super.onDestroy(); }
+    @Override public boolean dispatchTouchEvent(MotionEvent e) { if (screen != null) screen.used(); return pads != null && pads.touchPad(e) || super.dispatchTouchEvent(e); }
 
-    @Override protected void onDestroy() { if (screen != null) screen.close(); super.onDestroy(); }
     @Override public void onWindowFocusChanged(boolean f) { super.onWindowFocusChanged(f); if (f && screen != null) screen.focus(); }
     @Override public void onConfigurationChanged(android.content.res.Configuration c) { super.onConfigurationChanged(c); if (screen != null) screen.changed(); }
-    @Override public boolean dispatchKeyEvent(KeyEvent e) { if (screen != null) screen.used(); return super.dispatchKeyEvent(e); }
-    @Override public boolean dispatchTouchEvent(MotionEvent e) { if (screen != null) screen.used(); return super.dispatchTouchEvent(e); }
     @Override public boolean canTilt() { return tilt != null && tilt.there(); }
     @Override public void tilt(TiltSteer to) { if (tilt != null) tilt.send(to); }
 
@@ -64,7 +63,7 @@ public class MainActivity extends AndroidApplication implements Platform {
     @Override public String feelInfo(int which) { return shake == null ? "" : shake.info(which); }
     @Override public void onRequestPermissionsResult(int code, String[] p, int[] r) { super.onRequestPermissionsResult(code, p, r); if (code == DualSense.ASK && shake != null) shake.pad.answered(r.length > 0 && r[0] == 0); }
     @Override protected void onResume() { super.onResume(); if (shake != null) shake.resume(); }
-    @Override protected void onDestroy() { if (shake != null) shake.close(); super.onDestroy(); }
+    @Override protected void onDestroy() { if (pads != null) pads.close(); if (screen != null) screen.close(); if (shake != null) shake.close(); super.onDestroy(); }
 
     @Override protected void onPause() { if (shake != null) shake.pause(); if (!shown && !ready) App.log("LEFT while loading"); super.onPause(); }
 

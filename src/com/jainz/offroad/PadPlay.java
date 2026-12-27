@@ -29,13 +29,12 @@ final class PadPlay {
         if (!on) return; g.steerT = pad.steer(g.v.speed()); g.gasT = pad.pedal(Pad.GAS); g.brkT = pad.pedal(Pad.BRAKE); int w = pad.buttonOf(Pad.WINCH); g.pull = g.v.winchOn && w >= 0 && pad.does(Pad.WINCH) && pad.held(w) > .22f; g.letOut = g.v.winchOn && pad.does(Pad.OUT); look(dt); hintT -= dt;
     }
     private void look(float dt) { float x = pad.rightX, y = pad.rightY; if (x == 0 && y == 0) { if (lookT > 0) { lookT = 0; g.offIdle = Math.max(g.offIdle, 1.2f); } return; } lookT = 1; x *= .4f + .6f * Math.abs(x); y *= .4f + .6f * Math.abs(y); g.offYaw += x * 2.9f * dt; g.offPitch = Math.max(-.6f, Math.min(1, g.offPitch + y * 1.5f * dt * (g.state == OffroadGame.DRIVE && g.camMode >= 2 ? -1 : 1))); g.offIdle = 0; }
-    private void gear(int d) { Vehicle v = g.v; int n = Math.max(-1, Math.min(1, v.gearMode + d)); if (n == v.gearMode) return; if (n == 0 || n * v.speed() > -2.5f) v.gearMode = n; else g.say("Slow down before changing direction", 2); }
     private void buttons(float dt) {
         Vehicle v = g.v; float sp = Math.abs(v.speed());
         if (pad.did(Pad.MENU)) { g.keyDown(Input.Keys.BACK); return; } if (pad.did(Pad.MAP)) { g.openMap(); return; } if (pad.did(Pad.JOBS)) { g.openJobs(); return; } if (pad.did(Pad.RECOVER)) { g.recover(); return; }
         if (pad.did(Pad.ACT)) { if (!v.winchOn && g.jobs.action() != null) { g.jobs.act(); if (g.jobs.say != null) { g.say(g.jobs.say, g.jobs.sayT); g.jobs.say = null; } g.flags(); g.save(); } else if (v.trailer != null && !v.winchOn && sp < 1) { if (unhitchT > 0) unhitch(); else { unhitchT = 4; g.say("Press again to take the trailer off", 4); } } else if (sp < 1 && !v.winchOn) { g.openJobs(); return; } }
         if (pad.did(Pad.TRAILER) && v.trailer != null) { if (sp < 1) unhitch(); else g.say("Stop before you unhitch", 2); }
-        if (pad.did(Pad.HAND)) g.hand = !g.hand; if (pad.did(Pad.CAM)) { g.camMode = (g.camMode + 1) % 4; g.offYaw = g.offPitch = 0; } if (pad.did(Pad.VIEW)) g.offYaw = g.offPitch = 0; if (pad.did(Pad.GEAR_DOWN)) gear(-1); if (pad.did(Pad.GEAR_UP)) gear(1);
+        if (pad.did(Pad.HAND)) g.hand = !g.hand; if (pad.did(Pad.CAM)) { g.camMode = (g.camMode + 1) % 4; g.offYaw = g.offPitch = 0; } if (pad.did(Pad.VIEW)) g.offYaw = g.offPitch = 0;
         if (pad.did(Pad.LOW)) { if (v.drive == Vehicle.H4 && sp > 4) { g.say("Low range goes in below 15 km/h", 2); v.drive = Vehicle.H2; } else v.drive = (v.drive + 1) % 3; if (g.msgT <= 0 || v.drive != Vehicle.H2) g.say(new String[]{"Rear wheels only", "Four wheels, normal gears", "Four wheels, crawling gears"}[v.drive], 1.8f); }
         if (pad.did(Pad.DIFFS)) { v.lockers = !v.lockers; g.say(v.lockers ? "Front and rear diffs locked" : "Diffs open", 1.8f); } if (pad.did(Pad.LAMPS)) { if (!g.lamps) { g.lamps = true; g.bar = false; } else if (!g.bar) g.bar = true; else g.lamps = g.bar = false; }
         if (g.ai != null) { if (pad.did(Pad.CRUISE)) g.ai.tapCruise(v, g.hand); if (pad.did(Pad.AUTO)) g.ai.tapAuto(v, g.jobs, g.hand, g.steerT); if (g.ai.say != null) { g.say(g.ai.say, g.ai.sayT); g.ai.say = null; } }
@@ -51,17 +50,18 @@ final class PadPlay {
     private void page(float dt) {
         int s = g.state; boolean big = s == OffroadGame.MAP; boxes(); if (s != was) { was = s; dir = 0; if (big) { cx = g.L() + 60 + g.v.p[0] * 672 / World.N; cy = 24 + g.v.p[2] * 672 / World.N; } else first(s); } else if (!big) focus.keep();
         if (asked >= 0) { askT -= dt; for (int b = 0; b < Pad.BUTTONS; b++) if (hit(b)) { if (pad.bind(asked, b)) save(); else g.say(Pad.NAME[pad.map[b]] + " needs a button. Give it another one first", 4); asked = -1; return; } if (askT < 0 || s != PAGE) asked = -1; return; }
+        if (s == OffroadGame.MENU && (hit(Pad.L1) || hit(Pad.R1))) { g.menu.turn(hit(Pad.L1) ? -1 : 1); boxes(); focus.near(g.menu.firstX(), g.menu.firstY()); return; }
         int d = hit(Pad.UP) ? 1 : hit(Pad.DOWN) ? 2 : hit(Pad.LEFT) ? 3 : hit(Pad.RIGHT) ? 4 : 0, h = (pad.down >> Pad.UP & 1) != 0 ? 1 : (pad.down >> Pad.DOWN & 1) != 0 ? 2 : (pad.down >> Pad.LEFT & 1) != 0 ? 3 : (pad.down >> Pad.RIGHT & 1) != 0 ? 4 : 0;
         if (big) { cx += pad.x * (.35f + .65f * Math.abs(pad.x)) * 620 * dt; cy += pad.y * (.35f + .65f * Math.abs(pad.y)) * 620 * dt; cx = Math.max(8, Math.min(g.ui.W - 8, cx)); cy = Math.max(8, Math.min(712, cy)); }
         else if (h == 0 && Math.max(Math.abs(pad.x), Math.abs(pad.y)) > (dir > 0 ? .4f : .6f)) h = Math.abs(pad.y) >= Math.abs(pad.x) ? pad.y < 0 ? 1 : 2 : pad.x < 0 ? 3 : 4;
         if (h != dir) { dir = h; rep = .38f; if (h != 0) d = h; } else if (h != 0 && (rep -= dt) < 0) { rep = .12f; d = h; }
         if (d != 0) { if (big) { focus.x = cx; focus.y = cy; focus.w = focus.h = 0; } if (focus.move(d == 3 ? -1 : d == 4 ? 1 : 0, d == 1 ? -1 : d == 2 ? 1 : 0, big ? 500 : 1e9f) && big) { cx = focus.midX(); cy = focus.midY(); } }
         if (s != PAGE) look(dt); if (s < 64) { lastX[s] = focus.midX(); lastY[s] = focus.midY(); }
-        if (hit(Pad.CROSS)) { if (big) press(cx, cy); else if (focus.on) press(focus.midX(), focus.midY()); } else if (hit(Pad.CIRCLE)) { if (s != OffroadGame.GARAGE) g.keyDown(Input.Keys.BACK); } else if (hit(Pad.OPTIONS)) { if (s == OffroadGame.GARAGE) { g.back = OffroadGame.GARAGE; g.state = OffroadGame.MENU; } else g.keyDown(Input.Keys.BACK); } else if (big && hit(Pad.CREATE)) g.keyDown(Input.Keys.BACK);
+        if (hit(Pad.CROSS)) { if (big) press(cx, cy); else if (focus.on) press(focus.midX(), focus.midY()); } else if (hit(Pad.CIRCLE)) { if (s != OffroadGame.GARAGE) g.keyDown(Input.Keys.BACK); } else if (hit(Pad.OPTIONS)) { if (s == OffroadGame.GARAGE) g.menu.open(OffroadGame.GARAGE); else g.keyDown(Input.Keys.BACK); } else if (big && hit(Pad.CREATE)) g.keyDown(Input.Keys.BACK);
         if (g.state == s && g.state != OffroadGame.TRAVEL && g.state != OffroadGame.DRIVE) { boxes(); if (!big) focus.keep(); }
     }
     /** where the highlight starts: where it was in garage and menu, else at the main button */
-    private void first(int s) { if (s < 64 && lastX[s] != 0 && (s == OffroadGame.GARAGE || s == OffroadGame.MENU)) focus.near(lastX[s], lastY[s]); else if (s == OffroadGame.GARAGE) focus.near(g.R() - 135, 643); else if (s == OffroadGame.JOBS) focus.near(g.ui.W / 2, 164); else if (s == OffroadGame.SHOP) focus.near(g.L() + 100, 170); else if (s == PAGE) focus.near(g.L() + 60, 130); else focus.near(g.ui.W / 2 - 200, 150); }
+    private void first(int s) { if (s < 64 && lastX[s] != 0 && (s == OffroadGame.GARAGE || s == OffroadGame.MENU)) focus.near(lastX[s], lastY[s]); else if (s == OffroadGame.GARAGE) focus.near(g.R() - 135, 643); else if (s == OffroadGame.JOBS) focus.near(g.ui.W / 2, 164); else if (s == OffroadGame.SHOP) focus.near(g.L() + 100, 170); else if (s == PAGE) focus.near(g.L() + 60, 130); else if (s == OffroadGame.MENU) focus.near(g.menu.firstX(), g.menu.firstY()); else focus.near(g.ui.W / 2 - 200, 150); }
 
     // ------------------------------------------------------------------ drawing
     /** on top of the page: the highlight or the cursor, and what the buttons do */
@@ -90,11 +90,10 @@ final class PadPlay {
     }
     private float hint(int act, String t, float x, float y) { int b = pad.buttonOf(act); Ui ui = g.ui; float w = ui.width(t, 24) + 62; ui.panel(x, y, w, 42, 20, OffroadGame.INK, .62f); sign(b, x + 26, y + 21, 28, 1); ui.text(t, x + 48, y + 8, 24, -1, OffroadGame.WHITE, 1); return w + 10; }
     private void state(String ic, String t, int act, float x, boolean lit, float[] col, float signs) { Ui ui = g.ui; ui.panel(x, 640, 78, 46, 16, lit ? col : OffroadGame.INK, lit ? .92f : .42f); float[] c = lit ? OffroadGame.INK : OffroadGame.WHITE; if (ic != null) ui.icon(ic, x + 23, 647, 32, 32, c, lit ? 1 : .7f); else ui.text(t, x + 39, 652, t.length() > 5 ? 18 : 22, 0, c, lit ? 1 : .8f); if (signs > .01f) sign(pad.buttonOf(act), x + 39, 620, 26, signs); }
-    /** the lower half of the driving screen when no touch buttons are needed: gear, drive, diffs and the rest at a glance */
+    /** the lower half of the driving screen when no touch buttons are needed: drive, diffs and the rest at a glance */
     void hud() {
-        Ui ui = g.ui; Vehicle v = g.v; float[] I = OffroadGame.INK, W = OffroadGame.WHITE, A = OffroadGame.AMBER; float signs = Math.max(0, Math.min(1, Math.abs(v.speed()) < 1 ? 1 : hintT)); float x = ui.W / 2 - 372;
-        ui.panel(x, 640, 132, 46, 16, I, .5f); String[] gn = {"R", "N", "D"}; for (int i = 0; i < 3; i++) { boolean o = v.gearMode == i - 1; if (o) ui.panel(x + 4 + i * 42, 644, 40, 38, 13, A, 1); ui.text(gn[i], x + 24 + i * 42, 648, 30, 0, o ? I : W, o ? 1 : .6f); } if (signs > .01f) { sign(pad.buttonOf(Pad.GEAR_DOWN), x + 26, 620, 26, signs); sign(pad.buttonOf(Pad.GEAR_UP), x + 106, 620, 26, signs); }
-        x += 142; state(null, new String[]{"2H", "4H", "4L"}[v.drive], Pad.LOW, x, v.drive == Vehicle.L4, A, signs); state("lock", null, Pad.DIFFS, x + 86, v.lockers, A, signs); state("winch", null, Pad.WINCH, x + 172, v.winchOn, A, signs); state("hand", null, Pad.HAND, x + 258, g.hand, OffroadGame.RED, signs); state("light", null, Pad.LAMPS, x + 344, g.lamps, g.bar ? W : A, signs);
+        Ui ui = g.ui; Vehicle v = g.v; float[] I = OffroadGame.INK, W = OffroadGame.WHITE, A = OffroadGame.AMBER; float signs = Math.max(0, Math.min(1, Math.abs(v.speed()) < 1 ? 1 : hintT)); float x = ui.W / 2 - 297;
+        state(null, new String[]{"2H", "4H", "4L"}[v.drive], Pad.LOW, x, v.drive == Vehicle.L4, A, signs); state("lock", null, Pad.DIFFS, x + 86, v.lockers, A, signs); state("winch", null, Pad.WINCH, x + 172, v.winchOn, A, signs); state("hand", null, Pad.HAND, x + 258, g.hand, OffroadGame.RED, signs); state("light", null, Pad.LAMPS, x + 344, g.lamps, g.bar ? W : A, signs);
         boolean cr = g.ai != null && g.ai.cruise, au = g.ai != null && g.ai.auto; state(null, cr ? Math.round(g.ai.set) + " km/h" : "Cruise", Pad.CRUISE, x + 430, cr, A, signs); state(null, "Auto", Pad.AUTO, x + 516, au, A, signs);
         String act = v.winchOn ? null : g.jobs.action();
         if (act != null) { float w = ui.width(act, 40) + 100; ui.panel(ui.W / 2 - w / 2, 518, w, 74, 26, A, 1); sign(pad.buttonOf(Pad.ACT), ui.W / 2 - w / 2 + 44, 555, 42, 1); ui.text(act, ui.W / 2 - w / 2 + 76, 532, 40, -1, I, 1); }
@@ -104,12 +103,12 @@ final class PadPlay {
 
     // ------------------------------------------------------------------ the controller page
     void open() { g.state = PAGE; g.msgT = 0; asked = -1; }
-    private float rowX(int i) { return g.L() + (i / 10) * 308; } private float rowY(int i) { return 112 + (i % 10) * 57; }
+    private float rowX(int i) { return g.L() + (i / 9) * 308; } private float rowY(int i) { return 112 + (i % 9) * 62; }
     private float sideX() { return g.L() + 640; } private float sideW() { return g.R() - sideX(); }
     void show() {
         Ui ui = g.ui; float[] I = OffroadGame.INK, W = OffroadGame.WHITE, A = OffroadGame.AMBER; ui.rect(0, 0, ui.W, Ui.H, I, .70f); float l = g.L(), x = sideX(), w = sideW(); ui.text("Controller", l, 22, 56, -1, W, 1);
         String n = pad.connected() ? pad.name().length() == 0 ? "Connected" : pad.name() : "None connected. Pair one in the phone's Bluetooth settings"; boolean told = g.msgT > 0 && g.msg.length() > 0; if (told) n = g.msg; float room = g.R() - 210 - l - 262; ui.text(n, l + 262, 42, 26 * Math.min(1, room / Math.max(1, ui.width(n, 26))), -1, told ? A : OffroadGame.ICE, 1); ui.panel(g.R() - 190, 18, 190, 70, 22, A, 1); ui.text("Back", g.R() - 95, 32, 38, 0, I, 1);
-        for (int i = 0; i < Pad.ACTIONS; i++) { boolean q = asked == i; ui.panel(rowX(i), rowY(i), 298, 50, 16, q ? A : I, q ? 1 : .8f); ui.text(q ? "Press a button" : Pad.NAME[i], rowX(i) + 18, rowY(i) + 11, 25, -1, q ? I : W, 1); if (!q) sign(pad.buttonOf(i), rowX(i) + 262, rowY(i) + 25, 32, 1); }
+        for (int i = 0; i < Pad.SHOWN.length; i++) { int act = Pad.SHOWN[i]; boolean q = asked == act; ui.panel(rowX(i), rowY(i), 298, 54, 16, q ? A : I, q ? 1 : .8f); ui.text(q ? "Press a button" : Pad.NAME[act], rowX(i) + 18, rowY(i) + 13, 25, -1, q ? I : W, 1); if (!q) sign(pad.buttonOf(act), rowX(i) + 262, rowY(i) + 27, 32, 1); }
         // everything that moves, live
         ui.panel(x, 112, w, 392, 22, I, .8f); float m = x + w / 2, s = Math.min(1, w / 520); bar(m - 196 * s, "Brake", pad.left, Pad.L2); bar(m + 196 * s, "Gas", pad.right, Pad.R2); boolean ps = pad.playstation();
         light(Pad.L1, m - 196 * s, 218); light(Pad.R1, m + 196 * s, 218); light(Pad.CREATE, m - 100 * s, 196); light(Pad.TOUCH, m, 176); light(Pad.OPTIONS, m + 100 * s, 196); float dx = m - 180 * s, bx = m + 180 * s; light(Pad.UP, dx, 266); light(Pad.DOWN, dx, 346); light(Pad.LEFT, dx - 40, 306); light(Pad.RIGHT, dx + 40, 306); light(Pad.TRIANGLE, bx, 266); light(Pad.CROSS, bx, 346); light(Pad.SQUARE, bx - 40, 306); light(Pad.CIRCLE, bx + 40, 306);
@@ -121,7 +120,7 @@ final class PadPlay {
     private void stick(float x, float y, float sx, float sy, int b) { Ui ui = g.ui; boolean d = (pad.down >> b & 1) != 0; ui.icon("dot", x - 58, y - 58, 116, 116, OffroadGame.WHITE, .12f); ui.icon("dot", x - 26 + sx * 36, y - 26 + sy * 36, 52, 52, d ? OffroadGame.AMBER : OffroadGame.WHITE, 1); ui.icon("dot", x - 20 + sx * 36, y - 20 + sy * 36, 40, 40, GREY, 1); }
     void tap(float x, float y) {
         if (g.in(x, y, g.R() - 204, 8, 220, 90)) { asked = -1; g.state = OffroadGame.MENU; return; }
-        for (int i = 0; i < Pad.ACTIONS; i++) if (g.in(x, y, rowX(i), rowY(i), 298, 54)) { if (!pad.connected()) { g.say("Connect a controller first", 3); return; } asked = i; askT = 8; return; }
+        for (int i = 0; i < Pad.SHOWN.length; i++) if (g.in(x, y, rowX(i), rowY(i), 298, 58)) { if (!pad.connected()) { g.say("Connect a controller first", 3); return; } asked = Pad.SHOWN[i]; askT = 8; return; }
         if (g.in(x, y, sideX(), 514, sideW(), 74)) { pad.feel = (pad.feel + 1) % 3; save(); return; } if (g.in(x, y, sideX(), 592, sideW(), 74)) { pad.standard(); save(); g.say("Standard buttons are back", 3); return; } if (!focus.asking) asked = -1;
     }
 }

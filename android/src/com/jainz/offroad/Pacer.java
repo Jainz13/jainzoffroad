@@ -7,11 +7,11 @@ import com.badlogic.gdx.ApplicationListener;
 import com.badlogic.gdx.Gdx;
 import com.badlogic.gdx.backends.android.AndroidGraphics;
 
-/** Shows frames at an even distance on the screen's own beat: 60 a second while driving, fewer in menus, on a hot phone or when 60 can't be held.
+/** Shows frames at an even distance on the screen's own beat: 30, 60 or 120 a second while driving as the player chose, fewer in menus, on a hot phone or when that can't be held.
  *  Without this a 120 Hz screen gets as many as it can take, unevenly, and the phone gets hot. */
 final class Pacer implements ApplicationListener, Choreographer.FrameCallback {
     private final OffroadGame g; private final PowerManager pm; private final HandlerThread th = new HandlerThread("beat", android.os.Process.THREAD_PRIORITY_DISPLAY); private final Handler h; private Choreographer ch; private final Object lock = new Object();
-    private long now, last; private double beat = 1e9 / 60; private volatile boolean on; private int asked, frames;
+    private long now, last; private double beat = 1e9 / 60; private volatile boolean on; private int asked; private long felt;
 
     Pacer(Context c, OffroadGame g) { this.g = g; pm = (PowerManager) c.getSystemService(Context.POWER_SERVICE); th.setDaemon(true); th.start(); h = new Handler(th.getLooper()); }
 
@@ -24,10 +24,11 @@ final class Pacer implements ApplicationListener, Choreographer.FrameCallback {
     /** frames a second wanted now, 0 for as many as possible */
     private int want() {
         Renderer r = g.r; if (g.state == OffroadGame.LOAD || g.state == OffroadGame.TRAVEL || r == null || r.pace == null) return 0; boolean fast = beat < 1.05e7; // a screen of 100 Hz or more can also do 40
-        if (g.state == OffroadGame.MAP || g.state == OffroadGame.MENU || g.state == OffroadGame.JOBS) return 30; if (g.state == OffroadGame.GARAGE || r.pace.slow || r.pace.heat > 1) return fast ? 40 : 30; return 60;
+        int f = g.rate.drive(r.pace, fast); if (g.state == OffroadGame.DRIVE) return f; f = Math.min(60, f); // no page needs more than 60
+        if (g.rate.pick == 2) return f; return g.state == OffroadGame.MAP || g.state == OffroadGame.MENU || g.state == OffroadGame.JOBS ? 30 : g.state == OffroadGame.GARAGE ? Math.min(f, fast ? 40 : 30) : f;
     }
     @Override public void render() {
-        int f = want(), n = 1; float dt = 0; if (++frames % 300 == 0 && Build.VERSION.SDK_INT >= 29 && g.r != null && g.r.pace != null) g.r.pace.heat = New.heat(pm);
+        int f = want(), n = 1; float dt = 0; long t = System.nanoTime(); if (t - felt > 2000000000L) { float s = Math.min(10, (t - felt) / 1e9f); felt = t; if (Build.VERSION.SDK_INT >= 29 && g.r != null && g.r.pace != null) { int hot = g.r.pace.heat = New.heat(pm); boolean was = g.rate.warm; if (g.rate.heat(hot, s) && g.state == OffroadGame.DRIVE) g.say("The phone is warm, so 60 pictures a second until it cools", 4); if (was != g.rate.warm) App.log(g.rate.warm ? "warm, 60 a second at most" : "cool again"); } }
         if (f > 0 && on) {
             int tell = f < 40 ? 60 : f; if (tell != asked && Build.VERSION.SDK_INT >= 30) New.rate(tell); asked = tell; n = Math.max(1, (int) Math.round(1e9 / f / beat)); /* whole beats of this screen: 60, 75, 90, 100, 120 and 144 Hz all get even steps */ long stop = System.nanoTime() + 100000000L;
             synchronized (lock) { while (on && now - last < (n - .4) * beat) { long left = (stop - System.nanoTime()) / 1000000; if (left <= 0) break; try { lock.wait(left); } catch (InterruptedException e) { break; } } if (last > 0 && now > last && now - last < 250000000L) dt = (now - last) / 1e9f; last = now; }

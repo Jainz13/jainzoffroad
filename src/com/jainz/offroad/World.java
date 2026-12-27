@@ -36,7 +36,7 @@ public final class World {
     public float[][] run; public float[][][] bridge; public Roadside side;
     public static final class Site { public String name; public float x, z, y; public int kind; }
     public Site[] sites;
-    private int[][] segCell; private static final int SC = 64, SN = SIZE / SC;   // road pieces by 64 m square, packed road<<16|index
+    private static final int SC = 64, SN = SIZE / SC; private int[][] segCell = new int[SN * SN][];   // road pieces by 64 m square, packed road<<16|index
 
     // detailed window, addressed with wrap-around
     public final float[] h = new float[WN * WN];

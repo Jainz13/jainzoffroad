@@ -22,7 +22,7 @@ public final class Feel {
     public volatile Out out = NOTHING;
 
     // ---- smooth values, 0..1 unless said
-    public float gasPush, brakePush, heavy, light; public boolean abs, spinning; public float rough;
+    public float gasPush, brakePush, heavy, light; public boolean abs, spinning, back; public float rough;
     private float gasS, brakeS, kick, knock, land, bottom, fall, air, absT, spinS, used, buzz, t; private int gasL, brakeL; private final float[] was = new float[4];
 
     private static float to(float a, float b, float k) { return a + (b - a) * Math.min(1, k); }
@@ -58,6 +58,7 @@ public final class Feel {
         // the road knocks on both feet; ripples come from the real movement of the springs, much less on sealed road
         float road = kick * .30f + in(rough * .55f - .03f) * .16f * (float) Math.sin(t * (18 + as * 1.1f)) * in(as / 3) * (1 - .8f * tar);
         gasPush = in(gasS + road * (1 - .5f * spinS)); brakePush = in(brakeS + road);
+        back = v.gearMode < 0 && !v.handbrake && v.winchCmd == 0; if (back) { float x = gasPush; gasPush = brakePush; brakePush = x; }      // the brake trigger drives backwards now and the other one brakes, see Pedals
 
         // ---- the two motors: the heavy one for engine, blows and digging, the light one for the surface
         float winch = v.winchOn && v.winchCmd > 0 ? in(v.ropeF / (s.winchN + 1)) : 0;
@@ -71,8 +72,8 @@ public final class Feel {
 
         Out o = new Out(); float k = STIFFK[stiff];
         if (k > 0) {
-            gasL = level(gasPush * k, gasL); brakeL = level(brakePush * k, brakeL); o.gas = Out.RESIST; for (int z = 0; z < 10; z++) { o.gasZ[z] = push(gasL, .62f + .42f * z / 9f); o.brakeZ[z] = push(brakeL, .40f + .75f * (float) Math.pow(z / 9f, .8)); }
-            if (abs) { o.brake = Out.PULSE; o.brakeAmp = Math.max(1, Math.round((3 + 5 * v.brake) * k)); o.brakeHz = 9 + 3 * Math.round(in(as / 15) * 3); java.util.Arrays.fill(o.brakeZ, 0); } else o.brake = Out.RESIST;
+            gasL = level(gasPush * k, gasL); brakeL = level(brakePush * k, brakeL); o.gas = Out.RESIST; for (int z = 0; z < 10; z++) { float go = .62f + .42f * z / 9f, stop = .40f + .75f * (float) Math.pow(z / 9f, .8); o.gasZ[z] = push(gasL, back ? stop : go); o.brakeZ[z] = push(brakeL, back ? go : stop); }
+            o.brake = Out.RESIST; if (abs) { int amp = Math.max(1, Math.round((3 + 5 * v.brake) * k)), hz = 9 + 3 * Math.round(in(as / 15) * 3); if (back) { o.gas = Out.PULSE; o.gasAmp = amp; o.gasHz = hz; java.util.Arrays.fill(o.gasZ, 0); } else { o.brake = Out.PULSE; o.brakeAmp = amp; o.brakeHz = hz; java.util.Arrays.fill(o.brakeZ, 0); } }
         }
         k = VIBEK[vibe]; o.heavy = motor(heavy * k); o.light = motor(light * k); give(o);
     }

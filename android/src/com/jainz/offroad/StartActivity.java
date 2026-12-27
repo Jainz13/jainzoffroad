@@ -18,7 +18,9 @@ public class StartActivity extends Activity {
         if (err.length() == 0 && why == null && !half) { play(false); return; }
         show("Jainz Offroad " + version() + "\n" + device() + "\n\n" + (err.length() > 0 ? err + "\n" : "") + (why != null ? why + "\n" : "") + "\nSteps of the last start:\n" + steps);
     }
-    private String version() { try { return getPackageManager().getPackageInfo(getPackageName(), 0).versionName; } catch (Throwable e) { return "?"; } }
+    private String version() { return version(this); }
+    /** the only place the version is written is the manifest */
+    static String version(android.content.Context c) { try { return c.getPackageManager().getPackageInfo(c.getPackageName(), 0).versionName; } catch (Throwable e) { return "?"; } }
     static String device() { return Build.MANUFACTURER + " " + Build.MODEL + ", Android " + Build.VERSION.RELEASE + ", " + (Build.SUPPORTED_ABIS.length > 0 ? Build.SUPPORTED_ABIS[0] : ""); }
     private void play(boolean safe) { App.drop("crash.txt"); Intent i = new Intent(this, MainActivity.class); i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK); i.putExtra("safe", safe); i.putExtra("demo", getIntent().getStringExtra("demo")); startActivity(i, here()); finish(); }
     /** the game opens on the screen this was opened on, also when it still runs on another one */
