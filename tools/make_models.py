@@ -365,7 +365,7 @@ def jo_roof(tz,f1,b1,w1,h,bow,mat='paint',lin=True,r=.022,rb=.022,p=3.2):
     def fn(a,b): x,y,_=out(a,b); return (x,y,tz+.004+h*max(0,1-abs(a)**p)**.62*max(0,1-abs(b)**9)**.55)
     U=(-1,-.992,-.97,-.92,-.80,-.55,-.28,0,.28,.55,.80,.92,.97,.992,1); jo_grid(fn,U,(-1,-.994,-.975,-.93,-.80,-.4,0,.4,.80,.93,.975,.994,1),mat)
     R=[(a,1) for a in U[::-1]]+[(-1,b) for b in(.5,0,-.5)]+[(a,-1) for a in U]+[(1,b) for b in(-.5,0,.5)]; n=len(R); q=[]
-    for g,z in((-.006,-.004),(0,.006),(.014,.005),(.014,-.012),(-.03,-.018)):
+    for g,z in((-.006,-.004),(0,.006),(.014,.005),(.014,-.028),(-.03,-.034)):
         for a,b in R: x,y,_=out(a,b,g); q.append((x,y,tz+z))
     jo_obj(q,[(k*n+i,(k+1)*n+i,(k+1)*n+(i+1)%n,k*n+(i+1)%n) for k in range(4) for i in range(n)],mat,30)
     if lin: LAY[0]='fine'; jo_grid(lambda a,b:(out(a,b,-.03)[0],out(a,b,-.03)[1],tz-.004),(-1,-.5,0,.5,1),(-1,0,1),'trim2',flip=True); LAY[0]='body'
@@ -393,7 +393,7 @@ def jo_house(bz,tz,f0,f1,b0,b1,w0,w1,side,back,bow=.05,bul=.014,a=.055,ft=.075,w
         n=len(wins); L=[e0]+[(wins[i][1]+wins[i+1][0])/2 for i in range(n-1)]+[e1]; T=[e0]+[(wins[i][3]+wins[i+1][2])/2 for i in range(n-1)]+[e1]; return [(L[i],L[i+1],T[i],T[i+1]) for i in range(n)]
     for m,L,wins,rad in((S[0],f0-b0,side,.050),(S[1],f0-b0,side,.050),(F,2*w0,[(a,1-a,a,1-a)],.055),(K,2*w0,back,.055)):
         for m,o,h,lp in wall(m,L,wins,cellsof(wins,0,1),v1=1-ft,rad=rad):
-            jo_loft(m,[o,h,[(u,v,t-.012) for u,v,d in h]],frame,False,50); jo_loft(m,[lp(-.004,t-.004),lp(.002,t+.002),lp(.012,t-.002),lp(.016,-.006)],rub,False,50)
+            jo_loft(m,[o,h,[(u,v,t-.012) for u,v,d in h]],frame,False,50); jo_loft(m,[lp(-.004,t-.004),lp(.002,t+.002),lp(.020,t-.002),lp(.025,-.006)],rub,False,50)
             LAY[0]='fine'; q=jo_loft(m,[[(u,v,-.024) for u,v,d in o],[(u,v,-.024) for u,v,d in h],[(u,v,-.004) for u,v,d in h]],'trim2',False,50); q.data.flip_normals(); LAY[0]='body'
     # pillars at the corners, rounded from wall to wall
     V=(-.07,0,.25,.5,.75,1.0)
@@ -767,8 +767,8 @@ def grand():
     for m in SD: jo_obj([m(a,b,d) for a in np.linspace(.86,-2.52,9) for b,d in((1.305,.0),(1.309,.012),(1.327,.012),(1.331,.0))],[(k*4+i,k*4+i+1,k*4+i+5,k*4+i+4) if m is SD[1] else (k*4+i+4,k*4+i+5,k*4+i+1,k*4+i) for k in range(8) for i in range(3)],'silver')
     inside('grand',.875,f0,b0,.72,1.34,w1,tz,f1,b1,'leather',[(.12,2),(-.56,'bench')],[(.76,-.06),(-.14,-.86)],dx=.40,rear=(-.88,b0+.08,top+.05))
     LAY[0]='fine'; [seat(x,-1.42,top+.24,.72,'leather',.44,False) for x in(-.40,.40)]; LAY[0]='body'
-    jo_roof(tz,f1,b1,w1,.060,.06); jo_roof(tz+.075,-.85,b1+.05,w1-.050,.080,.05,lin=False)
-    for s in(-1,1): tube([(s*.70,-.98,tz+.13),(s*.70,-1.08,tz+.190),(s*.70,-2.20,tz+.190),(s*.70,-2.30,tz+.14)],.018,'silver',8)
+    jo_roof(tz,f1,b1,w1,.060,.06); jo_roof(tz+.050,-.85,b1+.05,w1-.050,.105,.05,lin=False)
+    for s in(-1,1): tube([(s*.70,-.98,tz+.09),(s*.70,-1.08,tz+.175),(s*.70,-2.20,tz+.175),(s*.70,-2.30,tz+.09)],.018,'silver',8)
     # face, painted bumper with a steel centre
     jo_face(FM,1.065,1.78,.390,'silver','chrome',4,.27,'stack',.200,rad=.06,bh=.60,fd=.060); jo_wraps(SD,yf,1.065,.24,.095,.11)
     jo_nose(2.60,.575,.890,1.03,'paint',.28,.17,.05,12,3,.034); prism([(2.50,.630),(2.612,.645),(2.612,.785),(2.50,.800)],-.46,.46,'black',.022); LAY[0]='fine'; [box((0,2.614,z),(.84,.012,.018),'silver',.004,seg=1) for z in(.68,.715,.75)]; LAY[0]='body'
