@@ -8,7 +8,7 @@ public final class Jobs {
     public static final int GOODS = 0, RESCUE = 1, TOW = 2, LOST = 3;
     public static final class Job { public int kind, pay, road = -1, pt; public World.Site from, to; public String title, text, load = "crates", goods = ""; public float mass, dist, x, z; public boolean trailer; public Spec who; }
     final World w; public final Places places; public final Route route; private final Route scratch; public final Sim sim = new Sim();
-    public Vehicle me; public Vehicle other, trailer; public Job job; public int stage, done, cash; public float care = 1, ox, oz; public String say; public float sayT; public boolean paid, helped; public String loadOn, loadOnTrailer; public float loadY, loadZ;
+    public Vehicle me; public Vehicle other, trailer; public Job job; public int stage, done, cash; /** unlimited cash: buying costs nothing and the money earned stays as it is */ public boolean free; public boolean can(int cost) { return free || cash >= cost; } public void spend(int cost) { if (!free) cash -= cost; } public String money() { return free ? "Unlimited cash" : "$" + cash; } public float care = 1, ox, oz; public String say; public float sayT; public boolean paid, helped; public String loadOn, loadOnTrailer; public float loadY, loadZ;
     private float okT, ti; private final float[] q = new float[4], g = new float[3]; public float gx, gz, left; public ArrayList<Job> offers = new ArrayList<Job>(); private float idleT;
 
     public Jobs(World w) { this.w = w; places = new Places(w); route = new Route(w); scratch = route; }

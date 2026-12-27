@@ -30,8 +30,8 @@ public final class Upgrades {
     public int fitted(int car) { int n = 0; for (int l : level[car]) n += l; return n; }
     public int most(int car) { int n = 0; for (int u = 0; u < N; u++) if (!builtIn(base[car], u)) n += steps(u); return n; }
     /** takes the money and gives the part; false when there isn't enough */
-    public boolean buy(int car, int u, Jobs j) { if (!own[car] || full(car, u) || j.cash < price(car, u)) return false; j.cash -= price(car, u); level[car][u]++; return true; }
-    public boolean buyCar(int car, Jobs j) { if (own[car] || j.cash < base[car].price) return false; j.cash -= base[car].price; own[car] = true; return true; }
+    public boolean buy(int car, int u, Jobs j) { if (!own[car] || full(car, u) || !j.can(price(car, u))) return false; j.spend(price(car, u)); level[car][u]++; return true; }
+    public boolean buyCar(int car, Jobs j) { if (own[car] || !j.can(base[car].price)) return false; j.spend(base[car].price); own[car] = true; return true; }
 
     /** the vehicle as it stands now, and with one more step of a part */
     public Spec fit(int car) { return fit(base[car].id, level[car]); }
