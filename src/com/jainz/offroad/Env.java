@@ -11,7 +11,7 @@ final class Env {
         e.storm = st; e.cloud = cloud; e.stars = stars * (1 - st) * (1 - mi); e.disc = disc * (1 - st) * (1 - .8f * mi); e.fogD = fogD * (1 + 2.6f * st + 1.2f * mi); e.fogH = fogH * (1 - .55f * st); e.haze = haze * (1 - .8f * st); e.exposure = exposure * (1 + .55f * st + .10f * mi); e.baked = baked; e.volSun = volSun * (1 - st) * (1 + 1.2f * mi); e.volLamp = volLamp * (1 - .72f * st) * (1 - .35f * mi); e.flakes = flakes * (1 + 1.4f * st); e.lampMul = lampMul; e.sat = sat * (1 - .20f * st - .06f * mi); e.contrast = contrast + .07f * st; e.warm = mix(warm, -.35f, st * .8f); return e;
     }
     static Env[] all() {
-        Env d = of("Dusk", 248, 9, new float[]{8.6f, 5.0f, 2.65f}, new float[]{.095f, .165f, .33f}, new float[]{.42f, .42f, .47f}, new float[]{1.22f, .70f, .38f});
+        Env d = of("Dusk", 248, 9, new float[]{8.6f, 5.0f, 2.65f}, new float[]{.135f, .185f, .285f}, new float[]{.50f, .47f, .46f}, new float[]{1.22f, .70f, .38f});
         d.cloud = 1; d.disc = 1; d.fogD = .00085f; d.fogH = .022f; d.haze = .7f; d.exposure = .84f; d.baked = 1; d.volSun = .0042f; d.volLamp = .085f; d.flakes = 1; d.lampMul = .55f; d.sat = .94f; d.contrast = .18f; d.warm = .30f;
         Env n = of("Night", 215, 34, new float[]{.30f, .40f, .62f}, new float[]{.0065f, .011f, .026f}, new float[]{.020f, .028f, .052f}, new float[]{.034f, .045f, .075f});
         n.cloud = .7f; n.stars = .9f; n.fogD = .0012f; n.fogH = .03f; n.haze = .3f; n.exposure = 2.6f; n.baked = .0f; n.volSun = .004f; n.volLamp = .08f; n.flakes = 1; n.lampMul = .62f; n.sat = .95f; n.contrast = .18f; n.warm = .5f;
