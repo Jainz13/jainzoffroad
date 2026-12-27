@@ -19,4 +19,10 @@ public interface Platform {
     default void otherScreen() { }
     /** Pixels at the left (0) and right (1) that a camera hole takes, and the radius of the screen's corners (2). */
     default int edge(int which) { return which == 0 ? com.badlogic.gdx.Gdx.graphics.getSafeInsetLeft() : which == 1 ? com.badlogic.gdx.Gdx.graphics.getSafeInsetRight() : 0; }
+    /** What the controller should do from now on, see Feel. Strong says that the motors may be driven past Android too. */
+    default void feel(Feel.Out o, boolean strong) { }
+    /** The player switched stiff triggers on or off. Ask is true only when they did it just now, then Android may show its question. */
+    default void stiff(boolean on, boolean ask) { }
+    /** Plain words for the test page: 0 how the triggers are reached, 1 how the vibration is reached, 2 the last answer. */
+    default String feelInfo(int which) { return which == 0 ? "Only on a phone with a PS5 controller" : which == 1 ? "Only on a phone" : "Nothing sent"; }
 }

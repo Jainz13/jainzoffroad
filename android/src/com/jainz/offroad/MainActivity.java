@@ -7,12 +7,13 @@ import com.badlogic.gdx.backends.android.AndroidApplication;
 import com.badlogic.gdx.backends.android.AndroidApplicationConfiguration;
 
 public class MainActivity extends AndroidApplication implements Platform {
-    private boolean shown, ready; private Tilt tilt; private Screen screen; private final int[] edge = new int[3];
+    private boolean shown, ready; private Tilt tilt; private Screen screen; private Shake shake; private final int[] edge = new int[3];
 
     @Override protected void onCreate(Bundle b) {
         App.write("start.txt", "", false); wide(); super.onCreate(b); App.log("activity open");
         try {
             tilt = new Tilt(this);
+            shake = new Shake(this);
             AndroidApplicationConfiguration c = new AndroidApplicationConfiguration();
             c.useGL30 = true;
             c.useAccelerometer = false; // steering by tilting reads its own sensor, see Tilt
@@ -52,7 +53,14 @@ public class MainActivity extends AndroidApplication implements Platform {
     @Override public boolean canTilt() { return tilt != null && tilt.there(); }
     @Override public void tilt(TiltSteer to) { if (tilt != null) tilt.send(to); }
 
-    @Override protected void onPause() { if (!shown && !ready) App.log("LEFT while loading"); super.onPause(); }
+    @Override public void feel(Feel.Out o, boolean strong) { if (shake != null) shake.feel(o, strong); }
+    @Override public void stiff(boolean on, boolean ask) { if (shake != null) shake.stiff(on, ask); }
+    @Override public String feelInfo(int which) { return shake == null ? "" : shake.info(which); }
+    @Override public void onRequestPermissionsResult(int code, String[] p, int[] r) { super.onRequestPermissionsResult(code, p, r); if (code == DualSense.ASK && shake != null) shake.pad.answered(r.length > 0 && r[0] == 0); }
+    @Override protected void onResume() { super.onResume(); if (shake != null) shake.resume(); }
+    @Override protected void onDestroy() { if (shake != null) shake.close(); super.onDestroy(); }
+
+    @Override protected void onPause() { if (shake != null) shake.pause(); if (!shown && !ready) App.log("LEFT while loading"); super.onPause(); }
 
     @Override public void fatal(final String text) {
         if (shown) return; shown = true;
