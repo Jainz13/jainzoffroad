@@ -39,5 +39,7 @@ final class Ui {
     void text(String s, float x, float y, float size, int align, float[] c, float a) {
         use(tex); Face f = size > 34 ? big : small; float k = size / f.size; if (align >= 0) x -= width(s, size) * (align == 0 ? .5f : 1); for (int i = 0; i < s.length(); i++) { float[] q = f.g[s.charAt(i) & 255]; if (q == null) continue; quad(x + q[4] * k, y + q[5] * k, q[2] * k, q[3] * k, q[0] / 1024f, q[1] / 1024f, (q[0] + q[2]) / 1024f, (q[1] + q[3]) / 1024f, c, a); x += q[6] * k; }
     }
+    /** a plain triangle */
+    void flat(float x0, float y0, float x1, float y1, float x2, float y2, float[] c, float a) { use(tex); int[] r = icon.get("white"); float u = (r[0] + 2) / 1024f, t = (r[1] + 2) / 1024f; tri(x0, y0, u, t, x1, y1, u, t, x2, y2, u, t, c, a); }
     void line(float x0, float y0, float x1, float y1, float w, float[] c, float a) { use(tex); if (n > 17900) flush(); int[] r = icon.get("white"); float u = (r[0] + 2) / 1024f, t = (r[1] + 2) / 1024f, dx = x1 - x0, dy = y1 - y0, l = (float) Math.sqrt(dx * dx + dy * dy) + 1e-4f, nx = -dy / l * w / 2, ny = dx / l * w / 2; v(x0 + nx, y0 + ny, u, t, c, a); v(x1 + nx, y1 + ny, u, t, c, a); v(x1 - nx, y1 - ny, u, t, c, a); v(x0 + nx, y0 + ny, u, t, c, a); v(x1 - nx, y1 - ny, u, t, c, a); v(x0 - nx, y0 - ny, u, t, c, a); }
 }

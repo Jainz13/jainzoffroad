@@ -21,9 +21,10 @@ public final class Spec {
     public float eyeY() { return helm[1] + .30f; } public float eyeZ() { return helm[2] - .42f; }   // where the driver's eyes are, at helm[0] across
     public float bedY, bedZ;                     // where goods lie on an open bed; bedZ 0: it has no bed
     public float gripMud, gripSnow, gripSand;    // extra bite of better tyres, 0: the standard ones
-    public float rope = 30, winchV = .75f, guard = 1;   // winch rope, m, and winding speed, m/s; how much of a blow from below does harm
+    public float rope = 30, winchV = .75f, guard = 1, tough = 1, quick = 1;   // winch rope, m, and winding speed, m/s; how much of a blow from below does harm, how much of any blow, how fast the wheels turn to the side
     public boolean mudTyres, snorkel, bigWinch, plate;   // parts from the workshop that show on the vehicle
     public int price;                            // what the garage asks for it; 0: it is yours from the start
+    public Makers.Maker maker() { return Makers.of(id); }
     public float zRear() { return zFront - wheelbase; }
 
     private static float[] box(float hw, float f, float b, float under, float bump, float top, float zF, float zR) {
@@ -40,7 +41,7 @@ public final class Spec {
 
     /** Long boxy family 4x4: heavy, soft, lots of travel. */
     public static Spec suv() {
-        Spec s = new Spec(); s.id = "suv"; s.name = "Kumado"; s.blurb = "Long SUV, six-cylinder diesel, soft coil springs";
+        Spec s = new Spec(); s.id = "suv"; s.name = "Kumado"; s.blurb = "Long, soft and steady diesel SUV. Somebody's uncle has one and will tell you about it.";
         s.mass = 2380; s.ix = 3500; s.iy = 3950; s.iz = 980;
         s.wheelbase = 2.80f; s.zFront = 1.32f; s.track = 1.60f; s.hubY = -.36f;
         s.R = .415f; s.W = .285f; s.wheelI = 2.6f; s.unsprung = 62;
@@ -55,7 +56,7 @@ public final class Spec {
     }
     /** Double-cab pickup: longer, stiff at the back and light over the rear wheels. */
     public static Spec pickup() {
-        Spec s = new Spec(); s.id = "pickup"; s.name = "Takibi"; s.blurb = "Double-cab pickup, tall tyres and a snorkel, stiff light tail";
+        Spec s = new Spec(); s.id = "pickup"; s.name = "Takibi"; s.blurb = "Tall tyres and a snorkel. The empty tail is light and likes to dance, so load it up.";
         s.mass = 2060; s.ix = 3500; s.iy = 3800; s.iz = 800;
         s.wheelbase = 3.10f; s.zFront = 1.34f; s.track = 1.58f; s.hubY = -.35f;
         s.R = .43f; s.W = .275f; s.wheelI = 2.7f; s.unsprung = 58;
@@ -72,7 +73,7 @@ public final class Spec {
     }
     /** Small light 4x4: short, narrow, little power, floats over snow. */
     public static Spec mini() {
-        Spec s = new Spec(); s.id = "mini"; s.name = "Mameko"; s.blurb = "Small 4x4, light and short, little power but hard to stop";
+        Spec s = new Spec(); s.id = "mini"; s.name = "Mameko"; s.blurb = "Tiny and light, so it skips over mud and snow. Little power, endless opinions.";
         s.mass = 1140; s.ix = 1080; s.iy = 1180; s.iz = 380;
         s.wheelbase = 2.25f; s.zFront = 1.06f; s.track = 1.42f; s.hubY = -.33f;
         s.R = .37f; s.W = .215f; s.wheelI = 1.4f; s.unsprung = 38;
@@ -87,7 +88,7 @@ public final class Spec {
     }
     /** Short three-door 4x4: quick, nimble, steep at both ends, thirsty. */
     public static Spec shorty() {
-        Spec s = new Spec(); s.id = "short"; s.name = "Kogarashi"; s.blurb = "Three-door SUV, lively petrol V6, short and quick to turn"; s.price = 2800;
+        Spec s = new Spec(); s.id = "short"; s.name = "Kogarashi"; s.blurb = "Short, lively V6, quick to turn. Thinks every car park is a rally stage."; s.price = 2800;
         s.mass = 1790; s.ix = 2050; s.iy = 2300; s.iz = 700;
         s.wheelbase = 2.42f; s.zFront = 1.15f; s.track = 1.52f; s.hubY = -.34f;
         s.R = .40f; s.W = .285f; s.wheelI = 2.2f; s.unsprung = 52;
@@ -101,7 +102,7 @@ public final class Spec {
     }
     /** Tall work wagon: slow and heavy, narrow tyres that cut down to firm ground, a very big tank. */
     public static Spec wagon() {
-        Spec s = new Spec(); s.id = "wagon"; s.name = "Ganseki"; s.blurb = "Work wagon, slow strong diesel, narrow tyres and a huge tank"; s.price = 4600;
+        Spec s = new Spec(); s.id = "wagon"; s.name = "Ganseki"; s.blurb = "Slow, strong, huge tank. Narrow tyres dig down to firm ground. Top speed is a rumour."; s.price = 4600;
         s.mass = 2290; s.ix = 3300; s.iy = 3600; s.iz = 980;
         s.wheelbase = 2.73f; s.zFront = 1.30f; s.track = 1.52f; s.hubY = -.38f;
         s.R = .42f; s.W = .235f; s.wheelI = 2.5f; s.unsprung = 64;
@@ -115,7 +116,7 @@ public final class Spec {
     }
     /** Heavy work pickup: pulls anything, sinks in soft ground, needs room to turn. */
     public static Spec heavy() {
-        Spec s = new Spec(); s.id = "heavy"; s.name = "Omoni"; s.blurb = "Heavy flatbed pickup, pulls the most, wide to turn, sinks deep"; s.price = 6800;
+        Spec s = new Spec(); s.id = "heavy"; s.name = "Omoni"; s.blurb = "Pulls the most and turns the least. Sinks deep in mud and stays calm about it."; s.price = 6800;
         s.mass = 3250; s.ix = 6900; s.iy = 7500; s.iz = 1650;
         s.wheelbase = 3.52f; s.zFront = 1.62f; s.track = 1.66f; s.hubY = -.47f;
         s.R = .48f; s.W = .31f; s.wheelI = 4.0f; s.unsprung = 84;
@@ -130,7 +131,7 @@ public final class Spec {
     }
     /** Comfortable five-door: soft, quick and quiet on roads, less room below than the work vehicles. */
     public static Spec comfy() {
-        Spec s = new Spec(); s.id = "comfy"; s.name = "Hidamari"; s.blurb = "Comfortable five-door, soft and quick on roads, sits a little low"; s.price = 3600;
+        Spec s = new Spec(); s.id = "comfy"; s.name = "Hidamari"; s.blurb = "Soft and quick on roads, sits a little low. Considers gravel an adventure."; s.price = 3600;
         s.mass = 1960; s.ix = 2800; s.iy = 3150; s.iz = 820;
         s.wheelbase = 2.80f; s.zFront = 1.33f; s.track = 1.60f; s.hubY = -.355f;
         s.R = .39f; s.W = .260f; s.wheelI = 2.0f; s.unsprung = 46;
@@ -144,7 +145,7 @@ public final class Spec {
     }
     /** Big heavy wagon: wide, tall, three rows of seats, pulls hard and drinks a lot. */
     public static Spec grand() {
-        Spec s = new Spec(); s.id = "grand"; s.name = "Taiju"; s.blurb = "Big three-row wagon, mighty diesel, wide, heavy and thirsty"; s.price = 8400;
+        Spec s = new Spec(); s.id = "grand"; s.name = "Taiju"; s.blurb = "Mighty diesel and three rows of seats. Wide, heavy, thirsty. Fits most villages."; s.price = 8400;
         s.mass = 2860; s.ix = 4900; s.iy = 5500; s.iz = 1420;
         s.wheelbase = 3.02f; s.zFront = 1.46f; s.track = 1.70f; s.hubY = -.445f;
         s.R = .455f; s.W = .300f; s.wheelI = 3.4f; s.unsprung = 74;
@@ -168,5 +169,5 @@ public final class Spec {
         s.kF = 105e3f; s.kR = 125e3f; s.cF = 9000; s.cR = 9500; s.droop = .10f; s.bump = .11f; s.arbF = 25e3f; s.arbR = 20e3f; s.curve = new float[]{0, 260, 430, 560, 580, 540, 430, 0}; s.redline = 2900; s.idle = 650; s.gears = new float[]{5.4f, 3.2f, 1.9f, 1.25f, 1f}; s.reverse = 5; s.fin = 4.6f; s.low = 1; s.lock = .62f; s.brakeN = 11000; s.drag = 2.2f; s.fuelL = 100; s.winchN = 1;
         s.length = 6.35f; s.width = 2.12f; s.height = 2.9f; s.belly = -.42f; s.zBack = -3.25f; s.intakeY = .6f; s.pts = box(1.02f, 3.10f, -3.25f, -.45f, -.35f, 1.95f, s.zFront, s.zRear()); s.bonnetY = 1; s.bonnetZ = 2; return s;
     }
-    public static Spec[] all() { return new Spec[]{suv(), pickup(), mini(), shorty(), wagon(), heavy(), comfy(), grand()}; }
+    public static Spec[] all() { Spec[] a = {suv(), pickup(), mini(), shorty(), wagon(), heavy(), comfy(), grand()}; for (Spec s : a) Makers.tune(s); return a; }
 }

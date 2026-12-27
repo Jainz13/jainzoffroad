@@ -93,7 +93,7 @@ public final class Vehicle {
         hit *= .93f; scrape *= .95f; hitCool -= dt; if (hitCool < 0) lastBang = 0;
         float fwd = speed();
         // steering: quick at walking pace, calmer when fast
-        float lim = s.lock / (1 + Math.max(0, Math.abs(fwd) - 4) * .055f), want = steerIn * lim, rate = 1.9f * dt;
+        float lim = s.lock / (1 + Math.max(0, Math.abs(fwd) - 4) * .055f), want = steerIn * lim, rate = 1.9f * s.quick * dt;
         steer += Math.max(-rate, Math.min(rate, want - steer));
 
         drivetrain(dt, fwd);
@@ -326,7 +326,7 @@ public final class Vehicle {
         }
     }
     private void bang(float sp, float x, float y, float z) {
-        if (sp > lastBang) { if (fragile) damage = Math.min(1, damage + (hurt(sp) - hurt(lastBang)) * (y < p[1] - .15f ? s.guard : 1)); lastBang = sp; hitCool = .5f; }      // one blow counts once
+        if (sp > lastBang) { if (fragile) damage = Math.min(1, damage + (hurt(sp) - hurt(lastBang)) * s.tough * (y < p[1] - .15f ? s.guard : 1)); lastBang = sp; hitCool = .5f; }      // one blow counts once
         if (sp > hit) { hit = sp; hx = x; hy = y; hz = z; }
     }
     private static float hurt(float sp) { sp = Math.max(0, sp - 1.6f); return sp * sp * .0036f; }
