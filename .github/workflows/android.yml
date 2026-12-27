@@ -20,19 +20,24 @@ jobs:
   run:
     needs: build
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 25
     strategy:
       fail-fast: false
       matrix:
-        api: [30, 34]
+        include:
+          - {api: 30, gpu: swiftshader_indirect}
+          - {api: 34, gpu: swiftshader_indirect}
+          - {api: 34, gpu: host}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with: {name: test-apk, path: dist}
       - run: echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules && sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
-      - run: bash tools/run_on_emulator.sh ${{ matrix.api }}
+      - if: matrix.gpu == 'host'
+        run: sudo apt-get update -q && sudo apt-get install -y -q xvfb libgl1-mesa-dri libglx-mesa0 libegl-mesa0 mesa-vulkan-drivers
+      - run: bash tools/run_on_emulator.sh ${{ matrix.api }} ${{ matrix.gpu }}
       - if: always()
         run: cat result/summary.txt || true
       - if: always()
         uses: actions/upload-artifact@v4
-        with: {name: 'android-${{ matrix.api }}', path: result}
+        with: {name: 'android-${{ matrix.api }}-${{ matrix.gpu }}', path: result}

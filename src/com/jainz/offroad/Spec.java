@@ -17,6 +17,7 @@ public final class Spec {
     public float intakeY;                        // air intake above the centre of mass
     public float[] pts;                          // points of the body that can touch the ground
     public float bonnetY, bonnetZ;
+    public int price;                            // what the garage asks for it; 0: it is yours from the start
     public float zRear() { return zFront - wheelbase; }
 
     private static float[] box(float hw, float f, float b, float under, float bump, float top, float zF, float zR) {
