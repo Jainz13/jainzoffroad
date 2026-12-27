@@ -27,22 +27,32 @@ public final class Route {
     /** turn a heading round if the way to b leads the other way */
     public float facing(float yaw, float ax, float az, float bx, float bz) { float[] keep = real; int[] nx2 = new int[n]; field(near(bx, bz), nx2); real = keep; int a = near(ax, az), g = 0; int b = a; while (nx2[b] >= 0 && g++ < 4) b = nx2[b]; if (b == a) return yaw; return (float) (Math.sin(yaw) * (nx[b] - nx[a]) + Math.cos(yaw) * (nz[b] - nz[a])) < 0 ? yaw + (float) Math.PI : yaw; }
     private float end; // metres from the last road point to the target
-    public void target(float x, float z) { tx = x; tz = z; next = new int[n]; int b = near(x, z); D = field(b, next); end = (float) Math.hypot(nx[b] - x, nz[b] - z); on = true; }
+    public void target(float x, float z) { tx = x; tz = z; next = new int[n]; int b = near(x, z); D = field(b, next); end = (float) Math.hypot(nx[b] - x, nz[b] - z); on = true; cur = -1; }
+    private int cur = -1; private float along;      // where the traveller is: the road point last passed and metres on from it
+    /** keeps the place on the road by going from point to point, never across to another leg of a hairpin; looks round afresh only far off the road */
+    private int here(float x, float z) {
+        if (cur >= 0) for (int g = 0; g < 400; g++) { int b = cur; float bd = sq(nx[cur] - x) + sq(nz[cur] - z); for (int k : to[cur]) { float d = sq(nx[k] - x) + sq(nz[k] - z); if (d < bd) { bd = d; b = k; } } if (b == cur) break; cur = b; }
+        if (cur < 0) cur = best(x, z); else if (sq(nx[cur] - x) + sq(nz[cur] - z) > 24 * 24) { int b = best(x, z); if (score(b, x, z) + (heavy ? 200 : 30) < score(cur, x, z)) cur = b; }
+        int a = cur, b = next[a]; along = 0; if (b >= 0) { float ux = nx[b] - nx[a], uz = nz[b] - nz[a], l = Math.max(.01f, (float) Math.hypot(ux, uz)); along = Math.max(0, Math.min(l, ((x - nx[a]) * ux + (z - nz[a]) * uz) / l)); } return a;
+    }
+    private float score(int i, float x, float z) { return (float) Math.sqrt(sq(nx[i] - x) + sq(nz[i] - z)) * (heavy ? 40 : 6) + D[i]; }
     /** out: x and z of a point to head for, metres left */
     public void guide(float x, float z, float[] out) { guide(x, z, out, 38); }
     public void guide(float x, float z, float[] out, float ah) {
-        float s = (float) Math.hypot(tx - x, tz - z); if (s < Math.min(60, ah * 1.6f)) { out[0] = tx; out[1] = tz; out[2] = s; return; }
-        int b = best(x, z); out[2] = Math.max(s, (float) Math.hypot(nx[b] - x, nz[b] - z) + real[b] + end); int g = 0; while (next[b] >= 0 && g++ < 400 && sq(nx[b] - x) + sq(nz[b] - z) < ah * ah) b = next[b]; out[0] = nx[b]; out[1] = nz[b]; if (next[b] < 0 && sq(nx[b] - x) + sq(nz[b] - z) < ah * ah) { out[0] = tx; out[1] = tz; }
+        float s = (float) Math.hypot(tx - x, tz - z); int b = here(x, z); float side = next[b] < 0 ? 0 : off(b, x, z), l = Math.max(s, real[b] - along + Math.max(0, side - 5) + end); out[2] = l; if (l < ah || s < Math.min(60, ah * 1.6f) && l < s * 1.3f + 6) { out[0] = tx; out[1] = tz; if (s < 60) out[2] = s; return; }
+        float w = ah + along; while (next[b] >= 0) { int k = next[b]; float d = len(b, k); if (w < d) { out[0] = nx[b] + (nx[k] - nx[b]) * w / d; out[1] = nz[b] + (nz[k] - nz[b]) * w / d; return; } w -= d; b = k; } out[0] = tx; out[1] = tz;
     }
-    private int best(float x, float z) { int b = 0; float bd = 1e18f; for (int i = 0; i < n; i++) { float d = (float) Math.sqrt(sq(nx[i] - x) + sq(nz[i] - z)) * (heavy ? 40 : 6) + D[i]; if (d < bd) { bd = d; b = i; } } return b; }
+    /** how far beside the road */
+    private float off(int a, float x, float z) { int b = next[a]; float l = Math.max(.01f, len(a, b)), t = along / l; return (float) Math.hypot(nx[a] + (nx[b] - nx[a]) * t - x, nz[a] + (nz[b] - nz[a]) * t - z); }
+    private int best(float x, float z) { int b = 0; float bd = 1e18f; for (int i = 0; i < n; i++) { float d = score(i, x, z); if (d < bd) { bd = d; b = i; } } return b; }
     /** every point of the way, joined at the nearest road, for auto drive: x, z, x, z and the target last */
     public float[] path(float x, float z) { int b = 0; float bd = 1e18f; for (int i = 0; i < n; i++) { float d = (float) Math.sqrt(sq(nx[i] - x) + sq(nz[i] - z)) * 40 + D[i]; if (d < bd) { bd = d; b = i; } } int c = 1; for (int i = b; next[i] >= 0 && c < n; i = next[i]) c++; float[] o = new float[c * 2 + 2]; for (int k = 0; k < c; k++, b = next[b]) { o[k * 2] = nx[b]; o[k * 2 + 1] = nz[b]; } o[c * 2] = tx; o[c * 2 + 1] = tz; return o; }
     /** points of the way for the map */
-    public float[] line(float x, float z) { int b = best(x, z); ArrayList<Float> o = new ArrayList<Float>(); o.add(x); o.add(z); for (int g = 0; b >= 0 && g < n; g++, b = next[b]) { if (g % 3 == 0 || next[b] < 0) { o.add(nx[b]); o.add(nz[b]); } } o.add(tx); o.add(tz); float[] r = new float[o.size()]; for (int i = 0; i < r.length; i++) r[i] = o.get(i); return r; }
+    public float[] line(float x, float z) { int b = here(x, z); if (along > 0 && next[b] >= 0) b = next[b]; ArrayList<Float> o = new ArrayList<Float>(); o.add(x); o.add(z); for (int g = 0; b >= 0 && g < n; g++, b = next[b]) { if (g % 3 == 0 || next[b] < 0) { o.add(nx[b]); o.add(nz[b]); } } o.add(tx); o.add(tz); float[] r = new float[o.size()]; for (int i = 0; i < r.length; i++) r[i] = o.get(i); return r; }
     /** room that trail() may need */
     public int size() { return 2 * n + 6; }
     /** the way from here to the target as x and z pairs, written into o without making garbage; returns how many numbers */
-    public int trail(float x, float z, float[] o) { if (!on) return 0; int b = best(x, z), k = 0; o[k++] = x; o[k++] = z; for (int g = 0; b >= 0 && g < n; g++, b = next[b]) { o[k++] = nx[b]; o[k++] = nz[b]; } o[k++] = tx; o[k++] = tz; return k; }
+    public int trail(float x, float z, float[] o) { if (!on) return 0; int b = here(x, z), k = 0; if (along > 0 && next[b] >= 0) b = next[b]; o[k++] = x; o[k++] = z; for (int g = 0; b >= 0 && g < n; g++, b = next[b]) { o[k++] = nx[b]; o[k++] = nz[b]; } o[k++] = tx; o[k++] = tz; return k; }
     /** the closest point of any road */
     public void road(float x, float z, float[] o) { int b = near(x, z); o[0] = nx[b]; o[1] = nz[b]; }
     public boolean joined() { for (float d : field(0, null)) if (d > 1e8f) return false; return true; }
