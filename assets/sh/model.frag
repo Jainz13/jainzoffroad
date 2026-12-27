@@ -1,7 +1,7 @@
 in vec3 vP,vN,vO; in vec4 vC,vX; layout(location=0) out vec4 oC;
 uniform vec3 uPaint; uniform vec4 uDirt; // mud, snow, wet, frost
 uniform vec4 uLampOn; // headlamps, brake, tail, reverse
-uniform float uNoSnow,uBar,uMask,uInMap,uTurn; uniform vec4 uClip; uniform sampler2DArray uGA,uGN;
+uniform float uNoSnow,uBar,uMask,uInMap,uTurn,uGlass; uniform vec4 uClip; uniform sampler2DArray uGA,uGN;
 void main(){
   if(uClip.y>.5&&(vP.y-uClip.x)*uClip.z<0.) discard;
   vec3 N=normalize(vN),V=normalize(uCam-vP); int k=int(vX.z+.5); vec3 alb=vC.rgb*vC.rgb; float rough=vX.x,metal=vX.y,ao=vC.a; vec3 em=vec3(0.); float sss=0.;
@@ -19,11 +19,13 @@ void main(){
   if(k==5){em=vec3(1.,.35,.02)*(uLampOn.x*.35);}
   if(k==6){em=vec3(1.)*uLampOn.w*3.;}
   if(k==8){em=vec3(1.,.52,.18)*2.6;}
+  if(k==11){float g=smoothstep(.35,.6,texture(uNoise,vO.xy*2.1).r);em=mix(vec3(.05,.11,.13),vec3(.9,.42,.12),g*.5)*uLampOn.x*1.3;}
+  bool cabin=k>=10; if(k==2)N*=dot(N,V)<0.?-1.:1.;
   // dirt climbs from the sills, snow sits on what faces up
   float low=clamp(.62-vO.y*.95+uTurn,0.,1.3); float pat=no.r*.55+no.g*.35+no2.b*.2;
-  float md=smoothstep(.0,.35,uDirt.x*(low*1.25+.25)*vX.w-pat*.72+.05)*vX.w; md*=k==2?.75:1.;
+  float md=cabin?0.:smoothstep(.0,.35,uDirt.x*(low*1.25+.25)*vX.w-pat*.72+.05)*vX.w; md*=k==2?.75:1.;
   vec3 mc=mix(vec3(.115,.070,.040),vec3(.055,.034,.020),no.b+uDirt.z*.4); alb=mix(alb,mc,md); rough=mix(rough,mix(.88,.4,uDirt.z),md); metal*=1.-md; coat*=1.-md; em*=1.-.75*md;
-  float up=smoothstep(.35,.9,vN.y),sd=smoothstep(.0,.30,uDirt.y*(low*.95+up*.55+.1)*min(1.,vX.w+.2)-pat*.62+.04)*(k==2?.45:1.)*(k==3||k==7?.2:1.);
+  float up=smoothstep(.35,.9,vN.y),sd=cabin?0.:smoothstep(.0,.30,uDirt.y*(low*.95+up*.55+.1)*min(1.,vX.w+.2)-pat*.62+.04)*(k==2?.45:1.)*(k==3||k==7?.2:1.);
   alb=mix(alb,vec3(.80,.85,.93),sd); rough=mix(rough,.8,sd); metal*=1.-sd; coat*=1.-sd; sss=max(sss,sd*.7);
 #endif
 #ifndef ROCK
@@ -31,7 +33,11 @@ void main(){
   if(k<=1){float wn=no.b*.6+no2.g*.4,sc=texture(uNoise,vec2(vO.z*.9,vO.y*7.+vO.x*3.)).r;float rub=(1.-md)*(1.-sd);
     if(k==1){float w=smoothstep(.70,.80,sc)*smoothstep(.45,.65,wn)*.35*rub;alb=mix(alb,alb*.55+vec3(.10),w);rough=mix(rough,.55,w);coat*=1.-w;float rs=smoothstep(.66,.78,wn)*(1.-smoothstep(.35,.8,ao))*.7*rub;alb=mix(alb,vec3(.11,.045,.018),rs);rough=mix(rough,.85,rs);coat*=1.-rs;}
     else{vec2 g=vec2(texture(uNoise,vO.zy*2.6+vO.x).r-.5,texture(uNoise,vO.xz*2.6+vO.y).g-.5);N=normalize(N+(vec3(g.x,0.,g.y)*.30)*(1.-metal*.6)*(1.-smoothstep(6.,22.,length(vP-uCam))));rough=clamp(rough+(wn-.5)*.28,.05,1.);alb*=.86+.28*wn;}}
-  {float rw=uWx.y*(1.-sd);alb*=1.-.22*rw*(1.-coat)*(k==1||k==2?0.:1.);rough=mix(rough,min(rough,.22),rw*.75*(.4+.6*max(N.y,0.)));if(uWx.x>0.&&length(vP-uCam)<14.){vec2 q=vN.y>.5?vO.xz:(abs(vN.x)>.5?vO.zy:vO.xy);N=normalize(N+vec3(drops(q*2.2),0.).xzy*.10);}}
+  if(k==10){ // seats: a fine grain, creases, and rubbed lighter where people sit and climb in
+    vec2 q=vO.zy*vec2(1.,.8)+vO.x*vec2(.9,.35);float g=texture(uNoise,q*7.).g,c=texture(uNoise,q*1.9+.3).r,b=texture(uNoise,vO.xz*1.1).b;float w=smoothstep(.46,.72,c*.6+b*.4)*smoothstep(.3,.8,ao);float cr=smoothstep(.035,.0,abs(texture(uNoise,q*3.1).r-.5))*(.25+.75*w);
+    alb=mix(alb,alb*2.1+vec3(.018,.014,.010),w*.6);alb*=(.82+.36*g)*(1.-.45*cr);rough=clamp(mix(rough,.34,w*.6)+(g-.5)*.22,.1,1.);N=normalize(N+(vec3(g,c,b)-.5)*.10);}
+  if(k==12){float g=texture(uNoise,vO.xz*9.+vO.y*5.).g;alb*=.88+.24*g;}
+  if(!cabin){float rw=uWx.y*(1.-sd);alb*=1.-.22*rw*(1.-coat)*(k==1||k==2?0.:1.);rough=mix(rough,min(rough,.22),rw*.75*(.4+.6*max(N.y,0.)));if(uWx.x>0.&&length(vP-uCam)<14.){vec2 q=vN.y>.5?vO.xz:(abs(vN.x)>.5?vO.zy:vO.xy);N=normalize(N+vec3(drops(q*2.2),0.).xzy*.10);}}
 #else
   {float rw=uWx.y*(1.-sn);alb*=1.-.38*rw;rough=mix(rough,.30,rw*.8);}
 #endif
@@ -52,5 +58,9 @@ void main(){
     float cr=.05+.95*fr;float g=k==2?1.:coat;col=mix(col,skyRefl(R,.06)*occ,cr*.75*g);col+=L*spec(N,V,uSunDir,.13,vec3(.04))*.32*g;
 #endif
   }
-  col+=em; oC=vec4(fogged(col,vP),uMask);
+  col+=em; float a=uMask;
+#ifndef ROCK
+  if(uGlass>0.&&k==2){a=mix(1.,clamp(.26+.55*md+.6*sd+.5*fr,0.,1.),uGlass);oC=vec4(col,a);return;}
+#endif
+  oC=vec4(fogged(col,vP),a);
 }

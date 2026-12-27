@@ -17,6 +17,9 @@ public final class Spec {
     public float intakeY;                        // air intake above the centre of mass
     public float[] pts;                          // points of the body that can touch the ground
     public float bonnetY, bonnetZ;
+    public float[] helm;                         // middle of the steering wheel
+    public float eyeY() { return helm[1] + .30f; } public float eyeZ() { return helm[2] - .42f; }   // where the driver's eyes are, at helm[0] across
+    public float bedY, bedZ;                     // where goods lie on an open bed; bedZ 0: it has no bed
     public int price;                            // what the garage asks for it; 0: it is yours from the start
     public float zRear() { return zFront - wheelbase; }
 
@@ -44,6 +47,7 @@ public final class Spec {
         s.lock = .60f; s.brakeN = 5200; s.drag = .62f; s.fuelL = 90; s.winchN = 42e3f;
         s.length = 4.85f; s.width = 1.92f; s.height = 1.95f; s.belly = -.42f; s.zBack = -2.44f; s.intakeY = .28f;
         s.pts = box(.94f, 2.30f, -2.44f, -.46f, -.26f, 1.12f, s.zFront, s.zRear()); s.bonnetY = .62f; s.bonnetZ = .55f;
+        s.helm = new float[]{.36f, .45f, .12f};
         return s;
     }
     /** Double-cab pickup: longer, stiff at the back and light over the rear wheels. */
@@ -60,6 +64,7 @@ public final class Spec {
         s.pts = box(.91f, 2.28f, -2.88f, -.44f, -.22f, 1.08f, s.zFront, s.zRear()); s.bonnetY = .60f; s.bonnetZ = .55f;
         // a pickup has no roof over the bed
         for (int i = 0; i < s.pts.length; i += 3) if (s.pts[i + 1] == 1.08f && s.pts[i + 2] < 0) s.pts[i + 2] = -.55f;
+        s.helm = new float[]{.35f, .455f, .20f}; s.bedY = .02f; s.bedZ = -1.85f;
         return s;
     }
     /** Small light 4x4: short, narrow, little power, floats over snow. */
@@ -74,6 +79,50 @@ public final class Spec {
         s.lock = .64f; s.brakeN = 2600; s.drag = .50f; s.fuelL = 40; s.winchN = 24e3f;
         s.length = 3.55f; s.width = 1.62f; s.height = 1.75f; s.belly = -.36f; s.zBack = -1.82f; s.intakeY = .22f;
         s.pts = box(.80f, 1.70f, -1.82f, -.38f, -.20f, 1.02f, s.zFront, s.zRear()); s.bonnetY = .60f; s.bonnetZ = 1.02f;
+        s.helm = new float[]{.30f, .39f, 0};
+        return s;
+    }
+    /** Short three-door 4x4: quick, nimble, steep at both ends, thirsty. */
+    public static Spec shorty() {
+        Spec s = new Spec(); s.id = "short"; s.name = "Kogarashi"; s.blurb = "Three-door SUV, lively petrol V6, short and quick to turn"; s.price = 2800;
+        s.mass = 1790; s.ix = 2050; s.iy = 2300; s.iz = 700;
+        s.wheelbase = 2.42f; s.zFront = 1.15f; s.track = 1.52f; s.hubY = -.34f;
+        s.R = .40f; s.W = .285f; s.wheelI = 2.2f; s.unsprung = 52;
+        s.kF = 28e3f; s.kR = 29e3f; s.cF = 2800; s.cR = 2900; s.droop = .15f; s.bump = .12f; s.arbF = 8e3f; s.arbR = 4e3f;
+        s.curve = new float[]{0, 130, 190, 235, 262, 282, 296, 304, 300, 288, 265, 225, 0}; s.redline = 5800; s.idle = 800;
+        s.gears = new float[]{4.05f, 2.30f, 1.45f, 1.0f, .75f}; s.reverse = 3.9f; s.fin = 4.6f; s.low = 2.45f;
+        s.lock = .64f; s.brakeN = 4300; s.drag = .52f; s.fuelL = 70; s.winchN = 36e3f;
+        s.length = 4.18f; s.width = 1.86f; s.height = 1.87f; s.belly = -.40f; s.zBack = -2.06f; s.intakeY = .26f;
+        s.pts = box(.92f, 2.08f, -2.04f, -.42f, -.22f, 1.10f, s.zFront, s.zRear()); s.bonnetY = .58f; s.bonnetZ = .60f; s.helm = new float[]{.34f, .465f, .10f};
+        return s;
+    }
+    /** Tall work wagon: slow and heavy, narrow tyres that cut down to firm ground, a very big tank. */
+    public static Spec wagon() {
+        Spec s = new Spec(); s.id = "wagon"; s.name = "Ganseki"; s.blurb = "Work wagon, slow strong diesel, narrow tyres and a huge tank"; s.price = 4600;
+        s.mass = 2290; s.ix = 3300; s.iy = 3600; s.iz = 980;
+        s.wheelbase = 2.73f; s.zFront = 1.30f; s.track = 1.52f; s.hubY = -.38f;
+        s.R = .42f; s.W = .235f; s.wheelI = 2.5f; s.unsprung = 64;
+        s.kF = 38e3f; s.kR = 41e3f; s.cF = 3500; s.cR = 3700; s.droop = .15f; s.bump = .13f; s.arbF = 5e3f; s.arbR = 0;
+        s.curve = new float[]{0, 330, 430, 490, 500, 480, 440, 380, 270, 0}; s.redline = 3900; s.idle = 650;
+        s.gears = new float[]{4.45f, 2.45f, 1.45f, 1.0f, .82f}; s.reverse = 4.4f; s.fin = 4.1f; s.low = 2.6f;
+        s.lock = .56f; s.brakeN = 4900; s.drag = .74f; s.fuelL = 150; s.winchN = 48e3f;
+        s.length = 4.66f; s.width = 1.80f; s.height = 2.12f; s.belly = -.40f; s.zBack = -2.36f; s.intakeY = 1.18f;
+        s.pts = box(.88f, 2.25f, -2.36f, -.44f, -.22f, 1.17f, s.zFront, s.zRear()); s.bonnetY = .62f; s.bonnetZ = .55f; s.helm = new float[]{.34f, .46f, .26f};
+        return s;
+    }
+    /** Heavy work pickup: pulls anything, sinks in soft ground, needs room to turn. */
+    public static Spec heavy() {
+        Spec s = new Spec(); s.id = "heavy"; s.name = "Omoni"; s.blurb = "Heavy flatbed pickup, pulls the most, wide to turn, sinks deep"; s.price = 6800;
+        s.mass = 3250; s.ix = 6900; s.iy = 7500; s.iz = 1650;
+        s.wheelbase = 3.52f; s.zFront = 1.62f; s.track = 1.66f; s.hubY = -.47f;
+        s.R = .48f; s.W = .31f; s.wheelI = 4.0f; s.unsprung = 84;
+        s.kF = 52e3f; s.kR = 66e3f; s.cF = 5000; s.cR = 5600; s.droop = .14f; s.bump = .13f; s.arbF = 14e3f; s.arbR = 4e3f;
+        s.curve = new float[]{0, 380, 590, 760, 800, 770, 710, 610, 420, 0}; s.redline = 3700; s.idle = 620;
+        s.gears = new float[]{4.6f, 2.6f, 1.55f, 1.0f, .76f}; s.reverse = 4.5f; s.fin = 4.3f; s.low = 2.72f;
+        s.lock = .54f; s.brakeN = 7600; s.drag = .95f; s.fuelL = 130; s.winchN = 62e3f;
+        s.length = 5.94f; s.width = 1.98f; s.height = 2.15f; s.belly = -.40f; s.zBack = -3.18f; s.intakeY = .62f;
+        s.pts = box(.96f, 2.70f, -3.18f, -.44f, -.24f, 1.16f, s.zFront, s.zRear()); s.bonnetY = .70f; s.bonnetZ = .75f; s.helm = new float[]{.38f, .495f, .45f}; s.bedY = .23f; s.bedZ = -2.28f;
+        for (int i = 0; i < s.pts.length; i += 3) if (s.pts[i + 1] == 1.16f && s.pts[i + 2] < 0) s.pts[i + 2] = -.80f;
         return s;
     }
     /** Two-axle flatbed trailer. The coupling is at its front end. */
@@ -88,5 +137,5 @@ public final class Spec {
         s.kF = 105e3f; s.kR = 125e3f; s.cF = 9000; s.cR = 9500; s.droop = .10f; s.bump = .11f; s.arbF = 25e3f; s.arbR = 20e3f; s.curve = new float[]{0, 260, 430, 560, 580, 540, 430, 0}; s.redline = 2900; s.idle = 650; s.gears = new float[]{5.4f, 3.2f, 1.9f, 1.25f, 1f}; s.reverse = 5; s.fin = 4.6f; s.low = 1; s.lock = .62f; s.brakeN = 11000; s.drag = 2.2f; s.fuelL = 100; s.winchN = 1;
         s.length = 6.35f; s.width = 2.12f; s.height = 2.9f; s.belly = -.42f; s.zBack = -3.25f; s.intakeY = .6f; s.pts = box(1.02f, 3.10f, -3.25f, -.45f, -.35f, 1.95f, s.zFront, s.zRear()); s.bonnetY = 1; s.bonnetZ = 2; return s;
     }
-    public static Spec[] all() { return new Spec[]{suv(), pickup(), mini()}; }
+    public static Spec[] all() { return new Spec[]{suv(), pickup(), mini(), shorty(), wagon(), heavy()}; }
 }
