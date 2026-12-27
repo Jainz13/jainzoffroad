@@ -44,7 +44,7 @@ public final class Route {
     public void guide(float x, float z, float[] out) { guide(x, z, out, 38); }
     public void guide(float x, float z, float[] out, float ah) {
         float s = (float) Math.hypot(tx - x, tz - z); int b = here(x, z); float side = next[b] < 0 ? 0 : off(b, x, z), l = Math.max(s, real[b] - along + Math.max(0, side - 5) + end); out[2] = l; if (l < ah || s < ah && (l < s * 1.3f + 6 || side > 12)) { out[0] = tx; out[1] = tz; if (s < ah) out[2] = s; return; }
-        float w = ah + along; while (next[b] >= 0) { int k = next[b]; float d = len(b, k); if (w < d) { out[0] = nx[b] + (nx[k] - nx[b]) * w / d; out[1] = nz[b] + (nz[k] - nz[b]) * w / d; return; } w -= d; b = k; } out[0] = tx; out[1] = tz;
+        float w = ah + along; while (next[b] >= 0) { int k = next[b]; float d = len(b, k); if (w < d) { out[0] = nx[b] + (nx[k] - nx[b]) * w / d; out[1] = nz[b] + (nz[k] - nz[b]) * w / d; if (rk[b] == 3 && rk[k] == 3 && l > 40) { out[0] -= (nz[k] - nz[b]) / d * 5; out[1] += (nx[k] - nx[b]) / d * 5; } return; }      // a highway has a barrier in the middle: keep to the right of it w -= d; b = k; } out[0] = tx; out[1] = tz;
     }
     /** how far beside the road */
     private float off(int a, float x, float z) { int b = next[a]; float l = Math.max(.01f, len(a, b)), t = along / l; return (float) Math.hypot(nx[a] + (nx[b] - nx[a]) * t - x, nz[a] + (nz[b] - nz[a]) * t - z); }
