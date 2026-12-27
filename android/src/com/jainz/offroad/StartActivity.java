@@ -1,6 +1,7 @@
 package com.jainz.offroad;
 
 import android.app.Activity;
+import android.app.ActivityOptions;
 import android.content.*;
 import android.graphics.Typeface;
 import android.os.Build;
@@ -19,7 +20,9 @@ public class StartActivity extends Activity {
     }
     private String version() { try { return getPackageManager().getPackageInfo(getPackageName(), 0).versionName; } catch (Throwable e) { return "?"; } }
     static String device() { return Build.MANUFACTURER + " " + Build.MODEL + ", Android " + Build.VERSION.RELEASE + ", " + (Build.SUPPORTED_ABIS.length > 0 ? Build.SUPPORTED_ABIS[0] : ""); }
-    private void play(boolean safe) { App.drop("crash.txt"); Intent i = new Intent(this, MainActivity.class); i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK); i.putExtra("safe", safe); i.putExtra("demo", getIntent().getStringExtra("demo")); startActivity(i); finish(); }
+    private void play(boolean safe) { App.drop("crash.txt"); Intent i = new Intent(this, MainActivity.class); i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK); i.putExtra("safe", safe); i.putExtra("demo", getIntent().getStringExtra("demo")); startActivity(i, here()); finish(); }
+    /** the game opens on the screen this was opened on, also when it still runs on another one */
+    private Bundle here() { try { return ActivityOptions.makeBasic().setLaunchDisplayId(getWindowManager().getDefaultDisplay().getDisplayId()).toBundle(); } catch (Throwable e) { return null; } }
     private int dp(float v) { return Math.round(v * getResources().getDisplayMetrics().density); }
     private Button button(String t, View.OnClickListener l) { Button b = new Button(this); b.setText(t); b.setAllCaps(false); b.setOnClickListener(l); return b; }
     private void show(final String report) {

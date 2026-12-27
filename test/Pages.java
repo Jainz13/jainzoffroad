@@ -7,7 +7,7 @@ public class Pages {
     public static void main(String[] a) {
         final String out = a[0]; final String[] sizes = a[1].split(","), pages = a.length > 2 ? a[2].split(",") : PAGE; String[] z = sizes[0].split("x");
         Lwjgl3ApplicationConfiguration c = new Lwjgl3ApplicationConfiguration(); c.setWindowedMode(Integer.parseInt(z[0]), Integer.parseInt(z[1])); c.useVsync(false); c.setForegroundFPS(0); c.disableAudio(true); c.setOpenGLEmulation(Lwjgl3ApplicationConfiguration.GLEmulation.GL30, 4, 5); c.setPreferencesConfig(out + "/prefs", Files.FileType.Absolute);
-        final OffroadGame g = new OffroadGame(new Platform() { public void fatal(String t) { System.err.println("FATAL " + t); Runtime.getRuntime().halt(3); } public void log(String s) { } public String device() { return "desktop"; } public boolean canTilt() { return true; } }).fixed(.0333f); g.safe = true;
+        final OffroadGame g = new OffroadGame(new Platform() { public void fatal(String t) { System.err.println("FATAL " + t); Runtime.getRuntime().halt(3); } public void log(String s) { } public String device() { return "desktop"; } public boolean canTilt() { return true; } public int screens() { return 1; } }).fixed(.0333f); g.safe = true;
         g.script = new Runnable() { int s = 0, p = 0, n = 0; boolean ready; public void run() {
             if (!ready) { ready = true; g.home = 0; g.spawnGarage(); g.startDrive(false); g.showFps = true; g.openJobs(); g.mini.put(g.w.sites[g.w.sites.length - 1].x, g.w.sites[g.w.sites.length - 1].z, g.w.sites.length - 1); }
             int fr = n++; if (fr == 0) page(g, pages[p]); g.msgT = 3; Ui.texts = fr == 3 ? new ArrayList<Object[]>() : Ui.texts; if (fr < 4) return;
