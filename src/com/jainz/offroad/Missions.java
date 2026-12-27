@@ -7,16 +7,16 @@ public final class Missions {
         {"Water for the marsh", "South cutting", "Marsh camp", "ms_tank", "2000", "l", ".90", "2", "700", "Yamaneko", "4L in the wet", "They live in a swamp and ran out of water. Please don't laugh until you are back.", "s"},
         {"Stone for the harbour wall", "Quarry", "Harbour", "ms_stone", "3000", "t", ".55", "2", "980", "Yamaneko", "4L on climbs", "The sea keeps taking the wall away. We keep bringing it back. This is called a budget.", "s"},
         {"Timber down the mountain", "Log landing", "Market town", "ms_trunks", "2800", "t", ".65", "3", "1100", "Yamaneko", "Low gear downhill", "Nine tree trunks that have waited eighty years to roll downhill. Don't help them."},
-        {"Pipes across the dunes", "Pipe yard", "Drill site", "ms_pipes", "2600", "t", ".65", "3", "1050", "Yamaneko", "Low tyre pressure, 4L", "The drill site ordered pipes. Then more pipes. We think they have started to collect them."},
+        {"Pipes across the dunes", "Pipe yard", "Drill site", "ms_pipes", "2600", "t", ".65", "3", "1050", "Yamaneko", "Low tyre pressure, 4L", "The drill site ordered pipes. Then more pipes. We think they have started to collect them.", "s"},
         {"A boat for the lake", "East port", "Lakeside", "ms_boat", "1600", "l", ".95", "3", "1000", "Yamaneko", "Winter tyres", "The lake is frozen. The buyer knows. He says the boat was a very good price."},
         {"Drill heads for Dune camp", "South bay", "Dune camp", "ms_cont", "2700", "t", ".85", "3", "1250", "Yamaneko", "Low tyre pressure, 4L", "One green box, contents spiky. The camp says it is urgent, as it has been for a year."},
         {"Transformer for the dam", "Harbour town", "Pump house", "ms_trafo", "4000", "l", ".85", "4", "1500", "Omoni or Taiju", "4L, gentle brakes", "Four tonnes of copper and oil, and one tonne of paperwork. The paperwork went ahead by post."},
         {"Generator for Pine camp", "East port", "Pine camp", "ms_gen", "1700", "l", ".85", "3", "1100", "Yamaneko", "Winter tyres, 4L", "Pine camp has had no light for a week. They have started to talk to the trees, and to wait for answers."},
         {"Digger for the canyon", "Dune camp", "Canyon mine", "ms_digger", "3600", "l", ".75", "4", "1500", "Omoni or Taiju", "4L, diff locks", "The last digger is still down there. This one is to dig out the last one."},
-        {"Container to the airstrip", "Highway fuel", "Airstrip", "ms_cont", "3300", "t", ".90", "4", "1450", "Omoni or Taiju", "4L on climbs", "It says aircraft parts. It rattles like a lot of cutlery. Not our business."},
+        {"Container to the airstrip", "Highway fuel", "Airstrip", "ms_cont", "3300", "t", ".90", "4", "1450", "Omoni or Taiju", "4L on climbs", "It says aircraft parts. It rattles like a lot of cutlery. Not our business.", "s"},
         {"Transformer for the sawmill", "East port", "Sawmill", "ms_trafo", "4300", "l", ".85", "5", "2100", "Omoni or Taiju", "Winter tyres, 4L", "The old one works fine, but it hums in the wrong key and the saws have complained."},
         {"Radar to High station", "Crossroads", "High station", "ms_gen", "2300", "l", ".90", "5", "2300", "Omoni or Taiju", "Winter tyres, 4L, winch", "It can see a storm two hundred kilometres away. You will see it rather sooner."},
-        {"The big digger goes up", "Harbour", "Upper cutting", "ms_digger", "4500", "l", ".75", "5", "2800", "Omoni", "Winter tyres, 4L, patience", "Four and a half tonnes, up a mountain, in the snow. The plan fits on one napkin."}};
+        {"The big digger goes up", "Harbour", "Upper cutting", "ms_digger", "4500", "l", ".75", "5", "2800", "Omoni", "Winter tyres, 4L, patience", "Four and a half tonnes, up a mountain, in the snow. The plan fits on one napkin.", "s"}};
     /** the short way: any road will do */
     static final float[] SHORT = {1, 1, 1.05f, 1, 1.15f, 1.6f};
     private final Jobs j; private final World w; public long done;
