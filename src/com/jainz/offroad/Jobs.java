@@ -46,7 +46,7 @@ public final class Jobs {
     private void aim() { if (job == null) { route.on = false; return; } if (stage == 0) route.target(job.x, job.z); else if (job.to != null) route.target(job.to.x, job.to.z); else route.target(job.x, job.z); ti = 0; }
     public void drop() { if (me != null) { if (me.winchOn) me.unhook(); me.trailer = null; me.cargo = 0; } loadOn = null; if (other != null) { sim.all.remove(other); other = null; } if (trailer != null) { sim.all.remove(trailer); trailer = null; } job = null; route.on = false; }
     public void player(Vehicle v) { sim.all.remove(me); me = v; sim.all.add(0, v); }
-    private void load(Vehicle v, Job j) { v.cargo = j.mass; if (v.s.id.equals("trailer")) { v.cargoY = .5f; v.cargoZ = -.15f; loadOnTrailer = j.load; } else { v.cargoY = .35f; v.cargoZ = v.s.id.equals("pickup") ? -1.75f : -1.1f; loadOn = v.s.id.equals("pickup") ? j.load : null; loadY = .02f; loadZ = -1.85f; } }
+    private void load(Vehicle v, Job j) { v.cargo = j.mass; if (v.s.id.equals("trailer")) { v.cargoY = .5f; v.cargoZ = -.15f; loadOnTrailer = j.load; } else { v.cargoY = .35f; v.cargoZ = v.s.bedZ < 0 ? v.s.bedZ + .1f : -1.1f; loadOn = v.s.bedZ < 0 ? j.load : null; loadY = v.s.bedY; loadZ = v.s.bedZ; } }
     private Vehicle makeTrailer(float x, float z, float yaw) { Vehicle t = new Vehicle(w, Spec.trailer()); t.passive = true; t.place(x, z, yaw); t.handbrake = true; load(t, job); sim.all.add(t); trailer = t; return t; }
 
     // ------------------------------------------------------------------ every frame
