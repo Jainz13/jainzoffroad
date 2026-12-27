@@ -111,7 +111,7 @@ def wheel(R,W,rim,style,lugs=26,deep=0):
         lug(t,st*.30,.06*W,.33*W,st*.42,R-.016-deep,R+.004); lug(t+st*.5,st*.30,-.06*W,-.33*W,st*.42,R-.016-deep,R+.004)
         lug(t+st*.62,st*.29,.35*W,.53*W,st*.05,R-.05-deep,R-.002); lug(t+st*.12,st*.29,-.35*W,-.53*W,st*.05,R-.05-deep,R-.002)
     # rim
-    m={'steel':'rimd','holes':'rimw','work':'rimd'}.get(style,'rim')
+    m={'steel':'rimd','holes':'rimw','work':'rimd'}.get(style,JI_RIMM.get(style,'rim'))
     prof=[(.40*W,rim+.012),(.44*W,rim-.004),(.40*W,rim-.022),(.18*W,rim-.034),(-.36*W,rim-.03),(-.44*W,rim)]
     v=[];f=[];k=len(prof); n=32
     for i in range(n):
@@ -121,7 +121,8 @@ def wheel(R,W,rim,style,lugs=26,deep=0):
         for j in range(k-1): f.append((i*k+j,i*k+j+1,((i+1)%n)*k+j+1,((i+1)%n)*k+j))
     add(v,f,m,ang=35)
     cyl((-.20*W,0,0),(-.14*W,0,0),rim*.93,'dark',24); cyl((-.12*W,0,0),(-.02*W,0,0),rim*.62,'steel',24)     # back and brake disc
-    if style=='five':      # five broad spokes, dished
+    if style in JI_RIMM: ji_rim(style,W,rim)
+    elif style=='five':      # five broad spokes, dished
         for i in range(5):
             t=2*math.pi*i/5; e=lambda r,q,x:(x,r*math.cos(t+q),r*math.sin(t+q)); ro=rim-.018
             add([e(.05,-.55,.16*W),e(.05,.55,.16*W),e(ro,.27,.24*W),e(ro,-.27,.24*W),e(.05,-.55,.24*W),e(.05,.55,.24*W),e(ro*.55,.20,.33*W),e(ro,.21,.36*W),e(ro,-.21,.36*W),e(ro*.55,-.20,.33*W)],[(3,2,1,0),(4,5,6,9),(9,6,7,8),(0,1,5,4),(1,2,7,6,5),(3,0,4,9,8),(2,3,8,7)],m,.006,1)
@@ -320,120 +321,300 @@ def suv():
     both((.40,0,.50),(.09,4.2,.12),'dark',.01)
     return dict(R=.415,W=.285,rim=.225,style='alloy',track=1.60,F=F,B=B,hub=.415,com=.775,spare=((.0-.20,-2.50,1.02),'y'))
 
+# ---- Jitsubishi: shared shapes of the family. Everything lies on the curved skin of the body, so nothing floats or sinks
+M['ji_gold']=(.50,.33,.10,.36,.8,0,1); M['ji_gun']=(.13,.135,.145,.34,.8,0,1); M['ji_frog']=(.10,.42,.09,.30,0,0,.5); MI[:]=list(M)
+def ji_lerp(t,z):
+    if z<=t[0][0]: return t[0][1]
+    for (a,p),(b,q) in zip(t,t[1:]):
+        if z<=b: return p+(q-p)*(z-a)/(b-a)
+    return t[-1][1]
+def ji_c(t): return max(0.,min(1.,t))
+def ji_arch(yc,r,top,z0,n=13): return [(yc+r*math.copysign(abs(math.cos(t))**.92,math.cos(t)),z0+(top-z0)*math.sin(t)**.92) for t in [math.pi*i/(n-1) for i in range(n)]]
+def ji_shape(hw,ins,crease,rise,ft,rr,crown,scr):
+    """bends the plain block: ins: how far each height sits in, crease: the shoulder line that climbs to the rear,
+    ft and rr: (start y, end y, how far the corners sweep back, how much narrower), crown: how much the bonnet domes, scr: foot of the screen"""
+    lo,mid,hi=crease
+    def sh(x,y,z):
+        u=min(1.,abs(x)/hw); f=ji_c((y-ft[0])/(ft[1]-ft[0])); b=ji_c((rr[0]-y)/(rr[0]-rr[1])); Z=z
+        w=ji_c((z-lo)/(mid-lo)) if z<mid else ji_c((hi-z)/(hi-mid)); Z+=rise*w*(ji_c((ft[1]-y)/(ft[1]-rr[1]))-.45)*u
+        Z-=crown*u**2.4*ji_c((y-scr)/.30)*ji_c((z-lo)/(hi-lo))
+        return (x*(1-ji_lerp(ins,z)/hw)*(1-ft[3]*f**1.6-rr[3]*b**1.6),y-ft[2]*u**2.6*f+rr[2]*u**2.6*b,Z)
+    return sh
+def ji_hull(prof,x0,x1,bevel,sh,zs,ys,xs=(),mat='paint',seg=2):
+    n=len(prof); bm=bmesh.new(); a=[bm.verts.new((x0,y,z)) for y,z in prof]; b=[bm.verts.new((x1,y,z)) for y,z in prof]; bm.faces.new(a); bm.faces.new(b[::-1])
+    for i in range(n): j=(i+1)%n; bm.faces.new((a[i],a[j],b[j],b[i]))
+    for ax,vals in ((2,zs),(1,ys),(0,xs)):
+        for q in vals:
+            co=[0,0,0]; no=[0,0,0]; co[ax]=q; no[ax]=1; bmesh.ops.bisect_plane(bm,geom=bm.verts[:]+bm.edges[:]+bm.faces[:],plane_co=co,plane_no=no,dist=.004)
+    bm.verts.index_update(); v=[sh(*p.co) for p in bm.verts]; f=[[q.index for q in g.verts] for g in bm.faces]; bm.free(); return add(v,f,mat,bevel,seg)
+class ji_Body:
+    """front, deck, tail: the outline from the front bumper over the bonnet to the tail; under: the rest, with the arches"""
+    def __init__(s,front,deck,tail,under,hw,sh): s.pr=front+deck+tail+under; s.f=sorted((z,y) for y,z in front); s.d=sorted(deck); s.t=sorted((z,y) for y,z in tail); s.hw=hw; s.sh=sh
+    def front(s,x,z): return Vector(s.sh(x,ji_lerp(s.f,z),z))
+    def tail(s,x,z): return Vector(s.sh(x,ji_lerp(s.t,z),z))
+    def deck(s,x,y): return Vector(s.sh(x,y,ji_lerp(s.d,y)))
+    def side(s,k): return lambda y,z: Vector(s.sh(k*s.hw,y,z))
+FY=Vector((0,1,0)); RY=Vector((0,-1,0)); UZ=Vector((0,0,1)); SX=lambda k:Vector((k,0,0))
+def ji_n(fn,n0,a,b,e=.012):
+    n=(fn(a+e,b)-fn(a-e,b)).cross(fn(a,b+e)-fn(a,b-e)); n.normalize(); return -n if n.dot(n0)<0 else n
+def ji_on(fn,n0,q,t0,t1,mat,nu=1,nv=1,bevel=0,seg=1):
+    """a sheet from t0 to t1 above a surface fn(a,b); q: its four corners in a and b"""
+    v=[]; k=nu+1
+    for t in(t1,t0):
+        for j in range(nv+1):
+            for i in range(k):
+                u,w=i/nu,j/nv; a,b=[(q[0][c]*(1-u)+q[1][c]*u)*(1-w)+(q[3][c]*(1-u)+q[2][c]*u)*w for c in(0,1)]; v.append(fn(a,b)+ji_n(fn,n0,a,b)*t)
+    m=k*(nv+1); f=[(j*k+i,j*k+i+1,(j+1)*k+i+1,(j+1)*k+i) for j in range(nv) for i in range(nu)]
+    ring=[i for i in range(k)]+[j*k+nu for j in range(1,nv+1)]+[nv*k+i for i in range(nu-1,-1,-1)]+[j*k for j in range(nv-1,0,-1)]
+    f+=[(a,b,b+m,a+m) for a,b in zip(ring,ring[1:]+ring[:1])]; return add(v,f,mat,bevel,seg)
+def ji_r(a0,a1,b0,b1): return [(a0,b0),(a1,b0),(a1,b1),(a0,b1)]
+def ji_disc(fn,n0,a,b,ra,rb,t0,t1,mat,n=14):
+    v=[]
+    for t in(t1,t0): v+=[fn(a+ra*math.cos(i*2*math.pi/n),b+rb*math.sin(i*2*math.pi/n))+ji_n(fn,n0,a,b)*t for i in range(n)]
+    add(v,[tuple(range(n))]+[(i,(i+1)%n,n+(i+1)%n,n+i) for i in range(n)],mat)
+def ji_frog(fn,n0,a,b,s=.055):
+    """the maker's badge: a grinning frog, two round eyes on a wide mouth"""
+    ji_disc(fn,n0,a,b,s*1.10,s*.62,-.004,.010,'chrome',18); ji_disc(fn,n0,a,b,s*.98,s*.51,.0,.0125,'ji_frog',18)
+    for k in(-1,1): ji_disc(fn,n0,a+k*s*.55,b+s*.56,s*.36,s*.36,-.004,.014,'chrome',12); ji_disc(fn,n0,a+k*s*.55,b+s*.58,s*.17,s*.20,0,.017,'dark',8)
+    p=[(-.82+1.64*i/6) for i in range(7)]; top=[(x,-.02-.30*(1-x*x/.67)) for x in p]; low=[(x,-.05-.42*(1-x*x/.67)) for x in p]; v=[]
+    for t in(.0155,.0): v+=[fn(a+x*s,b+z*s)+ji_n(fn,n0,a,b)*t for x,z in top+low[::-1]]
+    add(v,[(i,i+1,12-i,13-i) for i in range(6)]+[(i,(i+1)%14,14+(i+1)%14,14+i) for i in range(14)],'dark')
+def ji_text(txt,fn,n0,a,b,width,mat='chrome',t=.007,tall=1.,flip=1):
+    """raised letters laid on a surface, about 300 triangles"""
+    cu=bpy.data.curves.new('t','FONT'); cu.body=txt; cu.resolution_u=2; cu.extrude=.5; cu.space_character=1.12; cu.offset=.012; o=bpy.data.objects.new('t',cu); bpy.context.scene.collection.objects.link(o); bpy.context.view_layer.update(); me=o.to_mesh()
+    P=[p.co.copy() for p in me.vertices]; x0=min(p.x for p in P); x1=max(p.x for p in P); y0=min(p.y for p in P); y1=max(p.y for p in P); k=width/(x1-x0)
+    v=[]
+    for p in P: aa=a+flip*(p.x-(x0+x1)/2)*k; bb=b+(p.y-(y0+y1)/2)*k*tall; v.append(fn(aa,bb)+ji_n(fn,n0,a,b)*(t if p.z>0 else -.002))
+    f=[tuple(q.vertices) for q in me.polygons if not all(P[i].z<0 for i in q.vertices)]; o.to_mesh_clear(); bpy.data.objects.remove(o,do_unlink=True); bpy.data.curves.remove(cu)
+    add(v,f,mat,smooth=False)
+def ji_flare(B_,yc,r,top,z0,out,w,mat):
+    """a round arch that swells out of the side and dies away into it"""
+    A=ji_arch(yc,r,top,z0,15); rows=((0,-.05),(0,.90),(.05,1.),(.30,.97),(.58,.66),(.82,.24),(1.,-.05)); n=len(A); m=len(rows)
+    for k in(1,-1):
+        v=[]
+        for i,(y,z) in enumerate(A):
+            t=math.pi*i/(n-1)
+            for j,(q,o) in enumerate(rows): Y=y+w*q*math.cos(t); Z=z+w*q*math.sin(t); p=B_.side(k)(Y,Z); v.append((p.x+k*(out*o if j else -.07),p.y,p.z))
+        add(v,[(i*m+j,i*m+j+1,(i+1)*m+j+1,(i+1)*m+j) for i in range(n-1) for j in range(m-1)]+[tuple(range(m)),tuple((n-1)*m+j for j in range(m-1,-1,-1))],mat,ang=62)
+def ji_house(bz,tz,f0,f1,b0,b1,w0,w1,side,back,bow=.09,rb=.04,barrel=.014,a=.05,ft=.93,pil='paint',wip=(.12,.56)):
+    """curved glass, rubber and pillars. side and back: (u0,u1,v0,v1[,mat]) or ([four corners][,mat]); u runs from the rear to the front"""
+    W=lambda v:w0+(w1-w0)*v+barrel*4*v*(1-v)*(1 if 0<v<1 else 0)
+    fr=lambda u,v:Vector(((2*u-1)*W(v),f0+(f1-f0)*v+bow*(1-(2*u-1)**2),bz+(tz-bz)*v)); bk=lambda u,v:Vector(((2*u-1)*W(v),b0+(b1-b0)*v-rb*(1-(2*u-1)**2),bz+(tz-bz)*v))
+    sd=lambda k:(lambda u,v:Vector((k*W(v),(b0+(b1-b0)*v)*(1-u)+(f0+(f1-f0)*v)*u,bz+(tz-bz)*v)))
+    LAY[0]='glass'
+    for fn,n0,nu in((fr,FY,8),(bk,RY,6),(sd(1),SX(1),1),(sd(-1),SX(-1),1)):
+        v=[fn(i/nu,j/4) for j in range(5) for i in range(nu+1)]; add(v,[(j*(nu+1)+i,j*(nu+1)+i+1,(j+1)*(nu+1)+i+1,(j+1)*(nu+1)+i) for j in range(4) for i in range(nu)],'glass',ang=60)
+    LAY[0]='body'
+    def strip(fn,n0,s,su,nu):
+        q=ji_r(*s[:4]) if not isinstance(s[0],list) else s[0]; mat=s[-1] if isinstance(s[-1],str) else pil; tall=abs(q[3][1]-q[0][1])>.4; g=(4,1) if tall else (1,nu)
+        ji_on(fn,n0,q,-.020,.020 if mat!='black' else .017,mat,g[1],g[0],.007)
+        if mat=='black': return
+        c=[sum(p[i] for p in q)/4 for i in(0,1)]; e=(.016/su,.030); ji_on(fn,n0,[(p[0]+math.copysign(e[0],p[0]-c[0]),p[1]+math.copysign(e[1] if not tall else 0,p[1]-c[1])) for p in q],-.014,.010,'black',g[1],g[0])
+    for k in(1,-1):
+        for s in side: strip(sd(k),SX(k),s,f0-b0,1)
+    for s in back: strip(bk,RY,s,2*w0,6)
+    for s in((0,a,0,1),(1-a,1,0,1),(0,1,ft,1.01)): strip(fr,FY,s,2*w0,8)
+    ji_on(fr,FY,ji_r(0,1,-.04,.05),-.022,.016,'black',8,1)
+    LAY[0]='fine'
+    for x in wip: ji_on(fr,FY,[(x,.055),(x+.02,.055),(x+.34,.145),(x+.34,.125)],.012,.026,'black',4,1); p=fr(x+.01,.05); cyl(p,p+Vector((0,.03,.02)),.014,'black',6)
+    LAY[0]='body'; return fr,bk,sd
+def ji_roof(tz,f1,b1,w1,h,bow,rb,mat='paint',over=(.03,.03),e=.022,nx=10,ny=8,hb=None):
+    """a roof that domes both ways, its front edge follows the screen"""
+    v=[]; W=w1+e; hb=h if hb is None else hb
+    U=[-1,-.965,-.86,-.64,-.33,0,.33,.64,.86,.965,1]; S=[0,.035,.13,.32,.52,.72,.88,.97,1]; nx=len(U)-1; ny=len(S)-1
+    for t in S:
+        for u in U:
+            yf=f1+over[0]+bow*(1-u*u); yb=b1-over[1]-rb*(1-u*u); d=(1-abs(u)**5)**.7*min(1,(1-abs(2*t-1)**7)**.6); g=h+(hb-h)*t; v.append((u*W,yf+(yb-yf)*t,tz-.012+(g*(.42+.38*(1-u*u)+.20*(1-(2*t-1)**2))+.012)*d))
+    k=nx+1; m=len(v); v+=[(x*.985,y,tz-.030) for x,y,z in v[:]]
+    f=[(j*k+i,j*k+i+1,(j+1)*k+i+1,(j+1)*k+i) for j in range(ny) for i in range(nx)]; ring=[i for i in range(k)]+[j*k+nx for j in range(1,ny+1)]+[ny*k+i for i in range(nx-1,-1,-1)]+[j*k for j in range(ny-1,0,-1)]
+    f+=[(a,b,b+m,a+m) for a,b in zip(ring,ring[1:]+ring[:1])]; used=set(ring); add(v,f,mat,ang=48)
+    def top(x,y): t=ji_c((f1-y)/(f1-b1)); u=x/W; g=h+(hb-h)*t; return Vector((x,y,tz+g*(.42+.38*(1-u*u)+.20*(1-(2*t-1)**2))-.004))
+    return top
+def ji_bumper(prof,hw,bow,mat,bevel=.022,lift=0,xs=10,p=2.4):
+    """a bumper that wraps round the corners; gives back its front as a surface"""
+    d=1 if prof[0][0]<prof[1][0] else -1; g=lambda x:(min(1,abs(x)/hw))**p
+    sh=lambda x,y,z:(x,y-d*bow*g(x),z+lift*g(x)*(1 if z<prof[1][1]+.03 else 0)); prism(prof,-hw,hw,mat,bevel,sh,2,xs=xs)
+    q=sorted((z,y) for y,z in prof if d*(y-prof[0][0])>.01); return lambda x,z: Vector(sh(x,ji_lerp(q,z),z))
+def ji_lamp(fn,q,n0=FY,rings=(.30,.68),r=.034,brow=True,frame='black'):
+    """headlamp: dark housing, round lights in chrome cups, a bright brow along the top and clear glass over it all"""
+    at=lambda u,v:tuple((q[0][c]*(1-u)+q[1][c]*u)*(1-v)+(q[3][c]*(1-u)+q[2][c]*u)*v for c in(0,1))
+    for k in(1,-1):
+        g=lambda a,b,k=k:fn(k*a,b); Q=lambda u0,u1,v0,v1:[at(u0,v0),at(u1,v0),at(u1,v1),at(u0,v1)]
+        ji_on(g,n0,Q(-.05,1.04,-.10,1.12),-.02,.006,frame,5,1); ji_on(g,n0,Q(0,1,0,1),0,.009,'dark',5,1)
+        for u in rings: a,b=at(u,.42); ji_disc(g,n0,a,b,r*1.18,r*1.18,.004,.022,'chrome',14); ji_disc(g,n0,a,b,r*.92,r*.92,.01,.0245,'lamp',12)
+        if brow: ji_on(g,n0,Q(.02,.98,.83,.99),0,.030,'lamp',5,1)
+        for s in(Q(-.05,1.04,1.0,1.12),Q(-.05,1.04,-.10,.0),Q(-.05,.0,-.10,1.12),Q(1.,1.05,-.10,1.12)): ji_on(g,n0,s,0,.036,frame,5 if abs(s[0][0]-s[1][0])>.1 else 1,1,.004)
+        LAY[0]='glass'; ji_on(g,n0,Q(0,1,0,1),.030,.033,'glass',5,1); LAY[0]='body'
+def ji_mouth(fn,q,bars=3,net=True,frame=None):
+    """the big lower intake: dark opening, frame and fine bars"""
+    ji_on(fn,FY,q,-.01,.004,'dark',8,1); at=lambda u,v:tuple((q[0][c]*(1-u)+q[1][c]*u)*(1-v)+(q[3][c]*(1-u)+q[2][c]*u)*v for c in(0,1)); Q=lambda u0,u1,v0,v1:[at(u0,v0),at(u1,v0),at(u1,v1),at(u0,v1)]
+    LAY[0]='fine'
+    for i in range(bars): v=(i+.5)/bars; ji_on(fn,FY,Q(.01,.99,v-.045,v+.045),0,.014,'black',8,1)
+    if net: [ji_on(fn,FY,Q(u-.004,u+.004,0,1),0,.011,'black') for u in np.linspace(.08,.92,11)]
+    LAY[0]='body'
+    if frame:
+        for s in(Q(-.02,1.02,-.09,.02),Q(-.02,1.02,.98,1.09)): ji_on(fn,FY,s,-.01,.020,frame,8,1,.005)
+        for s in(Q(-.02,.01,-.09,1.09),Q(.99,1.02,-.09,1.09)): ji_on(fn,FY,s,-.01,.020,frame,1,1,.005)
+def ji_slot(b,a,z0,z1,mat='silver',lift=0):
+    """the thin slot between the lamps"""
+    ji_on(b.front,FY,ji_r(-a,a,z0,z1),-.01,.006,'dark',8,1)
+    for z in(z0-.004,z1-.006): ji_on(b.front,FY,ji_r(-a,a,z,z+.012),-.01,.022,mat,8,1,.003)
+    LAY[0]='fine'; [ji_on(b.front,FY,ji_r(x-.006,x+.006,z0,z1),0,.013,'black') for x in np.linspace(-a*.94,a*.94,16)]; LAY[0]='body'
+def ji_gap(fn,n0,p): 
+    """panel gaps: thin dark lines through the given points"""
+    for (a,b),(c,d) in zip(p,p[1:]):
+        L=math.hypot(c-a,d-b); x,y=-(d-b)/L*.0042,(c-a)/L*.0042; ji_on(fn,n0,[(a-x,b-y),(c-x,d-y),(c+x,d+y),(a+x,b+y)],-.004,.0030,'dark',max(1,int(L/.075)),1)
+def ji_door(b,y0,y1,z0,z1,hinge=.05,h=None,mat='paint',cap=None):
+    """gaps round a door and its handle in a shallow cup"""
+    for k in(1,-1):
+        S=b.side(k); ji_gap(S,SX(k),[(y0,z1),(y0,(z0+z1)/2),(y0-hinge*.3,z0+.04),(y0-hinge,z0),(y1+.04,z0),(y1,z0+.05),(y1,(z0+z1)/2),(y1,z1)])
+        if h: ji_on(S,SX(k),ji_r(y1+.05,y1+.23,h-.030,h+.030),-.004,.003,'dark',2,1); ji_on(S,SX(k),ji_r(y1+.045,y1+.235,h-.002,h+.024),.008,.030,mat,2,1,.006)
+def ji_mirror(x,y,z,root,s=(.17,.10,.15),cap='paint'):
+    for k in(1,-1):
+        box((k*x,y,z),s,cap,.040,(0,0,-k*.12),seg=3,taper=(.92,.85)); box((k*x,y-s[1]/2+.004,z-.002),(s[0]-.030,.016,s[2]-.030),'black',.006,(0,0,-k*.12),seg=1); box((k*x,y-s[1]/2-.006,z-.002),(s[0]-.050,.006,s[2]-.050),'glass',.002,(0,0,-k*.12),seg=1)
+        box((k*(x-s[0]*.62),y+.012,z-s[2]*.36),(s[0]*.9,.055,.030),'black',.010,(0,k*.35,0),seg=1)
+def ji_spokes(n,W,mat,r0,r1,a0,a1,x0,x1,th=.10,sw=0,ph=0,bev=0):
+    """n spokes: half widths a0 at the hub and a1 at the edge in metres, faces at x0 and x1 (parts of the width), sw: how far they swirl"""
+    for i in range(n):
+        t=2*math.pi*(i+ph)/n; v=[]
+        for d in(th,0):
+            for r,a,x,s in((r0,a0,x0,0),((r0+r1)*.55,(a0*.45+a1*.55),x0+(x1-x0)*.75,sw*.4),(r1,a1,x1,sw)):
+                for e in(-1,1): q=t+s+e*a/r; v.append(((x-d)*W,r*math.cos(q),r*math.sin(q)))
+        add(v,[(6,7,9,8),(8,9,11,10),(0,1,7,6),(4,5,11,10),(0,2,8,6),(2,4,10,8),(1,3,9,7),(3,5,11,9)],mat,bev,1,ang=35)
+JI_RIMM=dict(ji_claw='ji_gun',ji_daisy='rimw',ji_rally='ji_gold',ji_swirl='rim')
+def ji_rim(style,W,rim):
+    r=rim-.012
+    if style=='ji_claw':      # pickup: six split claws and a bolted ring
+        ji_spokes(12,W,'ji_gun',.055,r,.016,.020,.26,.36,.14,0,.18); ji_spokes(6,W,'ji_gun',.05,rim*.62,.030,.040,.24,.25,.12)
+        cyl((.37*W,0,0),(.42*W,0,0),rim+.004,'ji_gun',28,rim-.004,cap=False)
+        for i in range(12): t=2*math.pi*(i+.5)/12; c,s=(rim-.002)*math.cos(t),(rim-.002)*math.sin(t); cyl((.40*W,c,s),(.455*W,c,s),.009,'chrome',6)
+    elif style=='ji_daisy':   # mini: eight round petals of pressed steel
+        cyl((-.02*W,0,0),(.02*W,0,0),rim*.93,'dark',24); ji_spokes(8,W,'rimw',.05,r,.020,.040,.30,.24,.16,0,0,.006); cyl((.12*W,0,0),(.30*W,0,0),rim*.52,'rimw',20,rim*.40)
+    elif style=='ji_rally':   # short: ten straight spokes in gold
+        ji_spokes(10,W,'ji_gold',.045,r,.013,.019,.27,.37,.13,0,0)
+    else:                     # comfy: a fan of swept blades
+        ji_spokes(9,W,'rim',.045,r,.016,.034,.25,.38,.10,.42); ji_spokes(9,W,'ji_gun',.045,r,.012,.022,.17,.30,.08,.42,.5)
+
 def pickup():
-    z0=.62; F=1.34; B=-1.76; top=1.02; r=.575; hw=.88
-    cabB=-.78
-    low=[(2.16,.72),(2.20,.96),(2.12,1.12),(1.9,1.165),(.72,1.215),(cabB,1.215),(cabB,.52),(F-r-.06,.52)]+arch(F,r,top,z0)[::-1]+[(2.10,z0)]
-    def sh(x,y,z): return (x*(1-.05*max(0,(.82-z)/.3)-.03*max(0,(z-1.05)/.2)-.06*max(0,(y-1.55)/.6)),y,z)
-    o=hull(low,hw,.034,sh,(.82,.94,1.08),(-.42,-.06,.32,.66,1.55,1.85)); tub(o,.775,.68,cabB+.05,.66); box((0,1.40,.74),(1.32,1.28,.42),'dark',.02)
-    prism([(2.02,1.13),(1.9,1.175),(.80,1.245),(.76,1.19)],-.60,.60,'paint',.03); prism([(1.35,1.20),(1.28,1.262),(.86,1.272),(.84,1.22)],-.26,.26,'paint',.014); box((0,1.335,1.238),(.44,.03,.030),'dark',.004)
-    # bed
-    bf,bb=-.83,-2.82; bt=1.16
-    wall=[(bf,bt),(bb,bt),(bb,.70),(bb+.10,z0)]+arch(B,r,top,z0)[::-1]+[(B+r+.05,.55),(bf,.55)]
-    for s in(1,-1): prism(wall,s*(hw-.07),s*hw,'paint',.016); both((hw-.035,(bf+bb)/2,bt+.008),(.09,bf-bb,.022),'black',.008) if s==1 else None
-    box((0,(bf+bb)/2,.74),(1.64,bf-bb,.05),'black',.004); box((0,bf-.02,.95),(1.64,.05,.44),'paint',.01); box((0,bb+.03,.94),(1.60,.06,.46),'paint',.014)
+    """double-cab pickup: tall on black flares, lamp hoop over an open bed"""
+    z0=.62; F=1.34; B=-1.76; top=1.02; r=.565; hw=.88; cabB=-.78
+    sh=ji_shape(hw,[(.52,.050),(.64,.016),(.78,.0),(.94,.006),(1.03,.017),(1.065,.0),(1.14,.008),(1.215,.026)],(1.00,1.065,1.215),.060,(1.78,2.20,.17,.05),(-2.5,-2.82,.03,.01),.040,.75)
+    b=ji_Body([(2.13,.64),(2.19,.80),(2.185,.97),(2.13,1.075),(2.05,1.125)],[(1.85,1.165),(1.35,1.205),(.72,1.222),(cabB,1.215)],[(cabB,.52)],[(F-r-.06,.52)]+ji_arch(F,r,top,z0)[::-1],hw,sh)
+    zs=(.78,.86,.94,1.03,1.065,1.14); xs=[-.80,-.62,-.36,0,.36,.62,.80]
+    o=ji_hull(b.pr,-hw,hw,.030,sh,zs,(-.45,-.06,.32,.66,1.05,1.55,1.78,1.92),xs); tub(o,.775,.68,cabB+.05,.66); box((0,1.38,.74),(1.32,1.22,.42),'dark',.02)
+    D=b.deck; ji_on(D,UZ,[(-.40,1.92),(.40,1.92),(.55,.80),(-.55,.80)],-.02,.020,'paint',6,5,.012,2); [ji_on(D,UZ,ji_r(k*.27-.10,k*.27+.10,1.10,1.36),.010,.034,'black',2,2,.010) for k in(1,-1)]
+    LAY[0]='fine'; [ji_gap(D,UZ,[(k*.80,.76),(k*.795,1.4),(k*.76,1.98)]) for k in(1,-1)]
+    ji_door(b,.655,-.045,.66,1.205,.05,1.115,'black'); ji_door(b,-.055,-.735,.66,1.205,-.02,1.115,'black'); LAY[0]='body'
+    # bed: the same skin, carried on behind the cab
+    bf,bb=-.83,-2.82; bt=1.185
+    wall=[(bf,bt),(bb+.02,bt),(bb,bt-.03),(bb,.72),(bb+.08,z0)]+ji_arch(B,r,top,z0)[::-1]+[(B+r+.05,.55),(bf,.55)]
+    for s in(1,-1): ji_hull(wall,s*(hw-.07),s*hw,.014,sh,zs[:-1],(-1.1,-2.4,-2.6)); ji_hull([(bf,bt-.004),(bb+.01,bt-.004),(bb+.01,bt+.018),(bf,bt+.018)],s*(hw-.105),s*(hw-.002),.008,sh,(),(),(),'black',1)
+    box((0,(bf+bb)/2,.74),(1.64,bf-bb,.05),'black',.004); box((0,bf-.02,.95),(1.64,.05,.46),'paint',.01); 
     for x in np.linspace(-.7,.7,9): box((x,(bf+bb)/2,.772),(.05,bf-bb-.1,.014),'dark',.003,seg=1)
-    both((.66,B,.89),(.24,.86,.26),'black',.03)                                     # wheel boxes
-    box((0,bb-.004,.97),(.9,.012,.20),'dark',.003); box((0,bb-.012,1.10),(.22,.02,.05),'black',.006)
-    both((.80,bb+.01,.93),(.10,.05,.34),'black',.01); both((.80,bb-.02,1.03),(.08,.02,.12),'tail',.01); both((.80,bb-.02,.93),(.08,.02,.05),'amber',.008); both((.80,bb-.02,.85),(.08,.02,.06),'rev',.008)
+    both((.66,B,.89),(.24,.86,.26),'black',.03)
+    # tailgate with the maker's name pressed across it
+    G=lambda x,z:Vector((x,bb-.012-.022*math.sin(math.pi*ji_c((z-.72)/.46))-.010*(1-(x/.70)**2),z))
+    ji_on(G,RY,ji_r(-.695,.695,.715,1.185),-.075,0,'paint',8,5,.012,2); ji_on(G,RY,ji_r(-.56,.56,.865,1.020),-.01,.004,'black',8,1,.003); ji_text('JITSUBISHI',G,RY,0,.942,.92,'silver',.013,1.05); box((0,bb-.045,1.115),(.24,.030,.055),'black',.010); ji_frog(G,RY,-.60,1.10,.045)
+    for k in(1,-1):
+        T=lambda x,z,k=k:Vector((k*x,bb-.004-.02*(1-((x-.70)/.16)**2*.9),z)); ji_on(T,RY,ji_r(.712,.852,.75,1.165),-.05,.004,'black',2,1,.010); ji_on(T,RY,ji_r(.728,.838,1.01,1.145),0,.018,'tail',2,1,.006); ji_on(T,RY,ji_r(.728,.838,.905,.995),0,.016,'amber',2,1,.006); ji_on(T,RY,ji_r(.728,.838,.80,.89),0,.016,'rev',2,1,.006)
     # cab
-    bz,tz=1.20,1.755; f0,f1=.70,.12; b0,b1=cabB+.01,cabB+.10; w0,w1=.85,.715
-    house(bz,tz,f0,f1,b0,b1,w0,w1,[(0,1,-.02,.07),(0,1,.92,1.02),(0,.085,0,1),(.44,.49,0,1,.020,'black'),(.945,1.0,0,1),(.085,.945,.07,.10,.012,'black')],[(0,.1,0,1),(.9,1,0,1),(0,1,.86,1.02),(0,1,-.02,.16)],ft=.93)
+    bz,tz=1.205,1.755; f0,f1=.70,.12; b0,b1=cabB+.01,cabB+.10; w0,w1=.835,.715
+    ji_house(bz,tz,f0,f1,b0,b1,w0,w1,[(0,1,-.03,.07),(0,1,.92,1.01),([(0,0),(.075,0),(.12,1),(0,1)],),(.44,.49,.05,.95,'black'),(.945,1.0,0,1)],[(0,.08,0,1),(.92,1,0,1),(0,1,.88,1.01),(0,1,-.02,.14)],.10,.02)
     inside('pickup',.775,f0,b0,.66,1.20,w1,tz,f1,b1,'vinyl',[(.06,2),(-.42,'bench')],[(.58,-.04),(-.10,-.68)],dx=.35)
-    both((w1+.016,(f1+b1)/2,tz-.002),(.030,f1-b1+.05,.018),'black',0); box((0,f1+.022,tz+.001),(2*w1+.04,.03,.020),'black',.006,seg=1)
-    prism([(f1+.02,tz),(f1-.08,tz+.055),(-.35,tz+.075),(b1+.04,tz+.05),(b1-.02,tz+.005)],-w1-.012,w1+.012,'paint',.03,lambda x,y,z:(x*(1-.12*max(0,(z-tz)/.08)),y,z))
-    # face: tall split opening, stacked lamps
-    box((0,2.165,.93),(1.02,.07,.30),'black',.03); 
-    for x in np.linspace(-.42,.42,9): box((x,2.205,.93),(.026,.02,.25),'steel',.006)
-    box((0,2.212,.93),(.98,.02,.035),'paint',.006)
-    both((.655,2.115,.93),(.25,.09,.30),'dark',.03,(0,0,-.16)); both((.66,2.155,.995),(.19,.03,.115),'lamp',.02,(0,0,-.16)); both((.66,2.16,.87),(.19,.025,.07),'lamp',.016,(0,0,-.16)); both((.81,2.06,.93),(.05,.12,.24),'amber',.02,(0,0,-.3))
-    prism([(2.10,.50),(2.34,.56),(2.37,.72),(2.30,.79),(2.10,.79)],-.90,.90,'black',.022,lambda x,y,z:(x,y-.20*max(0,(abs(x)-.45)/.45),z+.07*max(0,(abs(x)-.45)/.45)*(1 if z<.6 else 0)),xs=8)
-    box((0,2.372,.64),(.50,.03,.12),'steel',.008); box((0,2.392,.64),(.25,.03,.05),'dark',.01); both((.38,2.38,.585),(.05,.08,.08),'red',.012)
-    tube([(-.62,2.24,.78),(-.50,2.27,1.12),(.50,2.27,1.12),(.62,2.24,.78)],.028,'black',8); both((.27,2.325,1.03),(.20,.06,.20),'black',.06); both((.27,2.36,1.03),(.155,.02,.155),'bar',.05)
-    prism([(2.12,.42),(2.26,.50),(2.06,.54),(1.80,.44)],-.52,.52,'steel',.01)
-    box((0,bb-.09,.60),(1.55,.12,.13),'black',.02); both((.40,bb-.16,.56),(.05,.06,.07),'red',.012)
-    # snorkel
-    tube([(-.86,1.02,1.08),(-.90,.86,1.16),(-.885,.66,1.27),(-.755,.10,1.80)],.036,'black',8); box((-.75,.09,1.885),(.10,.13,.15),'black',.03); box((-.875,1.02,1.06),(.05,.20,.10),'black',.02)
-    # hoop, spare, cans and a tool box in the bed
-    for y in(-1.0,-1.16): tube([(-.70,y,.80),(-.70,y+.02,1.50),(-.54,y+.03,1.70),(.54,y+.03,1.70),(.70,y+.02,1.50),(.70,y,.80)],.030,'black',8)
-    both((.70,-1.55,1.30),(.045,.80,.045),'black',.01,(.62,0,0)); box((0,-1.0,1.765),(1.02,.06,.075),'black',.014)
-    for x in np.linspace(-.44,.44,8): box((x,-.965,1.765),(.10,.02,.054),'bar',.004)
+    ji_roof(tz,f1,b1,w1,.072,.09,.01,over=(.035,.03)); ji_mirror(.975,.56,1.30,.86,(.18,.10,.17),'black')
+    # face
+    ji_slot(b,.33,1.015,1.060,'silver'); ji_lamp(b.front,[(.385,.945),(.80,1.005),(.83,1.095),(.385,1.062)],r=.036); ji_frog(b.front,FY,0,1.115,.052)
+    N=ji_bumper([(2.02,.52),(2.29,.55),(2.355,.64),(2.350,.80),(2.27,.93),(2.02,.945)],.90,.25,'black',.026,.07)
+    ji_mouth(N,[(-.40,.605),(.40,.605),(.54,.865),(-.54,.865)],4,True,'ji_gun')
+    for k in(1,-1): g=lambda a,c,k=k:N(k*a,c); ji_on(g,FY,[(.64,.70),(.80,.73),(.80,.83),(.64,.83)],-.01,.006,'dark',2,1); ji_disc(g,FY,.715,.775,.040,.040,0,.024,'lamp',12); ji_disc(g,FY,.715,.775,.048,.048,0,.016,'chrome',12); ji_on(g,FY,[(.52,.565),(.66,.60),(.70,.655),(.56,.62)],-.01,.018,'silver',2,1,.004)
+    prism([(2.12,.42),(2.30,.52),(2.12,.56),(1.80,.44)],-.50,.50,'silver',.01); LAY[0]='fine'; hook(.44,2.32,.53); LAY[0]='body'
+    ji_bumper([(bb+.06,.53),(bb-.10,.54),(bb-.125,.60),(bb-.10,.665),(bb+.06,.68)],.86,.05,'black',.018); box((0,bb-.118,.605),(.34,.012,.09),'steel',.004,seg=1); LAY[0]='fine'; hook(.44,bb-.10,.54,'red',-1); LAY[0]='body'
+    # snorkel, on the skin of the wing
+    tube([(-.875,1.00,1.13),(-.905,.86,1.17),(-.885,.66,1.27),(-.755,.10,1.80)],.034,'black',9); box((-.75,.09,1.885),(.10,.13,.15),'black',.03); box((-.873,1.02,1.12),(.05,.22,.10),'black',.02)
+    # hoop with lamps, spare, cans and a tool box in the bed
+    for y in(-1.0,-1.16): tube([(-.70,y,.80),(-.70,y+.02,1.50),(-.54,y+.03,1.70),(.54,y+.03,1.70),(.70,y+.02,1.50),(.70,y,.80)],.030,'black',10)
+    for s in(1,-1): tube([(s*.70,-1.14,1.52),(s*.70,-1.95,1.19)],.026,'black',9); ball((s*.70,-1.95,1.19),.034,'black',8)
+    for x in(-.42,-.14,.14,.42): cyl((x,-1.02,1.80),(x,-.95,1.80),.070,'black',16,.086); cyl((x,-.95,1.80),(x,-.942,1.80),.076,'bar',16,.066)
     box((-.52,-1.42,.98),(.18,.36,.44),'can',.03); box((-.31,-1.42,.98),(.18,.36,.44),'red',.03); box((.42,-2.45,.93),(.62,.42,.30),'steel',.02); box((-.42,-2.42,.87),(.55,.5,.18),'tarp',.05)
-    both((.905,0-.10,.58),(.05,1.45,.12),'black',.02); both((.92,-.10,.45),(.10,1.50,.06),'black',.024)
-    for y in(.66,-.06,-.74): both((.879,y,.88),(.012,.010,.54),'dark',.002)
-    for y in(.06+.02,-.62): both((.882,y,1.10),(.03,.15,.03),'black',.01)
-    both((.97,.56,1.29),(.18,.09,.17),'black',.035); both((.88,.58,1.24),(.12,.05,.04),'black',.01); both((.97,.513,1.292),(.145,.008,.13),'glass',.004)
+    for k in(1,-1): tube([(k*.88,.66,.56),(k*.95,.50,.47),(k*.95,-.66,.47),(k*.88,-.82,.56)],.034,'black',9)
     both((.77,B-.62,.52),(.25,.018,.27),'rubber',.004); both((.77,F-.63,.50),(.22,.018,.20),'rubber',.004)
-    flare(F,r,top,z0,.865,.10); flare(B,r,top,z0,.865,.10)
+    ji_flare(b,F,r,top,z0,.105,.120,'black'); ji_flare(b,B,r,top,z0,.105,.120,'black')
     both((.42,-.3,.55),(.09,4.7,.12),'dark',.01); under(F,B,.62,-1,(-.72,-2.72),.42)
-    return dict(R=.43,W=.275,rim=.215,style='steel',track=1.58,F=F,B=B,hub=.43,com=.78,spare=((.30,-1.62,1.02),'t'))
+    return dict(R=.43,W=.275,rim=.215,style='ji_claw',track=1.58,F=F,B=B,hub=.43,com=.78,spare=((.30,-1.62,1.02),'t'))
 
 def mini():
-    z0=.54; F=1.06; B=-1.19; top=.88; r=.49; hw=.745
-    low=[(1.55,.62),(1.57,.94),(1.50,1.02),(1.35,1.045),(.52,1.075),(-1.64,1.06),(-1.70,1.0),(-1.68,.62),(-1.64,z0)]+arch(B,r,top,z0)[::-1]+[(B+r+.05,.44),(F-r-.05,.44)]+arch(F,r,top,z0)[::-1]+[(1.50,z0)]
-    o=hull(low,hw,.030,lambda x,y,z:(x*(1-.05*max(0,(.72-z)/.3)-.02*max(0,(y-1.2)/.35)),y,z),(.72,.84,.96),(-1.5,-.50,0,.50,1.3)); tub(o,.645,.48,-1.60,.56,B+r+.05,top+.05); box((0,1.00,.62),(1.08,.90,.36),'dark',.02); box((0,B+.02,.62),(1.08,.92,.36),'dark',.02)
-    prism([(1.46,1.02),(1.38,1.065),(.60,1.10),(.57,1.06)],-.50,.50,'paint',.02)
-    bz,tz=1.055,1.60; f0,f1=.50,.26; b0,b1=-1.66,-1.60; w0,w1=.725,.665
-    house(bz,tz,f0,f1,b0,b1,w0,w1,[(0,1,-.02,.09),(0,1,.92,1.02),(0,.10,0,1),(.46,.53,0,1),(.94,1.0,0,1)],[(0,.09,0,1),(.91,1,0,1),(0,1,.88,1.02),(0,1,-.02,.16)],a=.06,ft=.93,wip=(.18,.60))
-    inside('mini',.645,f0,b0,.56,1.055,w1,tz,f1,b1,'canvas2',[(-.18,2)],[(.42,-.46)],dx=.30,rear=(-.62,b0+.08,top+.05))
-    prism([(f1+.02,tz),(f1-.05,tz+.05),(-.6,tz+.075),(b1+.05,tz+.055),(b1-.02,tz+.005)],-w1-.012,w1+.012,'black',.03,lambda x,y,z:(x*(1-.09*max(0,(z-tz)/.08)),y,z))
-    for y in(0,-1.2): box((0,y,1.72),(1.24,.05,.03),'black',.008)
-    box((0,-.62,1.755),(.86,1.02,.05),'black',.012); box((.05,-.80,1.83),(.60,.50,.12),'canvas',.05)
-    # face: one wide slot, square lamps in chamfered frames
-    box((0,1.555,.845),(1.26,.06,.22),'black',.05)
-    for x in np.linspace(-.22,.22,5): box((x,1.588,.845),(.05,.02,.13),'dark',.012); box((x,1.59,.92),(.05,.015,.012),'steel',.003)
-    both((.46,1.585,.845),(.20,.04,.18),'dark',.045); both((.46,1.602,.845),(.158,.025,.138),'lamp',.04); both((.655,1.545,.845),(.06,.07,.10),'amber',.02)
-    prism([(1.48,.48),(1.66,.52),(1.69,.64),(1.63,.70),(1.48,.70)],-.72,.72,'black',.02,lambda x,y,z:(x,y-.12*max(0,(abs(x)-.38)/.34),z),xs=8); box((0,1.70,.60),(.40,.03,.10),'steel',.008); both((.30,1.70,.545),(.045,.07,.07),'red',.012); both((.54,1.62,.60),(.11,.05,.06),'lamp',.012)
-    prism([(-1.66,.50),(-1.78,.52),(-1.78,.66),(-1.66,.68)],-.72,.72,'black',.02); both((.62,-1.79,.59),(.12,.02,.07),'tail',.008); both((.45,-1.79,.59),(.07,.02,.05),'rev',.008); both((.30,-1.785,.53),(.045,.06,.06),'red',.01)
-    for y in(.50,-.50): both((.744,y,.76),(.012,.010,.48),'dark',.002)
-    both((.745,-.38,.965),(.03,.14,.03),'black',.01); both((.83,.40,1.13),(.15,.08,.15),'black',.03); both((.75,.42,1.09),(.10,.04,.035),'black',.01); both((.83,.358,1.13),(.12,.008,.115),'glass',.004)
-    both((.745,-.07,.54),(.045,1.1,.12),'black',.02); both((.68,B-.52,.45),(.20,.016,.22),'rubber',.004)
-    flare(F,r,top,z0,.735,.085,w=.06); flare(B,r,top,z0,.735,.085,w=.06)
+    """tiny and tall, two big round eyes, cream roof and petal wheels, a frog on the spare wheel"""
+    z0=.54; F=1.06; B=-1.19; top=.88; r=.460; hw=.745
+    sh=ji_shape(hw,[(.44,.045),(.55,.014),(.68,.0),(.82,.005),(.885,.017),(.920,.0),(1.0,.009),(1.07,.026)],(.86,.920,1.07),.045,(1.44,1.60,.085,.05),(-1.52,-1.70,.05,.03),.045,.50)
+    b=ji_Body([(1.53,.56),(1.59,.70),(1.592,.86),(1.55,.965),(1.47,1.02)],[(1.28,1.052),(.95,1.070),(.52,1.080),(-1.62,1.065)],[(-1.68,1.025),(-1.70,.90),(-1.685,.62),(-1.65,z0)],ji_arch(B,r,top,z0)[::-1]+[(B+r+.05,.44),(F-r-.05,.44)]+ji_arch(F,r,top,z0)[::-1],hw,sh)
+    o=ji_hull(b.pr,-hw,hw,.028,sh,(.68,.78,.885,.920,1.0),(-1.5,-1.35,-.50,0,.50,.75,1.1,1.36,1.45),(-.70,-.54,-.32,0,.32,.54,.70)); tub(o,.645,.48,-1.60,.56,B+r+.05,top+.05); box((0,1.00,.62),(1.08,.90,.36),'dark',.02); box((0,B+.02,.62),(1.08,.92,.36),'dark',.02)
+    D=b.deck; ji_on(D,UZ,[(-.30,1.38),(.30,1.38),(.42,.62),(-.42,.62)],-.02,.018,'paint',5,4,.010,2); ji_on(D,UZ,ji_r(-.13,.13,.70,.78),.010,.026,'black',3,1,.006)
+    LAY[0]='fine'; [ji_gap(D,UZ,[(k*.655,.56),(k*.65,1.0),(k*.62,1.44)]) for k in(1,-1)]; ji_door(b,.47,-.48,.57,1.06,.05,.970,'black'); LAY[0]='body'
+    bz,tz=1.060,1.600; f0,f1=.50,.27; b0,b1=-1.62,-1.555; w0,w1=.700,.650
+    ji_house(bz,tz,f0,f1,b0,b1,w0,w1,[(0,1,-.03,.07),(0,1,.92,1.01),(0,.095,0,1),(.46,.53,0,1),(.935,1.0,0,1)],[(0,.09,0,1),(.91,1,0,1),(0,1,.89,1.01),(0,1,-.02,.13)],.070,.035,.016,.055,wip=(.14,.55))
+    inside('mini',.645,f0,b0,.56,1.055,w1-.01,tz,f1,b1,'canvas2',[(-.18,2)],[(.42,-.46)],dx=.30,rear=(-.62,b0+.08,top+.05))
+    T=ji_roof(tz,f1,b1,w1,.085,.066,.035,'white',(.03,.03),.026)
+    for y in(-.18,-1.12): tube([(-.60,y,tz+.035),(-.58,y,tz+.125),(.58,y,tz+.125),(.60,y,tz+.035)],.015,'black',7)
+    # face: big round eyes under a bright brow
+    ji_slot(b,.215,.905,.945,'silver'); ji_lamp(b.front,[(.265,.770),(.600,.800),(.640,.950),(.265,.915)],rings=(.42,),r=.056); ji_frog(b.front,FY,0,1.000,.046)
+    for k in(1,-1): g=lambda y,z,k=k:b.side(k)(y,z); ji_on(g,SX(k),ji_r(1.50,1.565,.80,.86),0,.012,'amber',1,1,.003)
+    N=ji_bumper([(1.48,.47),(1.63,.49),(1.690,.56),(1.690,.67),(1.63,.745),(1.48,.755)],.765,.15,'black',.022,.05); ji_mouth(N,[(-.30,.535),(.30,.535),(.40,.690),(-.40,.690)],3,True,'ji_gun')
+    for k in(1,-1): g=lambda a,c,k=k:N(k*a,c); ji_disc(g,FY,.545,.620,.046,.046,0,.012,'chrome',12); ji_disc(g,FY,.545,.620,.038,.038,0,.020,'lamp',12)
+    prism([(1.52,.40),(1.64,.47),(1.52,.50),(1.30,.41)],-.36,.36,'silver',.008); LAY[0]='fine'; hook(.34,1.66,.47); LAY[0]='body'
+    # tail: letters on the bumper, the spare wears a cover
+    R_=ji_bumper([(-1.62,.50),(-1.765,.51),(-1.790,.56),(-1.780,.68),(-1.62,.70)],.755,.06,'black',.020); ji_text('JITSUBISHI',R_,RY,0,.612,.66,'white',.007,1.0)
+    for k in(1,-1): g=lambda x,z,k=k:b.tail(k*x,z); ji_on(g,RY,ji_r(.535,.675,.735,1.005),-.01,.012,'black',2,2,.008); ji_disc(g,RY,.605,.945,.050,.050,.0,.026,'tail',14); ji_disc(g,RY,.605,.845,.038,.038,.0,.024,'amber',12); ji_disc(g,RY,.605,.770,.028,.028,.0,.022,'rev',10)
+    c=(.0,.985); q=lambda x,z:Vector((x,-1.888+.03*(x*x+(z-c[1])**2)/.1,z)); cyl((0,-1.67,c[1]),(0,-1.72,c[1]),.10,'black',12); cyl((0,-1.70,c[1]),(0,-1.862,c[1]),.350,'black',30,.350,.02); ji_disc(q,RY,0,c[1],.318,.318,-.03,.004,'paint',30); ji_frog(q,RY,0,c[1]-.02,.185)
+    LAY[0]='fine'; box((.45,-1.690,1.02),(.10,.03,.035),'black',.01,seg=1); hook(.36,-1.78,.50,'red',-1); LAY[0]='body'
+    ji_mirror(.835,.42,1.150,.72,(.15,.09,.14),'white')
+    for k in(1,-1): ji_on(b.side(k),SX(k),ji_r(-.62,.50,.565,.655),-.01,.022,'black',4,1,.008)
+    both((.70,B-.50,.45),(.20,.016,.22),'rubber',.004)
+    ji_flare(b,F,r,top,z0,.095,.095,'black'); ji_flare(b,B,r,top,z0,.095,.095,'black')
     both((.33,0,.46),(.08,3.0,.10),'dark',.01); under(F,B,.55,-1,(-.45,-1.80),.33)
-    return dict(R=.37,W=.215,rim=.200,style='steel',track=1.42,F=F,B=B,hub=.37,com=.70,spare=((0,-1.82,.93),'y'))
+    return dict(R=.37,W=.215,rim=.200,style='ji_daisy',track=1.42,F=F,B=B,hub=.37,com=.70,spare=None)
 
 def short():
-    """three-door SUV with rounded arches, body-coloured flares and a two-tone lower edge"""
-    z0=.58; F=1.15; B=-1.27; top=.97; r=.50; hw=.835
-    low=[(1.93,.68),(1.985,.82),(1.97,.99),(1.88,1.085),(1.60,1.135),(.62,1.185),(-1.80,1.18),(-1.90,1.09),(-1.90,.70),(-1.84,z0)]+rarch(B,r,top,z0)[::-1]+[(B+r+.05,.48),(F-r-.05,.48)]+rarch(F,r,top,z0)[::-1]+[(1.86,z0)]
-    sh=lambda x,y,z:(x*(1-.05*max(0,(.78-z)/.3)-.045*max(0,(z-1.0)/.2)-.085*max(0,(y-1.55)/.43)**1.7),y,z)
-    o=hull(low,hw,.045,sh,(.78,.90,1.02),(-1.65,-.62,-.05,.58,1.50,1.72,1.86),3); tub(o,.735,.58,-1.80,.62,B+r+.05,top+.05); box((0,1.26,.70),(1.20,1.10,.40),'dark',.02); box((0,B,.70),(1.20,1.00,.40),'dark',.02)
-    lip(F,r,top,z0,hw-.012,.105,'paint',.105,.30); lip(B,r,top,z0,hw-.012,.105,'paint',.105,.30)
-    # bonnet: two long ribs and a shallow scoop
-    prism([(1.84,1.098),(1.72,1.140),(.74,1.212),(.68,1.17)],-.52,.52,'paint',.028); box((.20,1.18,1.205),(.30,.24,.040),'paint',.018,(-.064,0,0)); box((.20,1.305,1.198),(.24,.012,.020),'dark',.004)
-    # silver lower edge, step bars
-    both((.838,-.09,.60),(.035,1.18,.20),'silver',.016); tube([(.90,.62,.52),(.95,.50,.43),(.95,-.60,.43),(.90,-.72,.52)],.030,'black',9); tube([(-.90,.62,.52),(-.95,.50,.43),(-.95,-.60,.43),(-.90,-.72,.52)],.030,'black',9)
-    LAY[0]='fine'
-    for x in(-.95,.95): box((x,-.02,.462),(.075,.42,.012),'rubber',.004,seg=1)
-    gaps(.842,(.58,-.62),.70,1.13,[(.58,-.62)]); handle(.842,-.47,1.06); both((.833,1.38,1.055),(.02,.10,.035),'amber',.008,seg=1)
-    both((.66,1.02,1.177),(.008,1.30,.012),'dark',0,(-.045,0,0)); LAY[0]='body'
-    bz,tz=1.17,1.755; f0,f1=.60,.02; b0,b1=-1.84,-1.70; w0,w1=.81,.685
-    house(bz,tz,f0,f1,b0,b1,w0,w1,[(0,1,-.02,.07),(0,1,.92,1.02),(0,.06,0,1),(.44,.52,0,1),(.94,1.0,0,1),(.06,.44,.07,.10,.012,'black'),(.52,.94,.07,.10,.012,'black')],[(0,.10,0,1),(.90,1,0,1),(0,1,.88,1.02),(0,1,-.02,.14)],a=.06,ft=.93)
-    inside('short',.735,f0,b0,.62,1.17,w1,tz,f1,b1,'leather',[(-.16,2),(-.55,'bench')],[(.50,-.56)],dx=.34,rear=(-.86,b0+.08,top+.05))
-    both((w1+.016,(f1+b1)/2,tz-.002),(.030,f1-b1+.05,.018),'black',0); box((0,f1+.022,tz+.001),(2*w1+.04,.03,.020),'black',.006,seg=1)
-    prism([(f1+.02,tz),(f1-.07,tz+.050),(-.75,tz+.078),(b1+.10,tz+.060),(b1-.03,tz+.005)],-w1-.014,w1+.014,'paint',.032,lambda x,y,z:(x*(1-.11*max(0,(z-tz)/.08)),y,z),3)
-    for s in(-1,1):       # roof rails, wind deflector
-        tube([(s*.60,-.10,tz+.05),(s*.60,-.18,tz+.12),(s*.60,-1.45,tz+.12),(s*.60,-1.55,tz+.05)],.016,'black',7)
-    box((0,b1-.055,tz+.035),(1.16,.16,.030),'paint',.012,(-.12,0,0)); box((0,b1-.115,tz+.012),(.40,.02,.022),'tail',.006)
-    # face: a deep band, two thick bars, large corner lamps with their own housings
-    box((0,1.965,.925),(1.30,.06,.21),'black',.03,seg=1)
-    for z in(.880,.965): box((0,2.000,z),(.70,.030,.040),'silver',.012)
-    LAY[0]='fine'; [box((x,1.992,.925),(.010,.02,.15),'dark',0) for x in np.linspace(-.32,.32,15)]; LAY[0]='body'
-    for s in(-1,1):
-        box((s*.545,1.955,.925),(.32,.09,.200),'dark',.03,(0,0,-s*.14)); box((s*.545,1.985,.930),(.285,.050,.165),'chrome',.025,(0,0,-s*.14)); box((s*.535,2.005,.930),(.215,.035,.135),'lamp',.020,(0,0,-s*.14)); box((s*.695,1.945,.930),(.06,.10,.150),'amber',.018,(0,0,-s*.40))
-    prism([(1.90,.47),(2.07,.53),(2.10,.68),(2.05,.76),(1.90,.77)],-.86,.86,'paint',.035,lambda x,y,z:(x,y-.24*max(0,(abs(x)-.42)/.42)**1.5,z+.05*max(0,(abs(x)-.42)/.42)*(1 if z<.6 else 0)),3,xs=8)
-    box((0,2.078,.615),(.90,.04,.115),'black',.015,seg=1); both((.56,2.035,.625),(.17,.07,.12),'dark',.02,(0,0,-.2)); both((.56,2.062,.625),(.13,.03,.085),'lamp',.03,(0,0,-.2))
-    tube([(-.40,2.03,.50),(-.36,2.13,.62),(-.33,2.13,.93),(.33,2.13,.93),(.36,2.13,.62),(.40,2.03,.50)],.024,'chrome',10); prism([(1.90,.42),(2.05,.49),(1.86,.52),(1.66,.44)],-.46,.46,'steel',.01)
-    LAY[0]='fine'; hook(.24,2.09,.50); hook(.46,-1.985,.50,'red',-1); box((0,2.105,.615),(.24,.02,.04),'dark',.008,seg=1); LAY[0]='body'
-    prism([(-1.86,.52),(-2.00,.54),(-2.00,.72),(-1.86,.75)],-.84,.84,'paint',.03,lambda x,y,z:(x,y+.10*max(0,(abs(x)-.50)/.34)**1.5,z),xs=8); box((0,-2.005,.64),(1.20,.02,.07),'black',.006,seg=1)
-    # tail: upright lamps, covered spare on the door
-    both((.735,-1.905,.96),(.12,.035,.30),'dark',.015); both((.735,-1.925,1.045),(.095,.02,.105),'tail',.012); both((.735,-1.925,.940),(.095,.02,.07),'amber',.010); both((.735,-1.925,.862),(.095,.02,.055),'rev',.010)
-    cyl((.06,-1.91,.99),(.06,-2.10,.99),.365,'black',32,.350,.03); cyl((.06,-2.10,.99),(.06,-2.112,.99),.300,'paint',32,.285,.004); cyl((.06,-2.112,.99),(.06,-2.120,.99),.110,'silver',20,.10)
-    LAY[0]='fine'; both((.655,-1.906,.90),(.010,.012,.46),'dark',0); box((-.50,-1.91,1.06),(.10,.03,.035),'black',.01,seg=1); box((-.44,-1.915,.86),(.32,.010,.11),'steel',.005,seg=1)
-    for s in(-1,1): box((s*.76,B-r-.06,.50),(.20,.016,.20),'rubber',.004,seg=1); box((s*.76,F-r-.03,.49),(.20,.016,.16),'rubber',.004,seg=1)
-    LAY[0]='body'; mirror(.93,.47,1.265,(.16,.10,.15)); box((-.835,-1.50,1.08),(.012,.14,.12),'dark',.004,seg=1)
-    both((.36,0,.50),(.08,3.6,.11),'dark',.01); under(F,B,.58,-1,(.58,-2.04),.36); lights=0
-    return dict(R=.40,W=.285,rim=.225,style='five',track=1.52,F=F,B=B,hub=.40,com=.74,spare=None)
+    """three-door with rally dreams: wide painted arches, bonnet scoop, dark roof, big wing, gold wheels and red mud flaps"""
+    z0=.58; F=1.15; B=-1.27; top=.97; r=.495; hw=.835
+    sh=ji_shape(hw,[(.48,.050),(.60,.018),(.74,.0),(.90,.007),(.985,.022),(1.030,.0),(1.11,.010),(1.185,.032)],(.96,1.030,1.185),.080,(1.66,1.975,.19,.06),(-1.55,-1.91,.12,.06),.050,.62)
+    b=ji_Body([(1.90,.62),(1.965,.76),(1.965,.89),(1.915,.99),(1.83,1.045)],[(1.62,1.100),(1.20,1.155),(.62,1.190),(-1.78,1.180)],[(-1.88,1.125),(-1.915,.98),(-1.90,.72),(-1.84,z0)],ji_arch(B,r,top,z0)[::-1]+[(B+r+.05,.48),(F-r-.05,.48)]+ji_arch(F,r,top,z0)[::-1],hw,sh)
+    o=ji_hull(b.pr,-hw,hw,.034,sh,(.74,.84,.94,.985,1.030,1.11),(-1.78,-1.66,-.62,-.05,.58,.95,1.40,1.68,1.80),(-.78,-.62,-.36,0,.36,.62,.78)); tub(o,.735,.58,-1.74,.62,B+r+.05,top+.05); box((0,1.26,.70),(1.20,1.10,.40),'dark',.02); box((0,B,.70),(1.20,1.00,.40),'dark',.02)
+    ji_flare(b,F,r,top,z0,.105,.150,'paint'); ji_flare(b,B,r,top,z0,.105,.150,'paint')
+    for y in(F,B):          # dark edge inside the painted arch
+        ji_flare(b,y,r-.004,top-.004,z0,.110,.022,'black')
+    # bonnet: raised middle, a proper scoop and two vents
+    D=b.deck; ji_on(D,UZ,[(-.34,1.74),(.34,1.74),(.50,.72),(-.50,.72)],-.02,.018,'paint',6,5,.012,2)
+    prism([(1.33,1.155),(1.35,1.212),(1.30,1.228),(1.10,1.232),(.86,1.205),(.86,1.17)],-.20,.20,'paint',.020,lambda x,y,z:(x*(1+.10*(y-.86)/.5),y,z-.02*(x/.2)**2),3,xs=4); box((0,1.349,1.186),(.33,.010,.034),'dark',.003,seg=1)
+    [ji_on(D,UZ,[(k*.29,1.30),(k*.41,1.26),(k*.41,1.06),(k*.29,1.10)],.010,.025,'black',1,1,.004) for k in(1,-1)]
+    LAY[0]='fine'; [ji_gap(D,UZ,[(k*.755,.66),(k*.74,1.2),(k*.70,1.74)]) for k in(1,-1)]; ji_door(b,.56,-.61,.62,1.175,.05,1.075,'black'); LAY[0]='body'
+    # side: rising stripes and a black sill
+    for k in(1,-1):
+        S=b.side(k); ji_on(S,SX(k),[(-.70,.50),(.60,.50),(.60,.600),(-.70,.600)],-.02,.028,'black',5,1,.010); LAY[0]='fine'
+        for c,m in((0,'white'),(.052,'black'),(.104,'red')): ji_on(S,SX(k),[(-.58+c*1.2,.665),(-.40+c*1.2,.665),(-.02+c*1.2,.935),(-.20+c*1.2,.935)],-.002,.0030,m,2,4) if c==0 else ji_on(S,SX(k),[(-.40+(c-.045)*1.9,.665),(-.40+c*1.9,.665),(-.02+c*1.9,.935),(-.02+(c-.045)*1.9,.935)],-.002,.0030,m,1,4)
+        LAY[0]='body'
+    bz,tz=1.172,1.755; f0,f1=.60,.03; b0,b1=-1.755,-1.60; w0,w1=.780,.680
+    ji_house(bz,tz,f0,f1,b0,b1,w0,w1,[(0,1,-.03,.07),(0,1,.92,1.01),([(0,0),(.085,0),(.150,1),(0,1)],),([(.06,.05),(.36,.05),(.12,.34),(.06,.34)],),(.44,.52,0,1,'black'),(.94,1.0,0,1)],[(0,.10,0,1),(.90,1,0,1),(0,1,.88,1.01),(0,1,-.02,.14)],.10,.085,.016,.055)
+    inside('short',.735,f0,b0,.62,1.17,w1-.01,tz,f1,b1,'leather',[(-.16,2),(-.55,'bench')],[(.50,-.56)],dx=.34,rear=(-.86,b0+.08,top+.05))
+    ji_roof(tz,f1,b1,w1,.080,.095,.080,'black',(.035,.03),.024)
+    # wing on two feet
+    W_=lambda x,y,z:(x,y+.10*(abs(x)/.70)**2.2,z-.030*(abs(x)/.70)**2.2); prism([(b1+.02,tz+.125),(b1-.02,tz+.142),(b1-.22,tz+.150),(b1-.26,tz+.140),(b1-.20,tz+.122)],-.70,.70,'paint',.010,W_,2,xs=8); both((.42,b1-.03,tz+.085),(.035,.15,.10),'black',.010,(.15,0,0),seg=1); box((0,b1-.262,tz+.140),(.34,.012,.014),'tail',.003,seg=1)
+    # face
+    ji_slot(b,.300,.925,.965,'red'); ji_lamp(b.front,[(.350,.845),(.735,.905),(.770,1.000),(.350,.965)],r=.034); ji_frog(b.front,FY,0,1.018,.050)
+    N=ji_bumper([(1.80,.47),(2.03,.49),(2.090,.56),(2.085,.72),(2.00,.835),(1.80,.85)],.865,.27,'paint',.026,.06); ji_mouth(N,[(-.40,.535),(.40,.535),(.52,.765),(-.52,.765)],3,True,'black')
+    for k in(1,-1):
+        g=lambda a,c,k=k:N(k*a,c); ji_on(g,FY,[(.60,.585),(.77,.63),(.77,.745),(.60,.735)],-.01,.010,'black',2,1,.004); ji_disc(g,FY,.675,.670,.040,.040,.004,.018,'chrome',12); ji_disc(g,FY,.675,.670,.032,.032,.004,.024,'lamp',12)
+        cyl((k*.215,2.075,.800),(k*.215,2.135,.800),.070,'black',18,.092); cyl((k*.215,2.135,.800),(k*.215,2.143,.800),.084,'bar',18,.072); box((k*.215,2.07,.745),(.03,.05,.08),'steel',.004,seg=1)
+    prism([(1.84,.40),(2.04,.47),(1.86,.51),(1.60,.42)],-.46,.46,'silver',.01); LAY[0]='fine'; hook(.44,2.04,.47); LAY[0]='body'
+    # tail: name across the door, swept lamps that point up and out
+    G=b.tail; ji_on(G,RY,ji_r(-.62,.62,.845,.965),-.01,.008,'black',8,1,.004); ji_text('JITSUBISHI',G,RY,0,.905,.98,'silver',.016,1.0); ji_frog(G,RY,0,1.055,.046)
+    for k in(1,-1):
+        g=lambda x,z,k=k:b.tail(k*x,z); ji_on(g,RY,[(.645,.790),(.790,.830),(.800,1.085),(.560,1.010)],-.02,.010,'black',3,3,.006); ji_on(g,RY,[(.665,.955),(.785,.980),(.785,1.060),(.590,1.000)],0,.028,'tail',3,1,.005); ji_on(g,RY,[(.672,.885),(.785,.905),(.785,.960),(.670,.935)],0,.026,'amber',2,1,.004); ji_on(g,RY,[(.672,.820),(.785,.850),(.785,.890),(.672,.868)],0,.026,'rev',2,1,.004)
+    R_=ji_bumper([(-1.80,.52),(-1.985,.53),(-2.010,.59),(-1.995,.71),(-1.80,.76)],.855,.16,'paint',.026); ji_on(R_,RY,ji_r(-.58,.58,.555,.660),-.01,.010,'black',8,1,.004); box((0,-2.022,.608),(.32,.010,.085),'steel',.004,seg=1); [cyl((.50+d,-1.80,.515),(.50+d,-2.030,.515),.040,'chrome',14,.044) for d in(-.05,.05)]
+    LAY[0]='fine'; ji_gap(G,RY,[(-.60,1.10),(-.62,.99),(-.63,.78)]); ji_gap(G,RY,[(.60,1.10),(.62,.99),(.63,.78)]); hook(.36,-1.99,.50,'red',-1)
+    for s in(-1,1): box((s*.80,B-r-.05,.46),(.26,.016,.24),'red',.004,seg=1); box((s*.80,F-r-.03,.47),(.24,.016,.18),'red',.004,seg=1)
+    LAY[0]='body'; ji_mirror(.925,.50,1.265,.80,(.17,.10,.13),'black'); ji_on(b.side(-1),SX(-1),ji_r(-1.60,-1.47,1.060,1.155),-.002,.004,'dark',1,1)
+    both((.36,0,.50),(.08,3.5,.11),'dark',.01); under(F,B,.58,-1,(.50,-1.90),.36)
+    return dict(R=.40,W=.285,rim=.225,style='ji_rally',track=1.52,F=F,B=B,hub=.40,com=.74,spare=None)
 
 def wagon():
     """tall slab-sided work wagon: round lamps, white roof with a gutter, flat roof platform, steel wheels"""
@@ -537,41 +718,38 @@ def heavy():
 
 def crown(tz,w,k=.10,h=.09,c=.45): return lambda x,y,z:(x*(1-k*max(0,(z-tz)/h)),y,tz+(z-tz)*(1-c*(x/w)**2) if z>tz else z)
 def comfy():
-    """comfortable five-door SUV: round shoulders, a slim dark band with three-cell lamps, sloping tail, no spare outside"""
-    z0=.55; F=1.33; B=-1.47; top=.95; r=.535; hw=.925
-    low=[(2.13,.62),(2.21,.80),(2.20,.96),(2.12,1.055),(1.96,1.10),(1.40,1.145),(.70,1.175),(-2.16,1.165),(-2.29,1.10),(-2.36,.98),(-2.38,.72),(-2.30,z0)]+rarch(B,r,top,z0)[::-1]+[(B+r+.05,.46),(F-r-.05,.46)]+rarch(F,r,top,z0)[::-1]+[(2.06,z0)]
-    sh=lambda x,y,z:(x*(1-.055*max(0,(.80-z)/.3)-.060*max(0,(z-.99)/.18)**1.4-.15*max(0,(y-1.62)/.58)**1.6-.11*max(0,(-y-1.72)/.64)**1.6),y,z)
-    o=hull(low,hw,.055,sh,(.70,.85,.99,1.08),(-2.2,-2.05,-1.85,-.62,-.10,.50,.62,1.72,1.88,2.02,2.12),3); tub(o,.785,.62,-2.18,.60,B+r+.05,top+.05); box((0,1.32,.70),(1.34,1.22,.40),'dark',.02); box((0,B,.70),(1.34,1.10,.40),'dark',.02)
-    lip(F,r,top,z0,hw-.030,.045,'black',.050,.35); lip(B,r,top,z0,hw-.030,.045,'black',.050,.35)
-    both((.905,-.07,.53),(.045,1.64,.13),'black',.025); both((.922,-.07,.615),(.018,1.60,.022),'silver',.006)
-    # bonnet: one smooth crown with a crease on each side
-    prism([(2.03,1.075),(1.92,1.125),(1.60,1.165),(1.10,1.200),(.70,1.215),(.66,1.16)],-.66,.66,'paint',.035,lambda x,y,z:(x*(1-.10*max(0,(y-.7)/1.3)),y,z-.030*(x/.66)**2),3,xs=6)
-    both((.42,1.28,1.186),(.022,1.10,.022),'paint',.010,(-.048,0,.03))
-    LAY[0]='fine'; gaps(.921,(.60,-.30,-.94),.62,1.10,[(.60,-.30),(-.30,-.94)]); handle(.915,-.14,1.045,'paint'); handle(.915,-.80,1.045,'paint'); LAY[0]='body'
-    bz,tz=1.165,1.690; f0,f1=.72,.02; b0,b1=-2.18,-1.90; w0,w1=.862,.700
-    house(bz,tz,f0,f1,b0,b1,w0,w1,[(0,1,-.03,.06),(0,1,.93,1.02),(0,.10,0,1),(.285,.325,0,1,.018,'black'),(.585,.625,0,1,.018,'black'),(.955,1.0,0,1),(.10,.955,.055,.085,.014,'silver')],[(0,.09,0,1),(.91,1,0,1),(0,1,.90,1.02),(0,1,-.02,.10)],a=.05,ft=.94)
-    inside('comfy',.785,f0,b0,.60,1.165,w1,tz,f1,b1,'leather2',[(-.14,2),(-.70,'bench')],[(.52,-.28),(-.34,-.88)],rear=(-.96,b0+.08,top+.05))
-    prism([(f1+.03,tz-.004),(f1-.05,tz+.032),(-.35,tz+.066),(-.95,tz+.076),(-1.55,tz+.058),(b1+.02,tz+.022),(b1-.04,tz-.006)],-w1-.016,w1+.016,'paint',.030,crown(tz,w1,.10,.08),3,xs=8)
-    for s in(-1,1): tube([(s*.63,-.20,tz+.025),(s*.63,-.30,tz+.085),(s*.63,-1.55,tz+.085),(s*.63,-1.68,tz+.020)],.014,'silver',7)
-    box((0,b1-.085,tz+.012),(1.22,.22,.030),'paint',.013,(-.10,0,0)); box((0,b1-.190,tz-.004),(.34,.014,.018),'tail',.005); box((0,-1.62,tz+.09),(.045,.13,.055),'black',.02,seg=1)
-    # face: slim band with three-cell lamps, wide mouth below
-    box((0,2.195,.955),(1.42,.055,.105),'black',.025)
-    for s in(-1,1):
-        for i in range(3): box((s*(.445+i*.105),2.222-.010*i,.957),(.088,.022,.066),'lamp',.014,(0,0,-s*.10))
-        box((s*.765,2.130,.955),(.055,.13,.075),'amber',.018,(0,0,-s*.55))
-    box((0,2.226,.957),(.70,.010,.014),'silver',.004,seg=1)
-    prism([(2.04,.44),(2.21,.48),(2.265,.60),(2.265,.76),(2.225,.85),(2.04,.86)],-.905,.905,'paint',.035,lambda x,y,z:(x,y-.26*max(0,(abs(x)-.44)/.46)**1.7,z),3,xs=10)
-    prism([(2.20,.545),(2.275,.565),(2.275,.735),(2.20,.755)],-.46,.46,'black',.018)
-    LAY[0]='fine'
-    for z in(.600,.650,.700): box((0,2.280,z),(.84,.012,.012),'steel',.003,seg=1)
-    LAY[0]='body'; both((.655,2.215,.655),(.17,.06,.12),'dark',.03,(0,0,-.30)); both((.655,2.238,.655),(.10,.03,.045),'lamp',.015,(0,0,-.30)); prism([(2.02,.40),(2.20,.445),(2.18,.50),(1.88,.47)],-.62,.62,'silver',.012)
-    # tail: one thin lamp across, dark lower part
-    box((0,-2.372,.985),(1.36,.030,.070),'dark',.012); box((0,-2.386,.990),(1.30,.014,.030),'tail',.006); both((.745,-2.318,.975),(.17,.05,.100),'tail',.020,(0,0,.36)); both((.62,-2.386,.925),(.14,.016,.032),'amber',.006); both((.45,-2.386,.925),(.12,.016,.032),'rev',.006)
-    prism([(-2.26,.46),(-2.42,.50),(-2.44,.66),(-2.40,.75),(-2.26,.76)],-.89,.89,'black',.030,lambda x,y,z:(x,y+.16*max(0,(abs(x)-.50)/.40)**1.6,z),3,xs=8); box((0,-2.432,.53),(.84,.03,.05),'silver',.010)
-    LAY[0]='fine'; box((0,-2.390,.84),(.36,.012,.11),'steel',.005,seg=1); both((.700,-2.374,.86),(.010,.012,.20),'dark',0); hook(.46,2.23,.44); hook(.46,-2.42,.47,'red',-1)
-    LAY[0]='body'; mirror(1.005,.52,1.250,(.18,.11,.14)); box((-.912,-1.72,1.03),(.012,.15,.13),'dark',.004,seg=1)
-    both((.38,0,.47),(.08,3.9,.10),'dark',.01); under(F,B,.56,-1,(.60,-2.46),.38)
-    return dict(R=.39,W=.260,rim=.245,style='five',track=1.60,F=F,B=B,hub=.39,com=.745,spare=None)
+    """the smooth one: long and low, bright window line, one lamp across the whole tail, big swept wheels"""
+    z0=.55; F=1.33; B=-1.47; top=.95; r=.520; hw=.925
+    sh=ji_shape(hw,[(.46,.055),(.58,.022),(.72,.0),(.88,.008),(.965,.024),(1.010,.0),(1.09,.012),(1.175,.045)],(.94,1.010,1.175),.065,(1.87,2.19,.26,.11),(-1.95,-2.37,.17,.10),.055,.74)
+    b=ji_Body([(2.10,.62),(2.18,.76),(2.19,.89),(2.145,.99),(2.05,1.045)],[(1.80,1.100),(1.38,1.148),(.74,1.180),(-2.10,1.170)],[(-2.26,1.120),(-2.35,.98),(-2.37,.76),(-2.30,z0)],ji_arch(B,r,top,z0)[::-1]+[(B+r+.05,.46),(F-r-.05,.46)]+ji_arch(F,r,top,z0)[::-1],hw,sh)
+    o=ji_hull(b.pr,-hw,hw,.040,sh,(.72,.82,.92,.965,1.010,1.09),(-2.2,-2.05,-1.95,-.94,-.30,.60,1.05,1.60,1.88,1.98),(-.86,-.68,-.40,0,.40,.68,.86)); tub(o,.785,.62,-2.06,.60,B+r+.05,top+.05); box((0,1.32,.70),(1.34,1.22,.40),'dark',.02); box((0,B,.70),(1.34,1.10,.40),'dark',.02)
+    ji_flare(b,F,r,top,z0,.040,.085,'paint'); ji_flare(b,B,r,top,z0,.040,.085,'paint')
+    # bonnet: one smooth crown with a soft crease on each side
+    D=b.deck; [ji_on(D,UZ,[(k*.40,1.96),(k*.43,1.96),(k*.60,.84),(k*.54,.84)],-.02,.014,'paint',1,6,.006,2) for k in(1,-1)]
+    LAY[0]='fine'; [ji_gap(D,UZ,[(k*.835,.80),(k*.82,1.4),(k*.765,1.94)]) for k in(1,-1)]
+    ji_door(b,.60,-.29,.60,1.165,.05,1.060,'silver'); ji_door(b,-.30,-.95,.60,1.165,-.02,1.060,'silver'); LAY[0]='body'
+    for k in(1,-1): S=b.side(k); ji_on(S,SX(k),ji_r(-.92,.78,.475,.590),-.02,.026,'black',6,1,.012); ji_on(S,SX(k),ji_r(-.90,.76,.596,.614),-.01,.018,'silver',6,1,.004)
+    bz,tz=1.165,1.690; f0,f1=.74,.02; b0,b1=-2.07,-1.74; w0,w1=.842,.700
+    ji_house(bz,tz,f0,f1,b0,b1,w0,w1,[(0,1,-.03,.05),(0,1,.93,1.01),([(0,0),(.075,0),(.165,1),(0,1)],),(.300,.340,.04,.95,'black'),(.585,.625,.04,.95,'black'),(.955,1.0,0,1),(.075,.955,.048,.085,'silver')],[(0,.09,0,1),(.91,1,0,1),(0,1,.90,1.01),(0,1,-.02,.10)],.13,.10,.020,.045,.94)
+    inside('comfy',.785,f0,b0,.60,1.165,w1-.01,tz,f1,b1,'leather2',[(-.14,2),(-.70,'bench')],[(.52,-.28),(-.34,-.88)],rear=(-.96,b0+.08,top+.05))
+    ji_roof(tz,f1,b1,w1,.075,.125,.095,'paint',(.035,.03),.024,hb=.050)
+    for s in(-1,1): tube([(s*.625,-.16,tz+.020),(s*.625,-.26,tz+.085),(s*.625,-1.45,tz+.080),(s*.625,-1.58,tz+.015)],.014,'silver',8)
+    W_=lambda x,y,z:(x,y+.09*(abs(x)/.64)**2.2,z-.020*(abs(x)/.64)**2.2); prism([(b1-.04,tz+.030),(b1-.10,tz+.048),(b1-.24,tz+.036),(b1-.25,tz+.026),(b1-.06,tz+.004)],-.64,.64,'paint',.010,W_,2,xs=8); box((0,b1-.254,tz+.031),(.32,.010,.012),'tail',.003,seg=1); box((0,-1.50,tz+.078),(.045,.13,.055),'black',.02,seg=1)
+    ji_on(D,UZ,ji_r(-.45,.45,.79,.80),0,.002,'dark',4,1)
+    # face: the slimmest slot and lamps of the family
+    ji_slot(b,.375,.925,.958,'chrome'); ji_lamp(b.front,[(.420,.868),(.850,.930),(.885,1.000),(.420,.955)],rings=(.18,.44,.70),r=.026,frame='ji_gun'); ji_frog(b.front,FY,0,1.012,.050)
+    N=ji_bumper([(2.02,.42),(2.20,.45),(2.270,.55),(2.275,.70),(2.21,.825),(2.02,.845)],.915,.32,'paint',.030,.05); ji_mouth(N,[(-.44,.525),(.44,.525),(.56,.745),(-.56,.745)],4,False,'silver')
+    for k in(1,-1): g=lambda a,c,k=k:N(k*a,c); ji_on(g,FY,[(.660,.560),(.800,.610),(.815,.700),(.660,.720)],-.01,.010,'black',2,1,.004); ji_on(g,FY,[(.675,.640),(.795,.655),(.800,.685),(.675,.690)],0,.018,'lamp',2,1,.003)
+    prism([(2.00,.39),(2.21,.435),(2.20,.475),(1.88,.45)],-.60,.60,'silver',.010)
+    # tail: one thin lamp across, the name under it
+    G=b.tail; ji_on(G,RY,ji_r(-.86,.86,.955,1.050),-.02,.008,'black',12,1,.005); ji_on(G,RY,ji_r(-.84,.84,.995,1.032),0,.020,'tail',12,1,.004)
+    for k in(1,-1): g=lambda x,z,k=k:b.tail(k*x,z); ji_on(g,RY,ji_r(.66,.84,.965,.990),0,.018,'amber',3,1,.003); ji_on(g,RY,ji_r(.46,.64,.965,.990),0,.018,'rev',2,1,.003)
+    ji_text('JITSUBISHI',G,RY,0,.885,.86,'chrome',.008,.95); ji_frog(G,RY,0,1.095,.040); box((0,-2.385,.79),(.36,.014,.09),'steel',.004,seg=1)
+    R_=ji_bumper([(-2.24,.44),(-2.41,.46),(-2.440,.54),(-2.425,.67),(-2.24,.72)],.905,.24,'paint',.028); ji_on(R_,RY,ji_r(-.70,.70,.475,.590),-.01,.010,'black',10,1,.005); ji_on(R_,RY,ji_r(-.66,.66,.490,.506),0,.020,'silver',8,1,.004); both((.56,-2.40,.530),(.16,.06,.050),'chrome',.016)
+    LAY[0]='fine'; [ji_gap(G,RY,[(k*.70,1.11),(k*.72,.95),(k*.70,.74)]) for k in(1,-1)]; hook(.46,2.22,.41); hook(.40,-2.42,.44,'red',-1)
+    LAY[0]='body'; ji_mirror(.995,.56,1.255,.87,(.18,.11,.135),'paint'); ji_on(b.side(-1),SX(-1),ji_r(-1.86,-1.72,1.055,1.135),-.002,.004,'dark',1,1)
+    both((.38,0,.47),(.08,3.8,.10),'dark',.01); under(F,B,.56,-1,(.60,-2.36),.38)
+    return dict(R=.39,W=.260,rim=.245,style='ji_swirl',track=1.60,F=F,B=B,hub=.39,com=.745,spare=None)
 
 def grand():
     """heavy-duty family wagon: very wide and tall, stepped roof, three rows, upright face with stacked lamps"""
@@ -739,7 +917,9 @@ def mast():
     ball((0,0,H+.3),.16,'tail',8); cyl((0,0,H),(0,0,H+2.6),.03,'steel',5); box((2.4,1.2,1.1),(2.2,1.8,2.2),'can2',.03); box((3.52,1.2,1.4),(.03,.5,.4),'window',.0); box((0,0,.1),(2.4,2.4,.2),'stone',.03)
 def pier():
     for y in range(12): box((0,-y*.95,.95),(2.6,.86,.09),'wood' if y%2 else 'wood2',.01)
-    for y in range(0,12,3): both((1.2,-y*.95,.0),(.18,.18,2.6),'wood2',.02)
+    for y in range(0,12,3): both((1.2,-y*.95,.0),(.18,.18,2.6),'wood2',.02)# what the shop fits to the Jitsubishis
+TYRE.update(pickup=(.43,.275,.215,'ji_claw'),mini=(.37,.215,.200,'ji_daisy'),short=(.40,.285,.225,'ji_rally'),comfy=(.39,.260,.245,'ji_swirl'))
+
 def bake(name,off=(0,0,0),ao=True,keep=1.0,occl=None):
     """turn the parts so far into one vertex list with per-vertex occlusion"""
     dg=bpy.context.evaluated_depsgraph_get(); V=[];N=[];C=[];A=[];T=[]; allv=[];allf=[]
