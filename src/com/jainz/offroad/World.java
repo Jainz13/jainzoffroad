@@ -347,7 +347,7 @@ public final class World {
         s.p1 = lerp(lerp(190e3f + 150e3f * p, 175e3f, wg), 125e3f * soak, wm) * weak;
         s.eta = lerp(lerp(1.0e4f, 1.6e4f, wg), 2.4e4f, wm);
         float hard = lerp(lerp(.77f, .98f, p), .92f, rk); hard = lerp(hard, .88f, ta);
-        float g = lerp(hard, lerp(.60f, .47f, p), Math.min(1, sd / .05f)); g = lerp(g, .60f, sa * (1 - .6f * p));
+        float g = lerp(hard, lerp(.60f, .47f, p), Math.min(1, sd / .05f)); g = lerp(g, .57f, sa * (1 - .6f * p));
         s.mu = lerp(g, .60f * soak + .02f, m);
         s.mu *= 1 - (.21f - .07f * ta) * rainWet * (1 - s.snow) * (1 - .5f * s.sand) * (1 - .5f * m);          // rain takes some grip away
         s.mu *= 1 - .22f * s.loose;

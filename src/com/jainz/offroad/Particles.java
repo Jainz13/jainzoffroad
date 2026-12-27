@@ -42,6 +42,7 @@ final class Particles {
             }
         }
         float load = v.engineOn ? .12f + v.thrEff * (v.rpm / 4000f) : 0; float ex = v.s.width * .32f; if (r.nextFloat() < dt * (9 + 30 * load)) { float px = v.wx(ex, v.s.belly + .02f, v.s.zBack), py = v.wy(ex, v.s.belly + .02f, v.s.zBack), pz = v.wz(ex, v.s.belly + .02f, v.s.zBack); float dk = .55f - .35f * Math.min(1, load) - .15f * v.damage; add(px, py, pz, v.v[0] * .5f - v.m[6] * (1 + load * 2) + g() * .1f, .35f, v.v[2] * .5f - v.m[8] * (1 + load * 2) + g() * .1f, .05f, .55f, 1.1f, dk, dk, dk * 1.03f, .10f + .13f * load, 0); }
+        if (v.brakeHeat > .9f) for (int i = 0; i < 2; i++) if (r.nextFloat() < dt * 14 * Math.min(1, v.brakeHeat - .7f)) add(v.cx[i], v.cy[i] + v.s.R, v.cz[i], v.v[0] * .6f + g() * .15f, .5f, v.v[2] * .6f + g() * .15f, .06f, .5f, 1.3f, .62f, .62f, .64f, .22f, 0);       // hot brakes smoke
         if (v.damage > .55f && r.nextFloat() < dt * 25 * v.damage) add(v.wx(g() * .3f, v.s.bonnetY - .05f, v.s.zFront + .2f), v.wy(0, v.s.bonnetY - .05f, v.s.zFront + .2f), v.wz(g() * .3f, 0, v.s.zFront + .2f), v.v[0] * .7f, .8f, v.v[2] * .7f, .10f, .6f, 1.5f, .35f, .35f, .37f, .25f, 0);
     }
 }

@@ -22,6 +22,7 @@ public class OffroadGame extends ApplicationAdapter implements InputProcessor {
     boolean kL, kR, kU, kD; public Runnable script; float offYaw, offPitch, offIdle = 9, camYaw, camDist = 6.6f, shake; final float[] cp = new float[3], cl = new float[3]; boolean camInit;
     final TiltSteer tilt = new TiltSteer(); private boolean tiltOn; private String menuNote = ""; static final String[] STEER = {"Wheel", "Arrows", "Tilt"};
     AutoDrive ai; private int reached;
+    final SlopeHints slopes = new SlopeHints();
     double acc; float time, frameMs = 16, stuckT, msgT; String msg = ""; float hintT; float mudOn, snowOn, wetOn; int hintMask; float saveT; int mapTex; float turn; float fpsShow; boolean showFps; float fixed, paced, mayMs = 16.7f;
 
     final MiniMap mini = new MiniMap(this);
@@ -108,6 +109,7 @@ public class OffroadGame extends ApplicationAdapter implements InputProcessor {
         for (int i = 0; i < w.sites.length; i++) if ((found >> i & 1) == 0 && Math.hypot(v.p[0] - w.sites[i].x, v.p[2] - w.sites[i].z) < 30) { found |= 1 << i; if (msgT <= 0) say(w.sites[i].name + " found. " + Integer.bitCount(found) + " of " + w.sites.length + ".", 5); save(); }
         Places.Place pl = jobs.places.near(v.p[0], v.p[2]); if (sp < 1 && pl != null && pl.pump && Math.hypot(v.p[0] - pl.px, v.p[2] - pl.pz) < 7.5f && (v.fuel < v.s.fuelL - 1 || v.damage > .01f)) { v.fuel = Math.min(v.s.fuelL, v.fuel + 25 * dt); v.damage = Math.max(0, v.damage - .3f * dt); msg = "Refuelling and repairing"; msgT = .6f; }
         boolean spinning = gas > .3f && sp < .5f && Math.abs(v.spin[0]) + Math.abs(v.spin[1]) + Math.abs(v.spin[2]) + Math.abs(v.spin[3]) > 5; stuckT = spinning ? stuckT + dt : Math.max(0, stuckT - dt * 2);
+        String slope = slopes.step(v, dt); if (slope != null && !ai.auto) { say(slope, 5); stuckT = -6; }
         if (stuckT > 2.5f && msgT <= 0) { if (v.drive != Vehicle.L4) say("Stuck? Try 4L and gentle gas.", 5); else if (!v.lockers) say("Lock the diffs so all four wheels turn.", 5); else say("Rock back and forth, or hook the winch to a tree.", 5); stuckT = -6; }
         if (v.m[4] < .25f && sp < 1 && msgT <= 0) say("On its side. Recover is in the menu.", 4); if (!v.engineOn && msgT <= 0) say(v.fuel <= 0 ? "Out of fuel. The menu can tow you to a garage." : v.flood > 0 ? "Water in the engine. Get it out of the deep part." : "Starting", 2); msgT -= dt; saveT += dt; if (saveT > 20) { saveT = 0; save(); }
         // sound
