@@ -10,7 +10,7 @@ import com.badlogic.gdx.backends.android.AndroidGraphics;
 /** Shows frames at an even distance on the screen's own beat: 60 a second while driving, fewer in menus, on a hot phone or when 60 can't be held.
  *  Without this a 120 Hz screen gets as many as it can take, unevenly, and the phone gets hot. */
 final class Pacer implements ApplicationListener, Choreographer.FrameCallback {
-    private final OffroadGame g; private final PowerManager pm; private final HandlerThread th = new HandlerThread("beat", Process.THREAD_PRIORITY_DISPLAY); private final Handler h; private Choreographer ch; private final Object lock = new Object();
+    private final OffroadGame g; private final PowerManager pm; private final HandlerThread th = new HandlerThread("beat", android.os.Process.THREAD_PRIORITY_DISPLAY); private final Handler h; private Choreographer ch; private final Object lock = new Object();
     private long now, last; private double beat = 1e9 / 60; private volatile boolean on; private int asked, frames;
 
     Pacer(Context c, OffroadGame g) { this.g = g; pm = (PowerManager) c.getSystemService(Context.POWER_SERVICE); th.setDaemon(true); th.start(); h = new Handler(th.getLooper()); }

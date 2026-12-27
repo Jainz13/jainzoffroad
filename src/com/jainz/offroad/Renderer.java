@@ -37,7 +37,8 @@ final class Renderer implements World.Listener {
     // =================================================================== set-up, in steps so a loading bar can move
     int steps() { return 9; } boolean safe; Platform log;
     /** an effect the game can do without: if the phone refuses it, it is left out */
-    private Prog opt(String n, String v, String f, boolean c, String... d) { if (safe && (n.equals("vol") || n.equals("ao") || n.equals("motion"))) return null; try { if (("," + System.getProperty("offroad.fail", "") + ",").contains("," + n + ",")) throw new RuntimeException("test"); return new Prog(n, v, f, c, d); } catch (RuntimeException e) { while (g.glGetError() != 0) { } if (log != null) log.log("left out " + n + ": " + e.getMessage()); return null; } }
+    private Prog opt(String n, String v, String f, boolean c, String... d) { return safe && (n.equals("vol") || n.equals("ao") || n.equals("motion")) ? null : new Prog(n, v, f, c, d); }
+    private Prog may(Prog p) { if (p == null) return null; try { if (("," + System.getProperty("offroad.fail", "") + ",").contains("," + p.name + ",")) throw new RuntimeException("test"); return p.check(); } catch (RuntimeException e) { while (g.glGetError() != 0) { } if (log != null) log.log("left out " + p.name + ": " + e.getMessage()); return null; } }
     private java.util.concurrent.ExecutorService prep; private final java.util.HashMap<String, java.util.concurrent.Future<?>> soon = new java.util.HashMap<String, java.util.concurrent.Future<?>>();
     /** work that needs no graphics starts at once on the other cores */
     private void prepare() {
@@ -64,7 +65,7 @@ final class Renderer implements World.Listener {
             case 3: maps(); break;
             case 4: tNoise = GLX.image((Pixmap) got("noise"), GL20.GL_LINEAR_MIPMAP_LINEAR, GL20.GL_REPEAT); tBr = GLX.image((Pixmap) got("branch"), GL20.GL_LINEAR_MIPMAP_LINEAR, GL20.GL_CLAMP_TO_EDGE); tGA = array("a"); break;
             case 5: tGN = array("n"); models = Models.load(Gdx.files.internal("models.bin").read(), false); tree = loadTrees(); break;
-            case 6: scatter(); check("plants"); impostors(); check("tree pictures"); break;
+            case 6: for (Prog p : new Prog[]{pSky, pCube, pTer, pModel, pInst, pRock, pTree, pBake, pBill, pDep, pDepI, pDepT, pDown, pUp, pFin, pFxaa}) p.check(); pWater = may(pWater); pPart = may(pPart); pFlake = may(pFlake); pRope = may(pRope); pVol = may(pVol); pAO = may(pAO); pMot = may(pMot); scatter(); check("plants"); impostors(); check("tree pictures"); break;
             case 7: tFine = GLX.tex2(GL30.GL_RG16F, FS, FS, GL30.GL_RG, GL20.GL_FLOAT, null, GL20.GL_LINEAR, GL20.GL_LINEAR, GL20.GL_REPEAT); tLug = GLX.tex2(GL30.GL_R8, LS, LS, GL30.GL_RED, GL20.GL_UNSIGNED_BYTE, null, GL20.GL_LINEAR, GL20.GL_LINEAR, GL20.GL_REPEAT); w.listener = this; break;
             case 8: pace = new Pace(g); if (log != null) log.log("graphics timer " + (pace.measures() ? "yes" : "no")); break;
         }
@@ -92,18 +93,19 @@ final class Renderer implements World.Listener {
     }
     /** one layer of the whole-island picture */
     private ByteBuffer farLayer(int layer, byte[] road) {
-        int N = World.NC; ByteBuffer out = GLX.bytes(N * N * 4); byte[] L = new byte[N * 4];
-            for (int z = 0; z < N; z++) { for (int x = 0, o = 0; x < N; x++, o += 4) {
+        int N = World.NC; ByteBuffer out = GLX.bytes(N * N * 4); byte[] L = new byte[N * 4], A = new byte[N], B = new byte[N], C = new byte[N], D = new byte[N]; int[] t = new int[World.NP]; int[][] P = {{World.P_AO, World.P_SUN}, {World.P_SNOW, World.P_MUD, World.P_ROCK}, {World.P_ICE, World.P_WET, World.P_SAND, World.P_GRASS}, {World.P_DENS}};
+            for (int z = 0; z < N; z++) { byte[][] to = {A, B, C, D}; for (int i = 0; i < P[layer].length; i++) row(P[layer][i], z, t, to[i]); for (int x = 0, o = 0; x < N; x++, o += 4) {
                 int i = z * N + x, r = i * 2;
-                if (layer == 0) { int x0 = Math.max(0, x - 1), x1 = Math.min(N - 1, x + 1), z0 = Math.max(0, z - 1), z1 = Math.min(N - 1, z + 1); float k = w.hRange / 65535f / (2 * World.C); L[o] = World.nrm(((w.hc[z * N + x0] & 0xffff) - (w.hc[z * N + x1] & 0xffff)) * k); L[o + 1] = World.nrm(((w.hc[z0 * N + x] & 0xffff) - (w.hc[z1 * N + x] & 0xffff)) * k); L[o + 2] = up(World.P_AO, x, z); L[o + 3] = up(World.P_SUN, x, z); }
-                else if (layer == 1) { int ta = road[r] & 255, gv = road[r + 1] & 255, on = Math.max(ta, gv); L[o] = mul(up(World.P_SNOW, x, z), 255 - on * 7 / 10); L[o + 1] = mul(up(World.P_MUD, x, z), 255 - ta); L[o + 2] = mul(up(World.P_ROCK, x, z), 255 - on); L[o + 3] = (byte) gv; }
-                else if (layer == 2) { int on = Math.max(road[r] & 255, road[r + 1] & 255); L[o] = up(World.P_ICE, x, z); L[o + 1] = up(World.P_WET, x, z); L[o + 2] = mul(up(World.P_SAND, x, z), 255 - (road[r] & 255)); L[o + 3] = mul(up(World.P_GRASS, x, z), 255 - on); }
-                else { L[o] = road[r]; L[o + 1] = (byte) 255; L[o + 2] = up(World.P_DENS, x, z); L[o + 3] = (byte) 255; }
+                if (layer == 0) { int x0 = Math.max(0, x - 1), x1 = Math.min(N - 1, x + 1), z0 = Math.max(0, z - 1), z1 = Math.min(N - 1, z + 1); float k = w.hRange / 65535f / (2 * World.C); L[o] = World.nrm(((w.hc[z * N + x0] & 0xffff) - (w.hc[z * N + x1] & 0xffff)) * k); L[o + 1] = World.nrm(((w.hc[z0 * N + x] & 0xffff) - (w.hc[z1 * N + x] & 0xffff)) * k); L[o + 2] = A[x]; L[o + 3] = B[x]; }
+                else if (layer == 1) { int ta = road[r] & 255, gv = road[r + 1] & 255, on = Math.max(ta, gv); L[o] = mul(A[x], 255 - on * 7 / 10); L[o + 1] = mul(B[x], 255 - ta); L[o + 2] = mul(C[x], 255 - on); L[o + 3] = (byte) gv; }
+                else if (layer == 2) { int on = Math.max(road[r] & 255, road[r + 1] & 255); L[o] = A[x]; L[o + 1] = B[x]; L[o + 2] = mul(C[x], 255 - (road[r] & 255)); L[o + 3] = mul(D[x], 255 - on); }
+                else { L[o] = road[r]; L[o + 1] = (byte) 255; L[o + 2] = A[x]; L[o + 3] = (byte) 255; }
             } out.put(L); }
         out.flip(); return out;
     }
     private int arr(int n, int layers) { int t = GLX.gen(0); g.glActiveTexture(GL20.GL_TEXTURE0); g.glBindTexture(ARR, t); g.glTexImage3D(ARR, 0, GL30.GL_RGBA8, n, n, layers, 0, GL20.GL_RGBA, GL20.GL_UNSIGNED_BYTE, null); return t; }
-    private byte up(int p, int x, int z) { int P = World.NP; byte[] a = w.cp[p]; int ix = Math.max(0, x - 1) >> 1, iz = Math.max(0, z - 1) >> 1, jx = Math.min(P - 1, ix + 1), jz = Math.min(P - 1, iz + 1); int fx = (x & 1) == 1 ? 1 : 3, fz = (z & 1) == 1 ? 1 : 3; return (byte) ((((a[iz * P + ix] & 255) * (4 - fx) + (a[iz * P + jx] & 255) * fx) * (4 - fz) + ((a[jz * P + ix] & 255) * (4 - fx) + (a[jz * P + jx] & 255) * fx) * fz) >> 4); }
+    /** one row of an 8 m ground map at 4 m, smoothed */
+    private byte[] row(int p, int z, int[] t, byte[] o) { int P = World.NP, iz = Math.max(0, z - 1) >> 1, jz = Math.min(P - 1, iz + 1), fz = (z & 1) == 1 ? 1 : 3; byte[] a = w.cp[p]; for (int i = 0, u = iz * P, v = jz * P; i < P; i++) t[i] = (a[u + i] & 255) * (4 - fz) + (a[v + i] & 255) * fz; for (int x = 0; x < o.length; x++) { int ix = Math.max(0, x - 1) >> 1, jx = Math.min(P - 1, ix + 1), fx = (x & 1) == 1 ? 1 : 3; o[x] = (byte) (t[ix] * (4 - fx) + t[jx] * fx >> 4); } return o; }
     private static byte mul(byte a, int k) { return (byte) ((a & 255) * Math.max(0, k) / 255); }
     private final ByteBuffer bUp = GLX.bytes(BL * BL * 4); private final ArrayList<World.Block> waitB = new ArrayList<World.Block>();
     /** a finished piece of land goes to the graphics memory */
