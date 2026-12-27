@@ -18,6 +18,7 @@ final class MenuPage {
     private void fill() {
         add(new Row(PICTURE, "Picture quality") { String value() { return g.quals[g.qual].name; } void tap() { g.qual = (g.qual + 1) % 3; g.r.dynScale = 1; g.quality(); } });
         add(new Row(PICTURE, "Frame rate") { String value() { return "" + g.rate.chosen(); } void tap() { g.rate.pick = (g.rate.pick + 1) % 3; g.r.dynScale = 1; g.r.pace.fresh(); g.quality(); g.platform.rate(g.rate.chosen()); int hz = g.platform.hertz(); if (g.rate.pick == 2) note = hz > 0 && hz < 100 ? "This screen shows at most " + hz : "Smoothest, with a slightly softer picture"; } });
+        add(new Row(PICTURE, "Contact shadows") { String value() { return on(g.r.contact); } void tap() { g.r.contact = !g.r.contact; } boolean there() { return g.qual == 2; } });
         add(new Row(PICTURE, "Picture shape") { String value() { return OffroadGame.SHAPE[g.shape]; } void tap() { g.shape ^= 1; g.platform.shape(g.shape); } });
         add(new Row(PICTURE, "Weather") { String value() { return OffroadGame.WEATHER[g.weather]; } void tap() { g.weather = (g.weather + 1) % 4; g.wxT = 190; if (g.weather != 3) g.setSky(true); } });
         add(new Row(PICTURE, "Time of day") { String value() { return Env.all()[g.tod].name; } void tap() { g.tod = (g.tod + 1) % 3; g.setSky(true); g.lamps = g.tod != 2; } });

@@ -20,6 +20,7 @@ final class Renderer implements World.Listener {
     Prog pRoad, pDepR, pSign, pTer, pSky, pCube, pModel, pInst, pRock, pTree, pBill, pBake, pDep, pDepI, pDepT, pWater, pPart, pFlake, pRope, pVol, pAO, pDown, pUp, pMot, pFin, pFxaa;
     HashMap<String, Geo> models; int tHgt, tHgtF, tWin, tFar, tWL, tFine, tLug, tGA, tGN, tNoise, tBr, tCube, emptyVao; Target tImp;
     Target scene, fin, vol, ao, refl, sh0, sh1; Target[] bl; int W, H, outW, outH; float dynScale = 1; Pace pace;
+    /** the soft dark where things meet, High only; the player can switch it off */ public boolean contact = true;
     float[] vp = M4.id(), ivp = M4.id(), pvp, sm0 = M4.id(), sm1 = M4.id(), svp0, svp1; float[] sh = new float[27]; float[] pl;
     float s1x = 1e9f, s1z; int s1age; int frame; int draws, tris;
 
@@ -273,12 +274,12 @@ final class Renderer implements World.Listener {
         // ---- light in the air
         g.glDisable(GL20.GL_DEPTH_TEST); g.glDepthMask(false); g.glDisable(GL20.GL_BLEND); g.glDisable(GL20.GL_CULL_FACE); g.glBindVertexArray(emptyVao);
         vol.fresh(); if (pVol == null || q.vol == 0) { g.glClearColor(0, 0, 0, 0); g.glClear(GL20.GL_COLOR_BUFFER_BIT); } else { common(pVol); pVol.tex("uDepth", 5, scene.depth); pVol.m("uIVP", ivp); pVol.f("uVolP", q.vol, env.volSun, lampsOn && veh != null ? env.volLamp : 0, frame % 16); tri(); }
-        if (ao != null) { ao.fresh(); pAO.use(); pAO.tex("uDepth", 5, scene.depth); { float ty = (float) Math.tan(Math.toRadians(fov / 2)); pAO.f("uV", ty * W / H, ty, .28f, 7000); } pAO.f("uP", 1f / W, 1f / H, 1 / (float) Math.tan(Math.toRadians(fov / 2)) / 2, (float) H / W); tri(); }
+        if (ao != null && contact) { ao.fresh(); pAO.use(); pAO.tex("uDepth", 5, scene.depth); { float ty = (float) Math.tan(Math.toRadians(fov / 2)); pAO.f("uV", ty * W / H, ty, .28f, 7000); } pAO.f("uP", 1f / W, 1f / H, 1 / (float) Math.tan(Math.toRadians(fov / 2)) / 2, (float) H / W); tri(); }
         adapt(); int src = scene.color; boolean moves = q.motion > 0 && pMot != null && pvp != null && !noMotion && moved();
         // ---- bloom
         pDown.use(); int in = src; int pw = W, ph = H; for (int i = 0; i < bl.length; i++) { bl[i].fresh(); pDown.tex("uT", 0, in); pDown.f("uP", 1f / pw, 1f / ph, 1.15f / env.exposure, i == 0 ? 1 : 0); tri(); in = bl[i].color; pw = bl[i].w; ph = bl[i].h; }
         pUp.use(); g.glEnable(GL20.GL_BLEND); g.glBlendFunc(GL20.GL_ONE, GL20.GL_ONE); for (int i = bl.length - 1; i > 0; i--) { bl[i - 1].bind(); pUp.tex("uT", 0, bl[i].color); pUp.f("uP", 1f / bl[i].w, 1f / bl[i].h, .82f, 0); tri(); } g.glDisable(GL20.GL_BLEND);
-        fin.fresh(); Prog pFin = this.pFin; if (moves) { pFin = pMot; pFin.use(); pFin.tex("uDepth", 5, scene.depth); pFin.m("uIVP", ivp); pFin.m("uPVP", pvp); pFin.f("uM", Math.min(1.2f, .0105f / Math.max(.004f, dt)), q.motion, .045f, 0); } pFin.use(); pFin.tex("uT", 0, src); pFin.tex("uBloom", 1, bl[0].color); pFin.tex("uVol", 2, vol.color); if (ao != null) pFin.tex("uAO", 3, ao.color); else pFin.tex("uAO", 3, bl[0].color); pFin.f("uP", env.exposure * eye, .16f, .42f, time); pFin.f("uG", env.sat, env.contrast, env.warm, .022f); pFin.f("uS", noMotion ? 0 : Math.max(0, Math.min(1, (speed - 8) / 16f)), ao != null ? 1 : 0, 1f / vol.w, 1f / vol.h); tri();
+        fin.fresh(); Prog pFin = this.pFin; if (moves) { pFin = pMot; pFin.use(); pFin.tex("uDepth", 5, scene.depth); pFin.m("uIVP", ivp); pFin.m("uPVP", pvp); pFin.f("uM", Math.min(1.2f, .0105f / Math.max(.004f, dt)), q.motion, .045f, 0); } pFin.use(); pFin.tex("uT", 0, src); pFin.tex("uBloom", 1, bl[0].color); pFin.tex("uVol", 2, vol.color); if (ao != null) pFin.tex("uAO", 3, ao.color); else pFin.tex("uAO", 3, bl[0].color); pFin.f("uP", env.exposure * eye, .16f, .42f, time); pFin.f("uG", env.sat, env.contrast, env.warm, .022f); pFin.f("uS", noMotion ? 0 : Math.max(0, Math.min(1, (speed - 8) / 16f)), ao != null && contact ? 1 : 0, 1f / vol.w, 1f / vol.h); tri();
         g.glBindFramebuffer(GL20.GL_FRAMEBUFFER, 0); g.glViewport(0, 0, outW, outH); GLX.drop(0x1800, 0x1801); /* the screen: colour and depth */ pFxaa.use(); pFxaa.tex("uT", 0, fin.color); pFxaa.f("uP", 1f / W, 1f / H, 0, 0); tri(); pace.end(); pvp = vp; g.glBindVertexArray(0); g.glActiveTexture(GL20.GL_TEXTURE0);
     }
     /** the eye gets used to a dark forest or a hill's shadow, and to bright snow, over a second or two */
