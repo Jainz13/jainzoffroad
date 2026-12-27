@@ -1,0 +1,364 @@
+Test driver results, dry ground, 360 jobs (java JobTest table 0t,3,2,1 2,0,1 0,1). lean: lowest up value, 1 is level.
+Two are open: the small 4x4 with a trailer up to High station (hairpins), and the small 4x4 pulling an SUV out of the marsh by Marsh camp.
+The SUV line for that last job was run again after the test driver learned to winch itself first.
+kind  car     time  km/h winch lean  result
+haul  mini     166  41.3   0   0.98  done     0/0 Timber to Crossroads > Crossroads 1904 m
+tow   mini      91  24.0   0   0.99  done     0/0 Broken-down small 4x4 near Sawmill > Lakeside 605 m mini
+stuck mini      17  81.2   0   1.00  done     0/0 Pickup stuck near Lakeside 382 m pickup
+stuck mini      42 183.5   0   0.87  done     0/0 Lorry stuck near Quarry 2146 m lorry
+haul  mini     417  39.4   0   0.99  done     1/0 Drums of fuel to Farm > Farm 4568 m
+tow   mini     568  23.0   3   0.97  done     1/0 Broken-down pickup near Hill farm > Crossroads 3627 m pickup
+stuck mini      10 252.2   0   1.00  done     1/0 Pickup stuck near Sawmill 696 m pickup
+stuck mini      27 249.9   0   0.97  done     1/0 Lorry stuck near Hill farm 1885 m lorry
+haul  mini     346  35.8   0   0.99  done     2/0 Drums of fuel to Lakeside > Lakeside 3439 m
+tow   mini     502  25.5   0   0.87  done     2/0 Broken-down pickup near Quarry > Crossroads 3549 m pickup
+stuck mini      12 120.4   0   0.99  done     2/0 Pickup stuck near Crossroads 416 m pickup
+stuck mini      67 115.9   0   0.84  done     2/0 Lorry stuck near Quarry 2146 m lorry
+haul  mini     545  33.4   0   0.99  done     3/0 Drums of fuel to Fishing pier > Fishing pier 5057 m
+tow   mini     599  25.3   0   0.99  done     3/0 Broken-down SUV near Harbour > Crossroads 4216 m suv
+stuck mini      10 247.9   0   1.00  done     3/0 Pickup stuck near Harbour 664 m pickup
+stuck mini      67  86.2   0   0.99  done     3/0 Lorry stuck near Farm 1594 m lorry
+haul  mini     521  33.4   0   0.98  done     4/0 Heavy crates to Lakeside > Lakeside 4836 m
+tow   mini     506  25.3   0   0.87  done     4/0 Broken-down SUV near Quarry > Crossroads 3549 m suv
+stuck mini      12 288.0   0   0.99  done     4/0 Pickup stuck near Quarry 925 m pickup
+stuck mini      91  57.5   0   0.99  done     4/0 Lorry stuck near Crossroads 1455 m lorry
+haul  mini     473  36.4   0   0.99  done     5/0 Heavy crates to Harbour > Harbour 4785 m
+tow   mini     762  19.7   5   0.70  done     5/0 Broken-down pickup near Radio mast > Crossroads 4178 m pickup
+stuck mini       7 767.5   0   1.00  done     5/0 Pickup stuck near High station 1404 m pickup
+stuck mini       9 935.5   0   0.99  done     5/0 Lorry stuck near Radio mast 2347 m lorry
+haul  mini     357  33.3   0   0.99  done     6/0 Heavy crates to Hill farm > Hill farm 3301 m
+tow   mini     716  21.0   4   0.70  done     6/0 Broken-down small 4x4 near Radio mast > Crossroads 4178 m mini
+stuck mini       8 252.0   0   0.98  done     6/0 Pickup stuck near Radio mast 583 m pickup
+stuck mini      11 478.5   0   0.99  done     6/0 Lorry stuck near High station 1416 m lorry
+haul  mini     700  34.2   0   0.98  done     7/0 Timber to Harbour > Harbour 6653 m
+tow   mini     313  24.5   0   0.97  done     7/0 Broken-down pickup near Marsh camp > South bay 2133 m pickup
+stuck mini      10 240.2   0   0.99  done     7/0 Pickup stuck near Farm 697 m pickup
+stuck mini      40 192.4   0   0.84  done     7/0 Lorry stuck near Quarry 2146 m lorry
+haul  mini     655  34.0   0   0.99  done     8/0 Timber to Crossroads > Crossroads 6185 m
+tow   mini     379  20.8   3   0.98  done     8/0 Broken-down SUV near Fishing pier > Harbour 2188 m suv
+stuck mini      19  78.1   0   0.99  done     8/0 Pickup stuck near Marsh camp 412 m pickup
+stuck mini      28  53.6   0   0.99  done     8/0 Lorry stuck near Fishing pier 410 m lorry
+haul  mini     612  30.5   0   0.98  done     9/0 Heavy crates to Quarry > Quarry 5193 m
+tow   mini     350  22.5   2   0.98  done     9/0 Broken-down small 4x4 near Fishing pier > Harbour 2188 m mini
+stuck mini      10 3234.2   0   1.00  done     9/0 Pickup stuck near Fishing pier 9059 m pickup
+stuck mini      24 220.9   0   0.99  done     9/0 Lorry stuck near South bay 1455 m lorry
+haul  mini     563  37.5   0   0.97  done     10/0 Heavy crates to Sawmill > Sawmill 5863 m
+tow   mini     124  19.3   1   0.98  done     10/0 Broken-down pickup near South bay > Dune camp 662 m pickup
+stuck mini       7 371.6   0   1.00  done     10/0 Pickup stuck near Dune camp 766 m pickup
+stuck mini      21 249.8   0   1.00  done     10/0 Lorry stuck near South bay 1455 m lorry
+haul  mini     337  37.1   0   0.99  done     11/0 Timber to Sawmill > Sawmill 3473 m
+tow   mini     122  21.5   1   0.99  done     11/0 Broken-down pickup near Canyon mine > Dune camp 729 m pickup
+stuck mini      12 319.4   0   1.00  done     11/0 Pickup stuck near Canyon mine 1100 m pickup
+stuck mini      26 260.8   0   0.98  done     11/0 Lorry stuck near Hill farm 1885 m lorry
+haul  mini     341  34.8   0   0.98  done     12/0 Heavy crates to Quarry > Quarry 3301 m
+tow   mini     568  23.0   3   0.97  done     12/0 Broken-down pickup near Hill farm > Crossroads 3627 m pickup
+stuck mini       7 384.6   0   0.99  done     12/0 Pickup stuck near East port 760 m pickup
+stuck mini      27  59.4   0   0.97  done     12/0 Lorry stuck near Lakeside 442 m lorry
+haul  mini     330  38.5   0   0.97  done     13/0 Drums of fuel to Crossroads > Crossroads 3525 m
+tow   mini     233  10.2   6   0.98  done     13/0 Broken-down SUV near South bay > Dune camp 662 m suv
+stuck mini      14 193.7   0   0.99  done     13/0 Pickup stuck near South bay 775 m pickup
+stuck mini      17 121.5   0   0.98  done     13/0 Lorry stuck near Dune camp 585 m lorry
+haul  mini     312  40.0   0   0.99  done     14/0 Heavy crates to Farm > Farm 3466 m
+tow   mini     115  19.0   1   0.99  done     14/0 Broken-down pickup near Sawmill > Lakeside 605 m pickup
+stuck mini      10 262.5   0   1.00  done     14/0 Pickup stuck near Hill farm 713 m pickup
+stuck mini      26  61.6   0   0.97  done     14/0 Lorry stuck near Lakeside 442 m lorry
+haul  mini     319  38.8   0   0.99  done     0/1 Timber to Crossroads > Crossroads 3439 m
+lost  mini     234  29.6   0   0.97  done     0/1 Lost trailer near Lakeside > Hill farm 1927 m
+stuck mini      14 157.4   0   0.99  done     0/1 SUV stuck near Lakeside 605 m suv
+stuck mini      21 112.3   0   0.99  done     0/1 Lorry stuck near Sawmill 660 m lorry
+haul  mini     795  29.1   4   0.64  NOT DONE 1/1 Drums of fuel to High station > High station 6423 m | at 3044,2054 left 1613 road 9 m kind 1 snow 0.54 mud 0.00 sand 0.00 packed 0.00 thaw 0.00 water 0.00 v 0.4
+lost  mini     391  35.1   0   0.98  done     1/1 Lost trailer near Lakeside > Crossroads 3803 m
+stuck mini      10 231.4   0   1.00  done     1/1 SUV stuck near Sawmill 660 m suv
+stuck mini      21 303.7   0   0.99  done     1/1 Lorry stuck near Lakeside 1762 m lorry
+haul  mini     452  32.1   0   0.98  done     2/1 Timber to Marsh camp > Marsh camp 4025 m
+lost  mini     320  29.9   0   0.99  done     2/1 Lost trailer near Crossroads > Quarry 2658 m
+stuck mini       7 458.7   0   0.99  done     2/1 SUV stuck near Crossroads 913 m suv
+stuck mini      21 307.8   0   0.99  done     2/1 Lorry stuck near Farm 1768 m lorry
+haul  mini     318  29.5   0   0.99  done     3/1 Heavy crates to Fishing pier > Fishing pier 2604 m
+lost  mini     360  28.3   0   0.99  done     3/1 Lost trailer near Harbour > Fishing pier 2833 m
+stuck mini      12 242.6   0   0.99  done     3/1 SUV stuck near Harbour 808 m suv
+stuck mini      21 254.6   0   1.00  done     3/1 Lorry stuck near Fishing pier 1464 m lorry
+haul  mini     108  36.6   0   0.99  done     4/1 Heavy crates to Lakeside > Lakeside 1102 m
+lost  mini     178  33.0   0   0.99  done     4/1 Lost trailer near Crossroads > Farm 1630 m
+stuck mini      14 245.9   0   0.99  done     4/1 SUV stuck near Quarry 925 m suv
+stuck mini      21 291.8   0   0.99  done     4/1 Lorry stuck near Crossroads 1678 m lorry
+haul  mini     869  28.4   0   0.93  done     5/1 Drums of fuel to Sawmill > Sawmill 6856 m
+lost  mini     479  26.9   0   0.95  done     5/1 Lost trailer near High station > Crossroads 3585 m
+stuck mini       7 716.7   0   1.00  done     5/1 SUV stuck near High station 1404 m suv
+stuck mini      14 610.0   0   0.99  done     5/1 Lorry stuck near Radio mast 2341 m lorry
+haul  mini     172  29.2   0   0.99  done     6/1 Timber to Crossroads > Crossroads 1397 m
+lost  mini     478  27.0   0   0.95  done     6/1 Lost trailer near Radio mast > Crossroads 3585 m
+stuck mini      37 147.9   0   0.76  done     6/1 SUV stuck near Radio mast 1526 m suv
+stuck mini      22 171.8   0   0.98  done     6/1 Lorry stuck near High station 1062 m lorry
+haul  mini     334  38.0   0   0.99  done     7/1 Heavy crates to South bay > South bay 3525 m
+lost  mini     323  28.3   0   0.98  done     7/1 Lost trailer near Crossroads > Marsh camp 2534 m
+stuck mini      18  94.5   0   1.00  done     7/1 SUV stuck near Farm 474 m suv
+stuck mini      85  60.3   0   0.99  done     7/1 Lorry stuck near Crossroads 1419 m lorry
+haul  mini     639  30.1   0   0.98  done     8/1 Timber to Dune camp > Dune camp 5344 m
+lost  mini     845  35.0   1   0.98  done     8/1 Lost trailer near Fishing pier > South bay 8209 m
+stuck mini     150   9.8   0   0.99  NOT DONE 8/1 SUV stuck near Marsh camp 409 m suv | at 2368,5625 left 15 road 1 m kind 2 snow 0.00 mud 0.96 sand 0.00 packed 0.35 thaw 1.00 water 0.00 v 0.0
+stuck mini      21 309.8   0   0.99  done     8/1 Lorry stuck near Farm 1768 m lorry
+haul  mini     612  30.6   0   0.98  done     9/1 Heavy crates to Quarry > Quarry 5193 m
+lost  mini     192  35.2   0   0.99  done     9/1 Lost trailer near Farm > South bay 1878 m
+stuck mini      19  98.8   0   0.99  done     9/1 SUV stuck near Fishing pier 516 m suv
+stuck mini      18 241.3   0   0.97  done     9/1 Lorry stuck near South bay 1232 m lorry
+haul  mini     706  35.9   0   0.97  done     10/1 Timber to Farm > Farm 7050 m
+lost  mini     648  33.1   0   0.98  done     10/1 Lost trailer near Canyon mine > Crossroads 5956 m
+stuck mini      13 208.6   0   1.00  done     10/1 SUV stuck near Dune camp 748 m suv
+stuck mini      18 240.4   0   1.00  done     10/1 Lorry stuck near Canyon mine 1178 m lorry
+haul  mini     586  29.5   0   0.97  done     11/1 Timber to Lakeside > Lakeside 4799 m
+lost  mini      74  23.3   0   0.98  done     11/1 Lost trailer near Canyon mine > Dune camp 476 m
+stuck mini      13 331.8   0   1.00  done     11/1 SUV stuck near Canyon mine 1191 m suv
+stuck mini      15 348.1   0   0.99  done     11/1 Lorry stuck near East port 1430 m lorry
+haul  mini     606  35.2   0   0.98  done     12/1 Drums of fuel to Crossroads > Crossroads 5922 m
+lost  mini     691  32.4   0   0.98  done     12/1 Lost trailer near Canyon mine > Sawmill 6226 m
+stuck mini       8 188.6   0   0.99  done     12/1 SUV stuck near East port 398 m suv
+stuck mini      21 128.1   0   0.99  done     12/1 Lorry stuck near Hill farm 750 m lorry
+haul  mini     513  38.1   0   0.97  done     13/1 Drums of fuel to Hill farm > Hill farm 5430 m
+lost  mini     649  33.0   0   0.98  done     13/1 Lost trailer near Dune camp > Crossroads 5956 m
+stuck mini      14 223.3   0   0.99  done     13/1 SUV stuck near South bay 859 m suv
+stuck mini      18 155.4   0   1.00  done     13/1 Lorry stuck near Dune camp 760 m lorry
+haul  mini     451  32.1   0   0.92  done     14/1 Heavy crates to Canyon mine > Canyon mine 4017 m
+lost  mini      75  19.1   0   0.96  done     14/1 Lost trailer near Sawmill > Lakeside 400 m
+stuck mini      15 150.6   0   1.00  done     14/1 SUV stuck near Hill farm 623 m suv
+stuck mini      21 112.3   0   0.99  done     14/1 Lorry stuck near Sawmill 660 m lorry
+haul  suv      159  43.0   0   0.98  done     0/0 Timber to Crossroads > Crossroads 1904 m
+tow   suv       84  25.9   0   0.99  done     0/0 Broken-down small 4x4 near Sawmill > Lakeside 605 m mini
+stuck suv       15  93.2   0   1.00  done     0/0 Pickup stuck near Lakeside 382 m pickup
+stuck suv       34 226.9   0   0.99  done     0/0 Lorry stuck near Quarry 2146 m lorry
+haul  suv      396  41.6   0   0.99  done     1/0 Drums of fuel to Farm > Farm 4568 m
+tow   suv      479  27.3   0   0.97  done     1/0 Broken-down pickup near Hill farm > Crossroads 3627 m pickup
+stuck suv        8 300.0   0   1.00  done     1/0 Pickup stuck near Sawmill 696 m pickup
+stuck suv       18 376.6   0   0.99  done     1/0 Lorry stuck near Hill farm 1885 m lorry
+haul  suv      314  39.4   0   0.99  done     2/0 Drums of fuel to Lakeside > Lakeside 3439 m
+tow   suv      480  26.6   0   0.89  done     2/0 Broken-down pickup near Quarry > Crossroads 3549 m pickup
+stuck suv       13 114.3   0   1.00  done     2/0 Pickup stuck near Crossroads 416 m pickup
+stuck suv       33 234.6   0   0.98  done     2/0 Lorry stuck near Quarry 2146 m lorry
+haul  suv      515  35.4   0   0.99  done     3/0 Drums of fuel to Fishing pier > Fishing pier 5057 m
+tow   suv      562  27.0   0   0.98  done     3/0 Broken-down SUV near Harbour > Crossroads 4216 m suv
+stuck suv        9 279.8   0   1.00  done     3/0 Pickup stuck near Harbour 664 m pickup
+stuck suv       12 460.8   0   0.99  done     3/0 Lorry stuck near Farm 1594 m lorry
+haul  suv      480  36.3   0   0.98  done     4/0 Heavy crates to Lakeside > Lakeside 4836 m
+tow   suv      482  26.5   0   0.89  done     4/0 Broken-down SUV near Quarry > Crossroads 3549 m suv
+stuck suv        8 411.3   0   0.99  done     4/0 Pickup stuck near Quarry 925 m pickup
+stuck suv       12 421.2   0   0.99  done     4/0 Lorry stuck near Crossroads 1455 m lorry
+haul  suv      447  38.6   0   0.98  done     5/0 Heavy crates to Harbour > Harbour 4785 m
+tow   suv      672  22.4   2   0.74  done     5/0 Broken-down pickup near Radio mast > Crossroads 4178 m pickup
+stuck suv        6 810.6   0   1.00  done     5/0 Pickup stuck near High station 1404 m pickup
+stuck suv        7 1258.1   0   1.00  done     5/0 Lorry stuck near Radio mast 2347 m lorry
+haul  suv      331  35.9   0   0.99  done     6/0 Heavy crates to Hill farm > Hill farm 3301 m
+tow   suv      614  24.5   0   0.75  done     6/0 Broken-down small 4x4 near Radio mast > Crossroads 4178 m mini
+stuck suv       16 134.6   0   0.97  done     6/0 Pickup stuck near Radio mast 583 m pickup
+stuck suv        7 762.5   0   1.00  done     6/0 Lorry stuck near High station 1416 m lorry
+haul  suv      658  36.4   0   0.99  done     7/0 Timber to Harbour > Harbour 6653 m
+tow   suv      291  26.4   0   0.97  done     7/0 Broken-down pickup near Marsh camp > South bay 2133 m pickup
+stuck suv       10 257.9   0   1.00  done     7/0 Pickup stuck near Farm 697 m pickup
+stuck suv       33 230.7   0   0.99  done     7/0 Lorry stuck near Quarry 2146 m lorry
+haul  suv      614  36.3   0   0.99  done     8/0 Timber to Crossroads > Crossroads 6185 m
+tow   suv      299  26.4   0   0.99  done     8/0 Broken-down SUV near Fishing pier > Harbour 2188 m suv
+stuck suv       15  97.2   0   1.00  done     8/0 Pickup stuck near Marsh camp 412 m pickup
+stuck suv       18  79.9   0   1.00  done     8/0 Lorry stuck near Fishing pier 410 m lorry
+haul  suv      575  32.5   0   0.99  done     9/0 Heavy crates to Quarry > Quarry 5193 m
+tow   suv      289  27.2   0   0.99  done     9/0 Broken-down small 4x4 near Fishing pier > Harbour 2188 m mini
+stuck suv        8 4034.4   0   1.00  done     9/0 Pickup stuck near Fishing pier 9059 m pickup
+stuck suv       11 467.7   0   1.00  done     9/0 Lorry stuck near South bay 1455 m lorry
+haul  suv      521  40.5   0   0.98  done     10/0 Heavy crates to Sawmill > Sawmill 5863 m
+tow   suv       99  24.0   1   1.00  done     10/0 Broken-down pickup near South bay > Dune camp 662 m pickup
+stuck suv        6 432.9   0   1.00  done     10/0 Pickup stuck near Dune camp 766 m pickup
+stuck suv       10 506.1   0   1.00  done     10/0 Lorry stuck near South bay 1455 m lorry
+haul  suv      312  40.1   0   0.99  done     11/0 Timber to Sawmill > Sawmill 3473 m
+tow   suv       99  26.5   0   0.99  done     11/0 Broken-down pickup near Canyon mine > Dune camp 729 m pickup
+stuck suv       11 365.0   0   1.00  done     11/0 Pickup stuck near Canyon mine 1100 m pickup
+stuck suv       17 391.8   0   1.00  done     11/0 Lorry stuck near Hill farm 1885 m lorry
+haul  suv      325  36.6   0   0.98  done     12/0 Heavy crates to Quarry > Quarry 3301 m
+tow   suv      479  27.3   0   0.97  done     12/0 Broken-down pickup near Hill farm > Crossroads 3627 m pickup
+stuck suv        7 389.2   0   1.00  done     12/0 Pickup stuck near East port 760 m pickup
+stuck suv       18  88.4   0   1.00  done     12/0 Lorry stuck near Lakeside 442 m lorry
+haul  suv      310  40.9   0   0.98  done     13/0 Drums of fuel to Crossroads > Crossroads 3525 m
+tow   suv      101  23.6   1   1.00  done     13/0 Broken-down SUV near South bay > Dune camp 662 m suv
+stuck suv       12 227.1   0   1.00  done     13/0 Pickup stuck near South bay 775 m pickup
+stuck suv       12 169.5   0   1.00  done     13/0 Lorry stuck near Dune camp 585 m lorry
+haul  suv      296  42.1   0   0.99  done     14/0 Heavy crates to Farm > Farm 3466 m
+tow   suv       86  25.3   0   0.99  done     14/0 Broken-down pickup near Sawmill > Lakeside 605 m pickup
+stuck suv        8 303.9   0   1.00  done     14/0 Pickup stuck near Hill farm 713 m pickup
+stuck suv       17  91.2   0   1.00  done     14/0 Lorry stuck near Lakeside 442 m lorry
+haul  suv      302  40.9   0   0.99  done     0/1 Timber to Crossroads > Crossroads 3439 m
+lost  suv      220  31.5   0   0.97  done     0/1 Lost trailer near Lakeside > Hill farm 1927 m
+stuck suv       12 185.0   0   1.00  done     0/1 SUV stuck near Lakeside 605 m suv
+stuck suv        7 340.8   0   1.00  done     0/1 Lorry stuck near Sawmill 660 m lorry
+haul  suv      892  25.9   0   0.92  done     1/1 Drums of fuel to High station > High station 6423 m
+lost  suv      368  37.2   0   0.98  done     1/1 Lost trailer near Lakeside > Crossroads 3803 m
+stuck suv        9 272.6   0   1.00  done     1/1 SUV stuck near Sawmill 660 m suv
+stuck suv        7 912.4   0   1.00  done     1/1 Lorry stuck near Lakeside 1762 m lorry
+haul  suv      427  34.0   0   0.99  done     2/1 Timber to Marsh camp > Marsh camp 4025 m
+lost  suv      301  31.8   0   0.99  done     2/1 Lost trailer near Crossroads > Quarry 2658 m
+stuck suv        6 537.4   0   1.00  done     2/1 SUV stuck near Crossroads 913 m suv
+stuck suv        6 994.6   0   0.99  done     2/1 Lorry stuck near Farm 1768 m lorry
+haul  suv      301  31.1   0   0.99  done     3/1 Heavy crates to Fishing pier > Fishing pier 2604 m
+lost  suv      341  29.9   0   0.99  done     3/1 Lost trailer near Harbour > Fishing pier 2833 m
+stuck suv       12 250.6   0   0.99  done     3/1 SUV stuck near Harbour 808 m suv
+stuck suv        7 782.8   0   1.00  done     3/1 Lorry stuck near Fishing pier 1464 m lorry
+haul  suv      100  39.7   0   0.99  done     4/1 Heavy crates to Lakeside > Lakeside 1102 m
+lost  suv      167  35.2   0   0.99  done     4/1 Lost trailer near Crossroads > Farm 1630 m
+stuck suv       11 308.9   0   0.99  done     4/1 SUV stuck near Quarry 925 m suv
+stuck suv        7 873.3   0   1.00  done     4/1 Lorry stuck near Crossroads 1678 m lorry
+haul  suv      831  29.7   0   0.94  done     5/1 Drums of fuel to Sawmill > Sawmill 6856 m
+lost  suv      463  27.9   0   0.97  done     5/1 Lost trailer near High station > Crossroads 3585 m
+stuck suv        6 839.8   0   1.00  done     5/1 SUV stuck near High station 1404 m suv
+stuck suv        7 1264.3   0   1.00  done     5/1 Lorry stuck near Radio mast 2341 m lorry
+haul  suv      163  30.8   0   0.99  done     6/1 Timber to Crossroads > Crossroads 1397 m
+lost  suv      463  27.9   0   0.97  done     6/1 Lost trailer near Radio mast > Crossroads 3585 m
+stuck suv       26 208.9   0   0.69  done     6/1 SUV stuck near Radio mast 1526 m suv
+stuck suv       10 383.5   0   0.99  done     6/1 Lorry stuck near High station 1062 m lorry
+haul  suv      311  40.8   0   1.00  done     7/1 Heavy crates to South bay > South bay 3525 m
+lost  suv      307  29.7   0   0.99  done     7/1 Lost trailer near Crossroads > Marsh camp 2534 m
+stuck suv       15 110.5   0   1.00  done     7/1 SUV stuck near Farm 474 m suv
+stuck suv       12 409.1   0   0.99  done     7/1 Lorry stuck near Crossroads 1419 m lorry
+haul  suv      600  32.1   0   0.99  done     8/1 Timber to Dune camp > Dune camp 5344 m
+lost  suv      792  37.3   0   0.99  done     8/1 Lost trailer near Fishing pier > South bay 8209 m
+stuck suv        6 994.6   0   0.99  done     8/1 Lorry stuck near Farm 1768 m lorry
+haul  suv      575  32.5   0   0.99  done     9/1 Heavy crates to Quarry > Quarry 5193 m
+lost  suv      179  37.9   0   1.00  done     9/1 Lost trailer near Farm > South bay 1878 m
+stuck suv       14 128.8   0   1.00  done     9/1 SUV stuck near Fishing pier 516 m suv
+stuck suv       13 348.4   0   1.00  done     9/1 Lorry stuck near South bay 1232 m lorry
+haul  suv      669  38.0   0   0.98  done     10/1 Timber to Farm > Farm 7050 m
+lost  suv      614  34.9   0   0.98  done     10/1 Lost trailer near Canyon mine > Crossroads 5956 m
+stuck suv       11 242.8   0   1.00  done     10/1 SUV stuck near Dune camp 748 m suv
+stuck suv       10 436.6   0   1.00  done     10/1 Lorry stuck near Canyon mine 1178 m lorry
+haul  suv      544  31.8   0   0.97  done     11/1 Timber to Lakeside > Lakeside 4799 m
+lost  suv       69  24.7   0   0.98  done     11/1 Lost trailer near Canyon mine > Dune camp 476 m
+stuck suv       11 386.1   0   1.00  done     11/1 SUV stuck near Canyon mine 1191 m suv
+stuck suv       12 430.7   0   1.00  done     11/1 Lorry stuck near East port 1430 m lorry
+haul  suv      575  37.1   0   0.98  done     12/1 Drums of fuel to Crossroads > Crossroads 5922 m
+lost  suv      652  34.4   0   0.98  done     12/1 Lost trailer near Canyon mine > Sawmill 6226 m
+stuck suv        8 187.0   0   0.99  done     12/1 SUV stuck near East port 398 m suv
+stuck suv        7 388.3   0   1.00  done     12/1 Lorry stuck near Hill farm 750 m lorry
+haul  suv      477  41.0   0   0.98  done     13/1 Drums of fuel to Hill farm > Hill farm 5430 m
+lost  suv      614  34.9   0   0.97  done     13/1 Lost trailer near Dune camp > Crossroads 5956 m
+stuck suv       12 252.1   0   1.00  done     13/1 SUV stuck near South bay 859 m suv
+stuck suv       11 243.8   0   1.00  done     13/1 Lorry stuck near Dune camp 760 m lorry
+haul  suv      424  34.1   0   0.98  done     14/1 Heavy crates to Canyon mine > Canyon mine 4017 m
+lost  suv       69  20.9   0   0.99  done     14/1 Lost trailer near Sawmill > Lakeside 400 m
+stuck suv       13 171.5   0   1.00  done     14/1 SUV stuck near Hill farm 623 m suv
+stuck suv        7 343.3   0   1.00  done     14/1 Lorry stuck near Sawmill 660 m lorry
+haul  pickup   160  42.9   0   0.98  done     0/0 Timber to Crossroads > Crossroads 1904 m
+tow   pickup    84  25.9   0   0.99  done     0/0 Broken-down small 4x4 near Sawmill > Lakeside 605 m mini
+stuck pickup    15  92.7   0   1.00  done     0/0 Pickup stuck near Lakeside 382 m pickup
+stuck pickup    34 228.4   0   0.99  done     0/0 Lorry stuck near Quarry 2146 m lorry
+haul  pickup   397  41.4   0   0.99  done     1/0 Drums of fuel to Farm > Farm 4568 m
+tow   pickup   491  26.6   1   0.98  done     1/0 Broken-down pickup near Hill farm > Crossroads 3627 m pickup
+stuck pickup     8 315.7   0   1.00  done     1/0 Pickup stuck near Sawmill 696 m pickup
+stuck pickup    19 350.0   0   1.00  done     1/0 Lorry stuck near Hill farm 1885 m lorry
+haul  pickup   316  39.2   0   0.99  done     2/0 Drums of fuel to Lakeside > Lakeside 3439 m
+tow   pickup   481  26.5   0   0.90  done     2/0 Broken-down pickup near Quarry > Crossroads 3549 m pickup
+stuck pickup    12 125.6   0   1.00  done     2/0 Pickup stuck near Crossroads 416 m pickup
+stuck pickup    34 227.3   0   0.99  done     2/0 Lorry stuck near Quarry 2146 m lorry
+haul  pickup   517  35.2   0   0.99  done     3/0 Drums of fuel to Fishing pier > Fishing pier 5057 m
+tow   pickup   563  27.0   0   0.98  done     3/0 Broken-down SUV near Harbour > Crossroads 4216 m suv
+stuck pickup     9 280.3   0   1.00  done     3/0 Pickup stuck near Harbour 664 m pickup
+stuck pickup    13 442.4   0   1.00  done     3/0 Lorry stuck near Farm 1594 m lorry
+haul  pickup   483  36.1   0   0.99  done     4/0 Heavy crates to Lakeside > Lakeside 4836 m
+tow   pickup   484  26.4   0   0.89  done     4/0 Broken-down SUV near Quarry > Crossroads 3549 m suv
+stuck pickup     8 416.4   0   1.00  done     4/0 Pickup stuck near Quarry 925 m pickup
+stuck pickup    13 405.0   0   1.00  done     4/0 Lorry stuck near Crossroads 1455 m lorry
+haul  pickup   448  38.5   0   0.99  done     5/0 Heavy crates to Harbour > Harbour 4785 m
+tow   pickup   698  21.5   3   0.70  done     5/0 Broken-down pickup near Radio mast > Crossroads 4178 m pickup
+stuck pickup     6 823.8   0   1.00  done     5/0 Pickup stuck near High station 1404 m pickup
+stuck pickup     7 1280.4   0   1.00  done     5/0 Lorry stuck near Radio mast 2347 m lorry
+haul  pickup   332  35.8   0   0.99  done     6/0 Heavy crates to Hill farm > Hill farm 3301 m
+tow   pickup   622  24.2   0   0.70  done     6/0 Broken-down small 4x4 near Radio mast > Crossroads 4178 m mini
+stuck pickup    17 126.1   0   0.97  done     6/0 Pickup stuck near Radio mast 583 m pickup
+stuck pickup     7 751.3   0   1.00  done     6/0 Lorry stuck near High station 1416 m lorry
+haul  pickup   660  36.3   0   0.99  done     7/0 Timber to Harbour > Harbour 6653 m
+tow   pickup   293  26.2   0   0.98  done     7/0 Broken-down pickup near Marsh camp > South bay 2133 m pickup
+stuck pickup    10 257.5   0   1.00  done     7/0 Pickup stuck near Farm 697 m pickup
+stuck pickup    35 223.5   0   0.95  done     7/0 Lorry stuck near Quarry 2146 m lorry
+haul  pickup   615  36.2   0   1.00  done     8/0 Timber to Crossroads > Crossroads 6185 m
+tow   pickup   301  26.2   0   0.99  done     8/0 Broken-down SUV near Fishing pier > Harbour 2188 m suv
+stuck pickup    12 119.3   0   1.00  done     8/0 Pickup stuck near Marsh camp 412 m pickup
+stuck pickup    18  79.7   0   1.00  done     8/0 Lorry stuck near Fishing pier 410 m lorry
+haul  pickup   576  32.4   0   0.99  done     9/0 Heavy crates to Quarry > Quarry 5193 m
+tow   pickup   290  27.2   0   0.99  done     9/0 Broken-down small 4x4 near Fishing pier > Harbour 2188 m mini
+stuck pickup     8 4207.9   0   1.00  done     9/0 Pickup stuck near Fishing pier 9059 m pickup
+stuck pickup    11 490.3   0   1.00  done     9/0 Lorry stuck near South bay 1455 m lorry
+haul  pickup   523  40.3   0   0.98  done     10/0 Heavy crates to Sawmill > Sawmill 5863 m
+tow   pickup   100  23.8   1   0.99  done     10/0 Broken-down pickup near South bay > Dune camp 662 m pickup
+stuck pickup     6 442.2   0   1.00  done     10/0 Pickup stuck near Dune camp 766 m pickup
+stuck pickup    11 479.8   0   1.00  done     10/0 Lorry stuck near South bay 1455 m lorry
+haul  pickup   314  39.9   0   0.99  done     11/0 Timber to Sawmill > Sawmill 3473 m
+tow   pickup    99  26.6   0   0.99  done     11/0 Broken-down pickup near Canyon mine > Dune camp 729 m pickup
+stuck pickup    11 367.3   0   1.00  done     11/0 Pickup stuck near Canyon mine 1100 m pickup
+stuck pickup    22 306.3   0   0.99  done     11/0 Lorry stuck near Hill farm 1885 m lorry
+haul  pickup   325  36.5   0   0.98  done     12/0 Heavy crates to Quarry > Quarry 3301 m
+tow   pickup   490  26.6   1   0.98  done     12/0 Broken-down pickup near Hill farm > Crossroads 3627 m pickup
+stuck pickup     7 405.5   0   1.00  done     12/0 Pickup stuck near East port 760 m pickup
+stuck pickup    21  76.9   0   0.99  done     12/0 Lorry stuck near Lakeside 442 m lorry
+haul  pickup   311  40.8   0   0.98  done     13/0 Drums of fuel to Crossroads > Crossroads 3525 m
+tow   pickup   103  23.2   1   0.99  done     13/0 Broken-down SUV near South bay > Dune camp 662 m suv
+stuck pickup    12 225.2   0   1.00  done     13/0 Pickup stuck near South bay 775 m pickup
+stuck pickup    13 159.3   0   1.00  done     13/0 Lorry stuck near Dune camp 585 m lorry
+haul  pickup   297  42.0   0   0.99  done     14/0 Heavy crates to Farm > Farm 3466 m
+tow   pickup    86  25.3   0   0.99  done     14/0 Broken-down pickup near Sawmill > Lakeside 605 m pickup
+stuck pickup     9 286.4   0   1.00  done     14/0 Pickup stuck near Hill farm 713 m pickup
+stuck pickup    20  79.4   0   1.00  done     14/0 Lorry stuck near Lakeside 442 m lorry
+haul  pickup   304  40.8   0   0.99  done     0/1 Timber to Crossroads > Crossroads 3439 m
+lost  pickup   220  31.5   0   0.97  done     0/1 Lost trailer near Lakeside > Hill farm 1927 m
+stuck pickup    12 182.9   0   1.00  done     0/1 SUV stuck near Lakeside 605 m suv
+stuck pickup     8 312.4   0   1.00  done     0/1 Lorry stuck near Sawmill 660 m lorry
+haul  pickup   903  25.6   0   0.94  done     1/1 Drums of fuel to High station > High station 6423 m
+lost  pickup   370  37.1   0   0.98  done     1/1 Lost trailer near Lakeside > Crossroads 3803 m
+stuck pickup     9 273.6   0   1.00  done     1/1 SUV stuck near Sawmill 660 m suv
+stuck pickup     7 849.3   0   1.00  done     1/1 Lorry stuck near Lakeside 1762 m lorry
+haul  pickup   428  33.8   0   0.99  done     2/1 Timber to Marsh camp > Marsh camp 4025 m
+lost  pickup   301  31.8   0   0.99  done     2/1 Lost trailer near Crossroads > Quarry 2658 m
+stuck pickup     6 544.9   0   1.00  done     2/1 SUV stuck near Crossroads 913 m suv
+stuck pickup     7 940.7   0   1.00  done     2/1 Lorry stuck near Farm 1768 m lorry
+haul  pickup   302  31.0   0   0.99  done     3/1 Heavy crates to Fishing pier > Fishing pier 2604 m
+lost  pickup   341  29.9   0   1.00  done     3/1 Lost trailer near Harbour > Fishing pier 2833 m
+stuck pickup    11 270.0   0   1.00  done     3/1 SUV stuck near Harbour 808 m suv
+stuck pickup     7 737.2   0   1.00  done     3/1 Lorry stuck near Fishing pier 1464 m lorry
+haul  pickup   100  39.7   0   0.99  done     4/1 Heavy crates to Lakeside > Lakeside 1102 m
+lost  pickup   167  35.2   0   1.00  done     4/1 Lost trailer near Crossroads > Farm 1630 m
+stuck pickup    11 311.8   0   1.00  done     4/1 SUV stuck near Quarry 925 m suv
+stuck pickup     7 823.7   0   1.00  done     4/1 Lorry stuck near Crossroads 1678 m lorry
+haul  pickup   837  29.5   0   0.94  done     5/1 Drums of fuel to Sawmill > Sawmill 6856 m
+lost  pickup   465  27.8   0   0.97  done     5/1 Lost trailer near High station > Crossroads 3585 m
+stuck pickup     6 817.2   0   1.00  done     5/1 SUV stuck near High station 1404 m suv
+stuck pickup     7 1254.9   0   1.00  done     5/1 Lorry stuck near Radio mast 2341 m lorry
+haul  pickup   164  30.6   0   0.99  done     6/1 Timber to Crossroads > Crossroads 1397 m
+lost  pickup   465  27.8   0   0.97  done     6/1 Lost trailer near Radio mast > Crossroads 3585 m
+stuck pickup    26 212.1   0   0.68  done     6/1 SUV stuck near Radio mast 1526 m suv
+stuck pickup    10 379.7   0   0.99  done     6/1 Lorry stuck near High station 1062 m lorry
+haul  pickup   313  40.6   0   1.00  done     7/1 Heavy crates to South bay > South bay 3525 m
+lost  pickup   308  29.7   0   0.99  done     7/1 Lost trailer near Crossroads > Marsh camp 2534 m
+stuck pickup    15 110.7   0   1.00  done     7/1 SUV stuck near Farm 474 m suv
+stuck pickup    13 399.0   0   1.00  done     7/1 Lorry stuck near Crossroads 1419 m lorry
+haul  pickup   601  32.0   0   0.99  done     8/1 Timber to Dune camp > Dune camp 5344 m
+lost  pickup   794  37.2   0   0.98  done     8/1 Lost trailer near Fishing pier > South bay 8209 m
+stuck pickup    26  56.5   0   0.99  done     8/1 SUV stuck near Marsh camp 409 m suv
+stuck pickup     7 943.0   0   1.00  done     8/1 Lorry stuck near Farm 1768 m lorry
+haul  pickup   576  32.4   0   0.99  done     9/1 Heavy crates to Quarry > Quarry 5193 m
+lost  pickup   179  37.7   0   1.00  done     9/1 Lost trailer near Farm > South bay 1878 m
+stuck pickup    14 129.2   0   1.00  done     9/1 SUV stuck near Fishing pier 516 m suv
+stuck pickup    14 328.2   0   1.00  done     9/1 Lorry stuck near South bay 1232 m lorry
+haul  pickup   671  37.8   0   0.98  done     10/1 Timber to Farm > Farm 7050 m
+lost  pickup   615  34.9   0   0.98  done     10/1 Lost trailer near Canyon mine > Crossroads 5956 m
+stuck pickup    11 243.5   0   1.00  done     10/1 SUV stuck near Dune camp 748 m suv
+stuck pickup    11 392.8   0   1.00  done     10/1 Lorry stuck near Canyon mine 1178 m lorry
+haul  pickup   546  31.6   0   0.98  done     11/1 Timber to Lakeside > Lakeside 4799 m
+lost  pickup    69  24.8   0   0.98  done     11/1 Lost trailer near Canyon mine > Dune camp 476 m
+stuck pickup    11 385.0   0   1.00  done     11/1 SUV stuck near Canyon mine 1191 m suv
+stuck pickup    12 427.7   0   1.00  done     11/1 Lorry stuck near East port 1430 m lorry
+haul  pickup   577  36.9   0   0.98  done     12/1 Drums of fuel to Crossroads > Crossroads 5922 m
+lost  pickup   654  34.3   0   0.98  done     12/1 Lost trailer near Canyon mine > Sawmill 6226 m
+stuck pickup     7 206.3   0   0.99  done     12/1 SUV stuck near East port 398 m suv
+stuck pickup     7 372.3   0   1.00  done     12/1 Lorry stuck near Hill farm 750 m lorry
+haul  pickup   479  40.8   0   0.98  done     13/1 Drums of fuel to Hill farm > Hill farm 5430 m
+lost  pickup   615  34.8   0   0.98  done     13/1 Lost trailer near Dune camp > Crossroads 5956 m
+stuck pickup    12 252.1   0   1.00  done     13/1 SUV stuck near South bay 859 m suv
+stuck pickup    11 238.5   0   1.00  done     13/1 Lorry stuck near Dune camp 760 m lorry
+haul  pickup   427  33.9   0   0.98  done     14/1 Heavy crates to Canyon mine > Canyon mine 4017 m
+lost  pickup    69  20.9   0   0.99  done     14/1 Lost trailer near Sawmill > Lakeside 400 m
+stuck pickup    13 171.3   0   1.00  done     14/1 SUV stuck near Hill farm 623 m suv
+stuck pickup     7 319.4   0   1.00  done     14/1 Lorry stuck near Sawmill 660 m lorry
+stuck suv       29  51.3   1   0.99  done     8/1 SUV stuck near Marsh camp 409 m suv
