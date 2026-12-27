@@ -169,7 +169,7 @@ print('places',round(time.time()-T0,1))
 def lay(q,kind,ya,yb,name):
     """one more road: only what isn't road already, tied in at both ends, never steeper than its kind allows"""
     global h
-    q=densify(q,6.); allq=np.vstack([r[0] for r in ROADS]); ally=np.concatenate([r[1] for r in ROADS]); d,i=cKDTree(allq).query(q); runs=[]; made=0
+    q=densify(q,6.); allq=np.vstack([r[0] for r in ROADS]); ally=np.concatenate([r[1] for r in ROADS]); TR=cKDTree(allq); d,i=TR.query(q); runs=[]; made=0
     if kind==3:                                     # straight on over the roads it meets, level with them
         cr=[k for k in range(len(q)) if d[k]<7 and d[k]==d[max(0,k-9):k+10].min()]; cr=[0 if d[0]<60 else -1]+[k for k in cr if 9<k<len(q)-10]+[len(q)-1]
         for a,b in zip(cr,cr[1:]): runs.append((max(a,0),b+1,a>=0,d[b]<60))
@@ -192,7 +192,7 @@ def lay(q,kind,ya,yb,name):
             if t1: seg=np.vstack([seg,allq[i[e0]]]); dd=np.r_[dd,0]; e_b=ally[i[e0]]; near_y=np.r_[near_y,e_b]
             sm=seg.copy()
             for _ in range(2): sm[1:-1]=np.stack([ndi.gaussian_filter1d(sm[:,k],(3,2.5,2,3,1.6)[kind],mode='nearest') for k in(0,1)],1)[1:-1]
-            seg=sm
+            seg=densify(sm,6.); dd,ii=TR.query(seg); near_y=ally[ii]          # evenly spaced again, or tight bends come out steeper than planned
         if e_a is None and s0==0: e_a=ya
         if e_b is None and e0==len(q): e_b=yb
         good=kind in(0,1,3); hh=ndi.gaussian_filter1d(samp(h,seg),(7,5,2.6,16,2.2)[kind],mode='nearest'); low=samp(ndi.maximum_filter(water*(h<water+.1),5),seg); hh=np.maximum(hh,np.where(low>.01,low+(1.6 if kind==3 else 1.3 if good else -.22),-99)); hh=np.maximum(hh,.9 if good else .3); w=ss(42,14,dd); hh=hh*(1-w)+near_y*w
