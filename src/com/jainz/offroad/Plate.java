@@ -22,14 +22,14 @@ public final class Plate {
     /** middle of the front plate (y, z) and of the rear one (x, y, z), measured from the centre of mass */
     static float[] place(String id) {
         if (id.equals("own")) return new float[]{-.003f, 2.149f, .40f, -.158f, -2.550f};
-        if (id.equals("suv")) return new float[]{-0.115f, 2.432f, 0.00f, 0.045f, -2.584f};
+        if (id.equals("suv")) return new float[]{-0.115f, 2.432f, 0.50f, 0.085f, -2.355f};
         if (id.equals("pickup")) return new float[]{-0.080f, 2.361f, 0.00f, 0.000f, -2.870f};
         if (id.equals("mini")) return new float[]{-0.080f, 1.698f, 0.45f, -0.080f, -1.798f};
         if (id.equals("short")) return new float[]{-0.120f, 2.096f, 0.00f, -0.132f, -2.035f};
-        if (id.equals("wagon")) return new float[]{-0.140f, 2.302f, 0.45f, -0.140f, -2.368f};
-        if (id.equals("heavy")) return new float[]{-0.170f, 2.803f, 0.00f, -0.090f, -3.244f};
+        if (id.equals("wagon")) return new float[]{-0.140f, 2.302f, 0.36f, 0.070f, -2.264f};
+        if (id.equals("heavy")) return new float[]{-0.170f, 2.803f, 0.00f, -0.088f, -3.246f};
         if (id.equals("comfy")) return new float[]{-0.125f, 2.282f, 0.00f, 0.045f, -2.400f};
-        if (id.equals("grand")) return new float[]{-0.200f, 2.620f, 0.00f, -0.165f, -2.796f};
+        if (id.equals("grand")) return new float[]{-0.200f, 2.620f, 0.00f, 0.085f, -2.650f};
         return null;
     }
     /** a picture of it for the screens */
