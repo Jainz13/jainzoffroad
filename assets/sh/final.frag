@@ -18,6 +18,7 @@ void main(){
   {vec2 e=uS.zw*1.0;vec3 v=texture(uVol,vUV).rgb*.28+(texture(uVol,vUV+e).rgb+texture(uVol,vUV-e).rgb+texture(uVol,vUV+vec2(e.x,-e.y)).rgb+texture(uVol,vUV+vec2(-e.x,e.y)).rgb)*.18;h+=v;}
   h+=texture(uBloom,vUV).rgb*uP.y;
   h*=uP.x;h*=vec3(1.+.06*uG.z,1.,1.-.05*uG.z);
+  {float y=dot(h,vec3(.2126,.7152,.0722));h=mix(h,vec3(y),.42*smoothstep(.55,5.,y));h+=.0035*(1.-smoothstep(0.,.10,y));}   // very bright light bleaches to white as on film, instead of turning yellow; the deepest darks keep some detail
   vec3 g=film(h);g=pow(g,vec3(1./2.2));
   // grade: cool shadows, warm highlights, gentle S-curve
   float l=dot(g,vec3(.299,.587,.114));g=mix(vec3(l),g,uG.x);g+=vec3(-.020,.002,.030)*(1.-smoothstep(0.,.45,l))*uG.z;g+=vec3(.030,.010,-.022)*smoothstep(.45,1.,l)*uG.z;g=mix(g,g*g*(3.-2.*g),uG.y);

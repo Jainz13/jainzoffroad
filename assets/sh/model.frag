@@ -1,5 +1,6 @@
 in vec3 vP,vN,vO; in vec4 vC,vX; layout(location=0) out vec4 oC;
 uniform vec4 uPaint; uniform vec4 uDirt; // mud, snow, wet, frost
+uniform vec4 uDust; // colour of the road dust, how much of it
 uniform vec4 uLampOn; // headlamps, brake, tail, reverse
 uniform float uNoSnow,uBar,uMask,uInMap,uTurn,uGlass; uniform vec4 uClip; uniform sampler2DArray uGA,uGN;
 #ifndef ROCK
@@ -67,9 +68,13 @@ void main(){
   if(uDirt.x+uDirt.y>.02&&!cabin){vec2 fi=texture(uNoise,vO.zy*vec2(2.9,2.1)+vO.x*vec2(.9,1.7)).rg;pat=pat*.5+fi.r*.35+fi.g*.20;}
   float md=cabin?0.:smoothstep(.0,.35,uDirt.x*(low*1.25+.25)*vX.w-pat*.72+.05)*vX.w; md*=k==2?.75:1.;
   if(!cabin&&!lens){float dust=clamp(uDirt.x*(low*.9+.12)*vX.w,0.,1.)*(1.-md)*.45*(k==2?.5:1.);alb=mix(alb,vec3(.105,.075,.050),dust*(.7+.6*no.g));rough=mix(rough,.8,dust);coat*=1.-dust;metal*=1.-dust;}
+  // road dust: a thin even film, thick low down and behind the wheels, thin on top, wiped off the edges; rain turns it dark
+  float du=0.;if(uDust.w>.004&&!cabin){float up1=smoothstep(.5,.95,vN.y);du=uDust.w*clamp(low*.95+.16+up1*.22,0.,1.)*(.62+.55*no.g+.25*(no2.r-.5))*(1.-md)*min(1.,vX.w+.25)*(k==2?.40:lens?.45:1.);du=clamp(du,0.,.80)*(1.-.6*uWx.y);
+    alb=mix(alb,uDust.rgb*uDust.rgb*1.15,du);rough=mix(rough,.92,min(1.,du*1.5));coat*=1.-min(1.,du*1.25);metal*=1.-du;em*=1.-.4*du;}
   vec3 mc=mix(vec3(.215,.142,.086),vec3(.085,.053,.031),clamp(no.b*.7+max(uDirt.z,uWx.y)*.7,0.,1.)); alb=mix(alb,mc,md); rough=mix(rough,mix(.88,.4,uDirt.z),md); metal*=1.-md; coat*=1.-md; em*=1.-.75*md;
   float up=smoothstep(.35,.9,vN.y),sd=cabin?0.:smoothstep(.0,.30,uDirt.y*(low*.95+up*.55+.1)*min(1.,vX.w+.2)-pat*.62+.04)*(k==2?.45:1.)*(k==3||k==7?.2:1.);
   alb=mix(alb,vec3(.80,.85,.93),sd); rough=mix(rough,.8,sd); metal*=1.-sd; coat*=1.-sd; sss=max(sss,sd*.7);
+  if(uDirt.z>.01&&uWx.y<.3&&!cabin&&k!=2){float ww=uDirt.z*(1.-sd);alb*=1.-.30*ww*(1.-max(coat,0.));rough=mix(rough,min(rough,.24),ww*.7);}   // still wet from a ford
 #endif
 #ifndef ROCK
   // worn paint and metal: rubbed edges, scratches along the body, rust in the seams; seats and rubber get a grain
