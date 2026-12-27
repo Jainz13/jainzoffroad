@@ -410,6 +410,7 @@ public final class Vehicle {
     private void hitch() {
         Vehicle t = trailer; if (t == null) return; float ax = wx(0, HY, hitchZ()), ay = wy(0, HY, hitchZ()), az = wz(0, HY, hitchZ()), bx = t.wx(0, HY + .16f, t.tongueZ()), by = t.wy(0, HY + .16f, t.tongueZ()), bz = t.wz(0, HY + .16f, t.tongueZ());
         velAt(ax, ay, az, va); t.velAt(bx, by, bz, vb); join = Math.max(0, join - 1.2f * DT); float dx = bx - ax, dy = by - ay, dz = bz - az, d = (float) Math.sqrt(dx * dx + dy * dy + dz * dz) + 1e-6f, e = Math.max(0, d - join) / d; float k = 4.2e5f, c = 9500; float fx = dx * e * k + (vb[0] - va[0]) * c, fy = dy * e * k + (vb[1] - va[1]) * c * .5f, fz = dz * e * k + (vb[2] - va[2]) * c; float f = (float) Math.sqrt(fx * fx + fy * fy + fz * fz), mx = 9e4f; if (join > .02f) mx = 2.2e4f; if (f > mx) { f = mx / f; fx *= f; fy *= f; fz *= f; }
+        t.brake = handbrake ? 1 : brake * .8f;                              // the trailer brakes along, so it doesn't push the car round
         t.tug = .3f; force(fx, fy, fz, ax, ay, az); t.ext(-fx, -fy, -fz, bx, by, bz);
     }
     /** two bodies can't share a place */

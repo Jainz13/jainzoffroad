@@ -5,14 +5,14 @@ public final class Route {
     private final float[] nx, nz; private final int[][] to; private final int n; private float[] D, real; private final byte[] rk; private int[] next; public float tx, tz; public boolean on;
     public Route(World w) {
         int c = 0; for (float[] r : w.roads) c += r.length / 3; n = c; rk = new byte[n]; nx = new float[n]; nz = new float[n]; int[] first = new int[w.roads.length]; @SuppressWarnings("unchecked") ArrayList<Integer>[] e = new ArrayList[n]; c = 0;
-        for (int i = 0; i < w.roads.length; i++) { first[i] = c; float[] r = w.roads[i]; for (int k = 0; k < r.length; k += 3) { nx[c] = r[k]; nz[c] = r[k + 1]; rk[c] = (byte) w.roadKind[i]; e[c] = new ArrayList<Integer>(); if (k > 0) { e[c].add(c - 1); e[c - 1].add(c); } c++; } }
+        for (int i = 0; i < w.roads.length; i++) { first[i] = c; float[] r = w.roads[i]; for (int k = 0; k < r.length; k += 3) { nx[c] = r[k]; nz[c] = r[k + 1]; rk[c] = (byte) w.roadKind[i]; if (rk[c] == 2 && w.plane(World.P_WET, r[k], r[k + 1]) > .5f) rk[c] = 3; e[c] = new ArrayList<Integer>(); if (k > 0) { e[c].add(c - 1); e[c - 1].add(c); } c++; } }
         for (int i = 0; i < w.roads.length; i++) for (int end = 0; end < 2; end++) { int a = end == 0 ? first[i] : first[i] + w.roads[i].length / 3 - 1; for (int j = 0; j < w.roads.length; j++) { if (j == i) continue; int b = -1; float bd = 45 * 45; for (int k = first[j]; k < first[j] + w.roads[j].length / 3; k++) { float d = sq(nx[k] - nx[a]) + sq(nz[k] - nz[a]); if (d < bd) { bd = d; b = k; } } if (b >= 0) { e[a].add(b); e[b].add(a); } } }
         to = new int[n][]; for (int i = 0; i < n; i++) { to[i] = new int[e[i].size()]; for (int k = 0; k < to[i].length; k++) to[i][k] = e[i].get(k); }
     }
     private static float sq(float a) { return a * a; }
     private float len(int a, int b) { return (float) Math.sqrt(sq(nx[a] - nx[b]) + sq(nz[a] - nz[b])); }
     private int near(float x, float z) { int b = 0; float bd = 1e18f; for (int i = 0; i < n; i++) { float d = sq(nx[i] - x) + sq(nz[i] - z); if (d < bd) { bd = d; b = i; } } return b; }
-    private static final float[] COST = {1, 1.2f, 2.1f}, TOWING = {1, 1.25f, 7};
+    private static final float[] COST = {1, 1.2f, 2.1f, 2.3f}, TOWING = {1, 1.25f, 7, 20};      // sealed, gravel, trail, trail through a marsh
     /** something hangs on the back: trails are only used where nothing else leads there */
     public boolean heavy;
     /** trails count as longer than they are, so the way keeps to proper roads where it can */
@@ -20,6 +20,8 @@ public final class Route {
     /** metres by road between two places */
     public float between(float ax, float az, float bx, float bz) { float[] keep = real; field(near(bx, bz), null); float l = real[near(ax, az)]; real = keep; return l; }
     public float between(float ax, float az, float bx, float bz, boolean tow) { boolean k = heavy; heavy = tow; float l = between(ax, az, bx, bz); heavy = k; return l; }
+    /** the garage with the shortest way for a tow, but not the place itself */
+    public World.Site garage(World.Site from, World.Site[] all) { boolean k = heavy; heavy = true; float[] keep = real, d = field(near(from.x, from.z), null); real = keep; heavy = k; World.Site b = null; float bd = 1e9f; for (World.Site s : all) if (s.kind == 1 && s != from) { float v = d[near(s.x, s.z)]; if (v < bd) { bd = v; b = s; } } return b; }
     /** turn a heading round if the way to b leads the other way */
     public float facing(float yaw, float ax, float az, float bx, float bz) { float[] keep = real; int[] nx2 = new int[n]; field(near(bx, bz), nx2); real = keep; int a = near(ax, az), g = 0; int b = a; while (nx2[b] >= 0 && g++ < 4) b = nx2[b]; if (b == a) return yaw; return (float) (Math.sin(yaw) * (nx[b] - nx[a]) + Math.cos(yaw) * (nz[b] - nz[a])) < 0 ? yaw + (float) Math.PI : yaw; }
     public void target(float x, float z) { tx = x; tz = z; next = new int[n]; D = field(near(x, z), next); on = true; }
