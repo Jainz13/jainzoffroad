@@ -21,6 +21,8 @@ final class Ui {
     private int sh(int t, String s) { int k = g.glCreateShader(t); g.glShaderSource(k, "#version 300 es\nprecision highp float;\n" + s); g.glCompileShader(k); GLX.I1.clear(); g.glGetShaderiv(k, GL20.GL_COMPILE_STATUS, GLX.I1); if (GLX.I1.get(0) == 0) throw new RuntimeException("ui " + g.glGetShaderInfoLog(k)); return k; }
     void begin() { W = H * Gdx.graphics.getWidth() / Math.max(1, Gdx.graphics.getHeight()); n = 0; buf.clear(); bound = tex; g.glBindFramebuffer(GL20.GL_FRAMEBUFFER, 0); g.glViewport(0, 0, Gdx.graphics.getBackBufferWidth(), Gdx.graphics.getBackBufferHeight()); g.glDisable(GL20.GL_DEPTH_TEST); g.glDisable(GL20.GL_CULL_FACE); g.glEnable(GL20.GL_BLEND); g.glBlendFunc(GL20.GL_SRC_ALPHA, GL20.GL_ONE_MINUS_SRC_ALPHA); g.glUseProgram(prog); g.glUniform4f(lM, 2 / W, 2 / H, 0, 0); }
     void flush() { if (n == 0) return; buf.flip(); g.glUseProgram(prog); g.glActiveTexture(GL20.GL_TEXTURE0); g.glBindTexture(GL20.GL_TEXTURE_2D, bound); g.glBindVertexArray(vao); g.glBindBuffer(GL20.GL_ARRAY_BUFFER, vbo); g.glBufferSubData(GL20.GL_ARRAY_BUFFER, 0, buf.remaining() * 4, buf); g.glDrawArrays(GL20.GL_TRIANGLES, 0, n); g.glBindVertexArray(0); buf.clear(); n = 0; }
+    /** the picture that holds the letters, for writing on signs */
+    int letters() { return tex; }
     void end() { flush(); g.glDisable(GL20.GL_BLEND); }
     void use(int t) { if (t != bound) { flush(); bound = t; } }
     private void v(float x, float y, float u, float w, float[] c, float a) { buf.put(x).put(y).put(u).put(w).put(c[0]).put(c[1]).put(c[2]).put(c.length > 3 ? c[3] * a : a); n++; }

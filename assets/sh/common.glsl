@@ -11,6 +11,7 @@ uniform sampler2DShadow uShadow0, uShadow1;
 uniform mat4 uSM0, uSM1;
 uniform vec4 uShadowP;        // texel size, softness, use baked long shadows, sample count
 uniform vec3 uHP[2], uHD, uHC; // headlamps: positions, direction, colour
+uniform vec4 uLit[6],uLitP;     // street lamps close by: head, strength; how far on they are
 uniform vec4 uTail;           // rear lamps: position, strength
 uniform mediump sampler2D uNoise;
 uniform mediump sampler2DArray uWin,uFar; uniform vec4 uWinP; // detailed ground around the player, and the whole island; centre x,z, reach
@@ -61,6 +62,7 @@ vec3 lamps(vec3 p,vec3 n,vec3 v,float wrap,float rough,vec3 f0,vec3 alb,out vec3
   vec3 d=vec3(0.);sp=vec3(0.);
   if(uHC.r>0.) for(int i=0;i<2;i++){vec3 t=p-uHP[i];float r2=dot(t,t),r=sqrt(r2);if(r>95.)continue;float b=beam(t,r)/(1.2+r2)*(1.-smoothstep(60.,95.,r));if(b<1e-5)continue;vec3 l=-t/r;float nl=clamp((dot(n,l)+wrap)/(1.+wrap),0.,1.);d+=uHC*b*nl;sp+=uHC*b*spec(n,v,l,rough,f0)*.6;}
   if(uTail.w>0.){vec3 t=uTail.xyz-p;float r2=dot(t,t);if(r2<150.){float nl=clamp((dot(n,t)/sqrt(r2)+.4)/1.4,0.,1.);d+=vec3(1.,.035,.02)*uTail.w*nl/(1.+r2*1.6);}}
+  if(uLitP.x>0.)for(int i=0;i<6;i++){if(uLit[i].w<=0.)break;vec3 t=uLit[i].xyz-p;float r2=dot(t,t);if(r2>900.)continue;float r=sqrt(r2),c=t.y/r;if(c<.12)continue;float nl=clamp((dot(n,t)/r+wrap)/(1.+wrap),0.,1.);float b=uLit[i].w*uLitP.x*smoothstep(.12,.62,c)*(1.-smoothstep(380.,900.,r2))/(3.+r2);d+=vec3(1.,.70,.38)*52.*b*nl;sp+=vec3(1.,.70,.38)*52.*b*spec(n,v,t/r,max(rough,.3),f0)*.5;}
   return d*alb;
 }
 float mistAmt(vec3 p){if(uMist.x<=0.)return 0.;vec3 d=p-uCam;float l=length(d);float t=d.y*uMist.y;float f=abs(t)>.001?(1.-exp(-t))/t:1.;float o=l*uMist.x*exp(-max(uCam.y-uMist.z,-6.)*uMist.y)*f;

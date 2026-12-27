@@ -1093,6 +1093,80 @@ def pier():
     for y in range(0,12,3): both((1.2,-y*.95,.0),(.18,.18,2.6),'wood2',.02)# what the shop fits to the Jitsubishis
 TYRE.update(pickup=(.43,.275,.215,'ji_claw'),mini=(.37,.215,.200,'ji_daisy'),short=(.40,.285,.225,'ji_rally'),comfy=(.39,.260,.245,'ji_swirl'))
 
+
+# ---- what stands along the roads (Roadside.java); forward is the way the traffic beside it goes, faces to read look back
+M.update(rdglow=(1.,.80,.52,.4,0,13,0),rdwhite=(.72,.73,.70,.45,0,14,.3),rdred=(.55,.03,.02,.45,0,14,.3),rdyel=(.80,.50,.02,.45,0,14,.3),rdgreen=(.015,.16,.075,.45,0,14,.3),rdink=(.02,.02,.022,.6,0,0,.3),rdzinc=(.42,.43,.44,.45,.6,0,.5),rdconc=(.33,.325,.31,.9,0,0,.4),rdasph=(.050,.050,.052,.9,0,0,.2),rdwood=(.115,.080,.055,.88,0,0,.2),rdwire=(.035,.035,.038,.6,0,0,0),rdcer=(.35,.36,.33,.25,0,0,0)); MI[:]=list(M)
+def rd_lamp():
+    cyl((0,0,0),(0,0,6.4),.095,'rdzinc',8,.055,cap=False); box((0,0,.55),(.22,.22,1.1),'rdzinc',0); cyl((0,0,6.35),(-1.35,0,6.72),.04,'rdzinc',6,cap=False); box((-1.72,0,6.74),(.78,.28,.11),'rdink',.02,seg=1); box((-1.74,0,6.675),(.62,.20,.03),'rdglow',0)
+def rd_lamp2():
+    cyl((0,0,0),(0,0,8.9),.12,'rdzinc',8,.07,cap=False)
+    for k in(-1,1): cyl((0,0,8.8),(k*1.9,0,9.1),.045,'rdzinc',6,cap=False); box((k*2.28,0,9.12),(.90,.32,.12),'rdink',.02,seg=1); box((k*2.30,0,9.05),(.72,.24,.03),'rdglow',0)
+def rd_pole():
+    cyl((0,0,0),(0,0,8.4),.15,'rdwood',8,.10,cap=True); box((0,.10,7.75),(2.2,.10,.13),'rdwood',0); box((0,.10,7.0),(1.5,.09,.11),'rdwood',0)
+    for x in(-.95,.55,.95): cyl((x,.10,7.80),(x,.10,8.0),.05,'rdcer',6,.035)
+    for x in(-.6,.6): cyl((x,.10,7.05),(x,.10,7.2),.04,'rdcer',5)
+    box((.35,.12,7.42),(.04,.04,.75),'rdzinc',0,(0,.75,0)); box((-.35,.12,7.42),(.04,.04,.75),'rdzinc',0,(0,-.75,0))
+def rd_wire():
+    sag=.022
+    for x,z in((-.95,8.0),(.55,8.0),(.95,8.0),(-.6,7.2),(.6,7.2)):
+        n=8; p=[(x,i/n,z-1.15*4*(i/n)*(1-i/n)) for i in range(n+1)]
+        for a,b in zip(p,p[1:]): cyl(a,b,.012,'rdwire',3,cap=False)
+RDP=[(0,1.8),(9,1.15),(18,.55),(25,.38)]
+def rd_pylon():
+    for (z0,w0),(z1,w1) in zip(RDP,RDP[1:]):
+        c0=[(w0*i,w0*j,z0) for i,j in((-1,-1),(1,-1),(1,1),(-1,1))]; c1=[(w1*i,w1*j,z1) for i,j in((-1,-1),(1,-1),(1,1),(-1,1))]; m=2; mix=lambda a,b,t:tuple(a[k]*(1-t)+b[k]*t for k in range(3))
+        for k in range(4):
+            cyl(c0[k],c1[k],.075,'rdzinc',4,cap=False); q=(k+1)%4
+            for g in range(m):
+                a0,a1=mix(c0[k],c1[k],g/m),mix(c0[k],c1[k],(g+1)/m); b0,b1=mix(c0[q],c1[q],g/m),mix(c0[q],c1[q],(g+1)/m); cyl(a0,b1,.035,'rdzinc',3,cap=False); cyl(b0,a1,.035,'rdzinc',3,cap=False); cyl(a1,b1,.035,'rdzinc',3,cap=False)
+    for z,l in((18.5,4.2),(21.5,3.4),(24.5,2.7)):
+        for s in(-1,1):
+            for y in(-.4,.4): cyl((0,y,z),(s*l,0,z+.35),.045,'rdzinc',4,cap=False); cyl((0,y,z+1.1),(s*l,0,z+.4),.035,'rdzinc',3,cap=False)
+            cyl((s*l,0,z+.35),(s*l,0,z-.75),.075,'rdcer',5)
+    for i in(-1,1):
+        for j in(-1,1): box((i*1.8,j*1.8,.1),(.7,.7,.7),'rdconc',0)
+def rd_wireh():
+    for x,z in((4.2,17.75),(-4.2,17.75),(3.4,20.75),(-3.4,20.75),(2.7,23.75),(-2.7,23.75),(0,25.)):
+        n=12; p=[(x,i/n,z-(4.6 if x else 3.2)*4*(i/n)*(1-i/n)) for i in range(n+1)]
+        for a,b in zip(p,p[1:]): cyl(a,b,.02,'rdwire',3,cap=False)
+def rd_delin(): box((0,0,.5),(.12,.05,1.05),'rdwhite',0); box((0,0,.80),(.125,.055,.16),'rdink',0); box((0,-.03,.80),(.06,.012,.12),'rdred',0)
+def rd_snowp():
+    for i in range(5): cyl((0,0,i*.42),(0,0,i*.42+.42),.028,'rdred' if i%2 else 'rdwhite',5,cap=i==4)
+def rd_rail():
+    p=[(-.01,.47),(-.06,.52),(-.06,.58),(-.01,.62),(-.06,.67),(-.06,.73),(-.01,.78)]
+    add([(x,y,z) for y in(0,3) for x,z in p],[(i,i+1,8+i,7+i) for i in range(6)],'rdzinc'); add([(x+.012,y,z) for y in(0,3) for x,z in p],[(i,7+i,8+i,i+1) for i in range(6)],'rdzinc'); box((.09,.12,.30),(.07,.12,1.0),'rdzinc',0); box((-.066,.12,.625),(.012,.05,.08),'rdred',0)
+def rd_median(): prism([(-.30,0),(.30,0),(.27,.09),(.12,.32),(.085,.86),(-.085,.86),(-.12,.32),(-.27,.09)],0,3,'rdconc',0); PARTS[-1].data.transform(Matrix.Rotation(math.pi/2,4,'Z')); PARTS[-1].data.transform(Matrix.Translation((0,0,0)))
+def rd_km(): box((0,0,.55),(.07,.05,1.1),'rdzinc',0); box((0,-.03,1.02),(.46,.03,.42),'rdgreen',0); box((0,-.02,1.02),(.50,.02,.46),'rdwhite',0)
+def rd_board():
+    both((1.3,.06,1.5),(.11,.11,4.0),'rdzinc',0); box((0,-.03,2.35),(3.7,.05,1.75),'rdgreen',0); box((0,-.015,2.35),(3.8,.05,1.85),'rdwhite',0); box((0,.02,2.35),(3.8,.03,1.85),'rdzinc',0)
+def rd_tri(c,r,y,t,mat): x,z=c; v=[(x+r*math.sin(a),yy,z+r*math.cos(a)) for yy in(y,y-t) for a in(0,2.0944,4.18879)]; add(v,[(0,1,2),(5,4,3),(0,3,4,1),(1,4,5,2),(2,5,3,0)],mat)
+def rd_warn():
+    box((0,.02,.95),(.06,.05,1.9),'rdzinc',0); rd_tri((0,1.95),.60,-.005,.02,'rdred'); rd_tri((0,1.95),.42,-.026,.012,'rdyel')
+    for a,b in(((.06,1.76),(.06,1.92)),((.06,1.92),(-.08,2.0)),((-.08,2.0),(-.02,2.12))): cyl((a[0],-.045,a[1]),(b[0],-.045,b[1]),.025,'rdink',4)
+def rd_chev():
+    both((.38,.03,.6),(.05,.05,1.4),'rdzinc',0); box((0,0,1.2),(1.05,.04,.62),'rdyel',0)
+    for x in(-.28,.12):
+        for s in(-1,1): box((x+.07,-.026,1.2+s*.12),(.12,.014,.33),'rdink',0,(0,-s*.6,0))
+def rd_fence():
+    cyl((0,0,-.3),(0,0,1.25),.05,'rdwood',5,.045)
+    for z in(.35,.68,1.0): cyl((0,0,z+.02),(0,3,z+.02),.008,'rdwire',3,cap=False)
+    box((0,1.5,.45),(.04,.04,1.35),'rdwood',0)
+def rd_culv():
+    cyl((-.2,0,-.35),(1.2,0,-.42),.42,'rdconc',12,cap=False); cyl((-.2,0,-.35),(1.19,0,-.42),.35,'dark',12); box((.75,0,.12),(.25,2.0,.22),'rdconc',0); both((0,0,0),(0,0,0),'rdconc',0) if False else None
+    for s in(-1,1): box((.75,s*.72,-.35),(.25,.55,.95),'rdconc',0)
+def rd_span(w,lanes):
+    add([(x,y,z) for y in(0,3) for x,z in((-w,-.03),(0,.02),(w,-.03),(w,-.40),(w-.5,-.40),(-w+.5,-.40),(-w,-.40))],[(0,1,8,7),(1,2,9,8),(2,3,10,9),(3,4,11,10),(4,5,12,11),(5,6,13,12),(6,0,7,13)],'rdasph',smooth=False)
+    both((w-.18,1.5,.05),(.36,3,.28),'rdconc',0)
+    for x in lanes: box((x,1.5,-.75),(.34,3,.75),'rdconc',0)
+    for x in((3.05,) if w<6 else (7.4,1.05)): both((x,1.5,.012 if w<6 else .0),(.11,3,.03),'rdwhite',0)
+def rd_deck(): rd_span(4.35,(-2.8,0,2.8))
+def rd_deckh(): rd_span(8.65,(-7,-3.5,0,3.5,7))
+def rd_pier(): box((0,0,-.35),(6.6,.95,.75),'rdconc',0); [cyl((x,0,-13),(x,0,-.6),.42,'rdconc',10,cap=False) for x in(-2,2)]
+def rd_para():
+    box((0,.05,.62),(.10,.12,1.05),'rdzinc',0); box((0,1.5,.55),(.05,.05,.60),'rdzinc',0)
+    for z in(.42,.72,1.1): box((0,1.5,z),(.07,3,.07),'rdzinc',0)
+RD=(rd_lamp,rd_lamp2,rd_pole,rd_pylon,rd_wire,rd_wireh,rd_delin,rd_snowp,rd_rail,rd_median,rd_km,rd_board,rd_warn,rd_chev,rd_fence,rd_culv,rd_deck,rd_deckh,rd_pier,rd_para)
+
 def bake(name,off=(0,0,0),ao=True,keep=1.0,occl=None):
     """turn the parts so far into one vertex list with per-vertex occlusion"""
     dg=bpy.context.evaluated_depsgraph_get(); V=[];N=[];C=[];A=[];T=[]; allv=[];allf=[]
@@ -1175,7 +1249,7 @@ def rocks():
                 t.append(r[0].z if r[0] is not None and r[0].z>-.3 else -9.)
         tops.append(t); bake(f'rock{v}')
     open(ROOT+'/assets/rocks.bin','wb').write(b''.join(struct.pack(f'<{RH*RH}f',*t) for t in tops))
-ALL=['suv','pickup','mini','short','wagon','heavy','comfy','grand','kit','trailer','lorry','props','yard','rocks']
+ALL=['suv','pickup','mini','short','wagon','heavy','comfy','grand','kit','trailer','lorry','props','yard','road','rocks']
 if __name__=='__main__':
     clear(); which=sys.argv[1:] or ALL
     for n,fn in(('suv',suv),('pickup',pickup),('mini',mini),('short',short),('wagon',wagon),('heavy',heavy),('comfy',comfy),('grand',grand)):
@@ -1201,6 +1275,8 @@ if __name__=='__main__':
     if 'yard' in which:
         for fn in(crates,logs,barrels,shed,container,tent,mast,pier): fn(); bake(fn.__name__)
     if 'props' in which: cabin(); bake('cabin'); pump(); bake('pump'); flagpole(); bake('flag')
+    if 'road' in which:
+        for fn in RD: fn(); bake(fn.__name__,ao=False)
     if 'rocks' in which: rocks()
     if len(which)<len(ALL):      # some only: put them in place of the ones in the file, or at its end
         b=open(ROOT+'/assets/models.bin','rb').read(); o=8; sh=b[:4]==b'JOM2'; new={m[0]:m for m in MODELS}; old=[]
