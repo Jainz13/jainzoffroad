@@ -8,7 +8,7 @@ public final class Upgrades {
     private static final String[] ID = {"tyres", "lift", "winch", "snorkel", "engine", "tank", "guard"}, NAME = {"Tyres", "Suspension", "Winch", "Snorkel", "Engine", "Fuel tank", "Underbody guard"};
     /** one name and one plain line for each level that can be bought */
     private static final String[][] KIND = {{"All-terrain tyres", "Mud tyres"}, {"Raised suspension", "High suspension"}, {"Strong winch", "Heavy winch"}, {"Snorkel"}, {"Tuned engine", "Turbo engine"}, {"Long-range tank"}, {"Underbody guard"}}, WHAT = {
-        {"More grip in mud, snow and sand", "Deep tread for the worst mud. Rolls a little heavier"}, {"Longer springs lift the belly over ruts and rocks", "Even more room below. Leans more in fast bends"}, {"Winds the rope faster, pulls harder and reaches further", "Twice as fast as the first one, and the longest rope"}, {"The engine breathes at roof height, for deep water"},
+        {"More grip in mud, snow and sand", "Deep tread for the worst mud. Rolls a little heavier"}, {"Longer springs lift the belly over ruts and rocks", "Even more room below. Leans more in fast bends"}, {"Winds the rope faster, pulls harder and reaches further", "Winds twice as fast as the standard one, longest rope"}, {"The engine breathes at roof height, for deep water"},
         {"More pull at all engine speeds", "Much more pull for hills and trailers"}, {"Half again as much fuel on board"}, {"Steel plates halve the harm from rocks and hard landings"}};
     private static final int[][] COST = {{450, 1100}, {500, 1000}, {400, 900}, {350}, {800, 1600}, {300}, {400}};
 
