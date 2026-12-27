@@ -20,6 +20,7 @@ final class M4 {
         float[] o = new float[16]; for (int r = 0; r < 4; r++) for (int c = 0; c < 4; c++) o[c * 4 + r] = (float) a[r][4 + c]; return o;
     }
     /** six planes of what the camera sees */
-    static float[] planes(float[] m) { float[] p = new float[24]; for (int i = 0; i < 6; i++) { int a = i / 2; float s = (i & 1) == 0 ? 1 : -1; for (int k = 0; k < 4; k++) p[i * 4 + k] = m[k * 4 + 3] + s * m[k * 4 + a]; } return p; }
+    static float[] planes(float[] m) { return planes(m, new float[24]); }
+    static float[] planes(float[] m, float[] p) { for (int i = 0; i < 6; i++) { int a = i / 2; float s = (i & 1) == 0 ? 1 : -1; for (int k = 0; k < 4; k++) p[i * 4 + k] = m[k * 4 + 3] + s * m[k * 4 + a]; } return p; }
     static boolean sees(float[] p, float x0, float y0, float z0, float x1, float y1, float z1) { for (int i = 0; i < 24; i += 4) if (p[i] * (p[i] > 0 ? x1 : x0) + p[i + 1] * (p[i + 1] > 0 ? y1 : y0) + p[i + 2] * (p[i + 2] > 0 ? z1 : z0) + p[i + 3] < 0) return false; return true; }
 }
