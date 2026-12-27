@@ -55,7 +55,8 @@ void main(){
   col+=env*(f0+(1.-f0)*fr*(1.-rough*.9))*occ;
   if(k==1||k==2){
 #ifndef ROCK
-    float cr=.05+.95*fr;float g=k==2?1.:coat;col=mix(col,skyRefl(R,.06)*occ,cr*.75*g);col+=L*spec(N,V,uSunDir,.13,vec3(.04))*.32*g;
+    vec3 nw=fwidth(vN);float cr=.05+.95*fr;float g=(k==2?1.:coat)/(1.+3.*(nw.x+nw.y+nw.z));   // edges thinner than a pixel must not glitter
+col=mix(col,skyRefl(R,.06)*occ,cr*.75*g);col+=L*spec(N,V,uSunDir,.13,vec3(.04))*.32*g;
 #endif
   }
   col+=em; float a=uMask;

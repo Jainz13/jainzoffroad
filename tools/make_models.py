@@ -42,6 +42,14 @@ def prism(prof,x0,x1,mat,bevel=.02,shape=None,seg=2):
     if shape: v=[shape(*p) for p in v]
     f=[tuple(range(n)),tuple(range(2*n-1,n-1,-1))]+[(i,(i+1)%n,n+(i+1)%n,n+i) for i in range(n)]
     return add(v,f,mat,bevel,seg)
+def hull(prof,hw,bevel,shape,zs,ys,seg=2):
+    """the painted lower body: like prism, but cut into strips first, so it can curve and shade evenly"""
+    n=len(prof); bm=bmesh.new(); a=[bm.verts.new((-hw,y,z)) for y,z in prof]; b=[bm.verts.new((hw,y,z)) for y,z in prof]; bm.faces.new(a); bm.faces.new(b[::-1])
+    for i in range(n): j=(i+1)%n; bm.faces.new((a[i],a[j],b[j],b[i]))
+    for ax,vals in ((2,zs),(1,ys)):
+        for q in vals:
+            co=[0,0,0]; no=[0,0,0]; co[ax]=q; no[ax]=1; bmesh.ops.bisect_plane(bm,geom=bm.verts[:]+bm.edges[:]+bm.faces[:],plane_co=co,plane_no=no,dist=.004)
+    bm.verts.index_update(); v=[shape(*p.co) for p in bm.verts]; f=[[q.index for q in g.verts] for g in bm.faces]; bm.free(); return add(v,f,'paint',bevel,seg)
 def cyl(a,b,r,mat,n=16,r2=None,bevel=0,cap=True):
     a=Vector(a);b=Vector(b); r2=r if r2 is None else r2; d=(b-a).normalized(); u=d.orthogonal().normalized(); w=d.cross(u)
     v=[a+(u*math.cos(t)+w*math.sin(t))*r for t in [2*math.pi*i/n for i in range(n)]]+[b+(u*math.cos(t)+w*math.sin(t))*r2 for t in [2*math.pi*i/n for i in range(n)]]
@@ -128,7 +136,7 @@ def wheel(R,W,rim,style,lugs=26):
     elif style=='steel':
         cyl((.05*W,0,0),(.16*W,0,0),rim*.90,m,24,rim*.55,0); cyl((.16*W,0,0),(.13*W,0,0),rim*.55,m,24,rim*.3)
         for i in range(8):
-            t=2*math.pi*i/8; r=rim*.72; ball((.115*W,r*math.cos(t),r*math.sin(t)),.030,'dark',8,(.5,1,1))
+            t=2*math.pi*i/8; r=rim*.72; ball((.115*W,r*math.cos(t),r*math.sin(t)),.030,'dark',6,(.5,1,1))
     else:
         for i in range(6):
             t=2*math.pi*i/6
@@ -263,7 +271,7 @@ def suv():
     z0=.60; F=1.32; B=-1.48; top=.99; r=.56; hw=.905
     low=[(2.20,.70),(2.23,1.00),(2.16,1.115),(1.95,1.15),(.66,1.205),(-2.28,1.19),(-2.34,1.10),(-2.32,.70),(-2.24,z0)]+arch(B,r,top,z0)[::-1]+[(B+r+.06,.50),(F-r-.06,.50)]+arch(F,r,top,z0)[::-1]+[(2.12,z0)]
     def sh(x,y,z): return (x*(1-.045*max(0,(.80-z)/.3)-.03*max(0,(z-1.0)/.2)-.035*max(0,(y-1.7)/.5)),y,z)
-    o=prism(low,-hw,hw,'paint',.028,sh); tub(o,.80,.60,-2.24,.64,B+r+.05,top+.05)
+    o=hull(low,hw,.028,sh,(.80,.92,1.06),(-1.9,-.78,-.42,.10,.60,1.7,2.0)); tub(o,.80,.60,-2.24,.64,B+r+.05,top+.05)
     box((0,1.38,.72),(1.36,1.34,.44),'dark',.02); box((0,B-.02,.72),(1.36,1.24,.44),'dark',.02)                                        # inner body behind the arches
     # shoulder crease and lower cladding
     both((.905,-.08,.60),(.05,1.62,.16),'black',.02); both((.93,-.08,.43),(.10,1.66,.07),'black',.025)
@@ -275,6 +283,7 @@ def suv():
     bz,tz=1.19,1.80; f0,f1=.62,.14; b0,b1=-2.30,-2.20; w0,w1=.875,.755
     house(bz,tz,f0,f1,b0,b1,w0,w1,[(0,1,-.02,.07),(0,1,.93,1.02),(0,.05,0,1),(.285,.33,0,1),(.60,.635,0,1,.020,'black'),(.955,1.0,0,1),(.05,.285,.07,.10,.012,'black'),(.33,.955,.07,.10,.012,'black')],[(0,.07,0,1),(.93,1,0,1),(0,1,.9,1.02),(0,1,-.02,.12),(.56,.60,0,1,.018)])
     inside('suv',.80,f0,b0,.64,1.19,w1,tz,f1,b1,'leather',[(-.12,2),(-.60,'bench')],[(.50,-.40),(-.44,-.84)],rear=(-.88,b0+.08,top+.05))
+    both((w1+.016,(f1+b1)/2,tz-.002),(.030,f1-b1+.05,.018),'black',0); box((0,f1+.022,tz+.001),(2*w1+.04,.03,.020),'black',.006,seg=1)
     prism([(f1+.02,tz),(f1-.06,tz+.055),(-.9,tz+.085),(b1+.06,tz+.07),(b1-.02,tz+.01)],-w1-.012,w1+.012,'paint',.03,lambda x,y,z:(x*(1-.10*max(0,(z-tz)/.08)),y,z))
     # roof rack with a spare can, box and light bar
     for x in(.62,-.62): tube([(x,-.05,1.93),(x,-2.05,1.93)],.016,'black',6)
@@ -299,7 +308,7 @@ def suv():
     both((.80,-2.345,.98),(.11,.03,.30),'black',.01); both((.80,-2.362,1.06),(.085,.02,.12),'tail',.01); both((.80,-2.362,.955),(.085,.02,.05),'amber',.008); both((.80,-2.362,.89),(.085,.02,.05),'rev',.008)
     box((.14,-2.335,.95),(.012,.012,.50),'dark',.002); box((-.62,-2.345,1.05),(.04,.03,.14),'black',.01); box((.42,-2.345,.86),(.34,.012,.12),'steel',.006)
     # door lines, handles, mirrors, filler, exhaust, flaps
-    for y in(.60,-.42,-1.02): both((.899,y,.86),(.012,.010,.50),'dark',.002)
+    for y in(.60,-.42,-1.02): both((.904,y,.86),(.012,.010,.50),'dark',.002)
     both((.899,-.42+.51,.62),(.01,1.02,.008),'dark',.001)
     for y in(-.28,-.90+.03): both((.905,y,1.085),(.03,.16,.03),'black',.01)
     both((1.00,.50,1.27),(.17,.09,.19),'black',.03); both((.90,.52,1.21),(.12,.05,.04),'black',.01)
@@ -316,14 +325,14 @@ def pickup():
     cabB=-.78
     low=[(2.16,.72),(2.20,.96),(2.12,1.12),(1.9,1.165),(.72,1.215),(cabB,1.215),(cabB,.52),(F-r-.06,.52)]+arch(F,r,top,z0)[::-1]+[(2.10,z0)]
     def sh(x,y,z): return (x*(1-.05*max(0,(.82-z)/.3)-.03*max(0,(z-1.05)/.2)-.06*max(0,(y-1.55)/.6)),y,z)
-    o=prism(low,-hw,hw,'paint',.034,sh); tub(o,.775,.68,cabB+.05,.66); box((0,1.40,.74),(1.32,1.28,.42),'dark',.02)
+    o=hull(low,hw,.034,sh,(.82,.94,1.08),(-.42,-.06,.32,.66,1.55,1.85)); tub(o,.775,.68,cabB+.05,.66); box((0,1.40,.74),(1.32,1.28,.42),'dark',.02)
     prism([(2.02,1.13),(1.9,1.175),(.80,1.245),(.76,1.19)],-.60,.60,'paint',.03); prism([(1.35,1.20),(1.28,1.262),(.86,1.272),(.84,1.22)],-.26,.26,'paint',.014); box((0,1.335,1.238),(.44,.03,.030),'dark',.004)
     # bed
     bf,bb=-.83,-2.82; bt=1.16
     wall=[(bf,bt),(bb,bt),(bb,.70),(bb+.10,z0)]+arch(B,r,top,z0)[::-1]+[(B+r+.05,.55),(bf,.55)]
     for s in(1,-1): prism(wall,s*(hw-.07),s*hw,'paint',.016); both((hw-.035,(bf+bb)/2,bt+.008),(.09,bf-bb,.022),'black',.008) if s==1 else None
     box((0,(bf+bb)/2,.74),(1.64,bf-bb,.05),'black',.004); box((0,bf-.02,.95),(1.64,.05,.44),'paint',.01); box((0,bb+.03,.94),(1.60,.06,.46),'paint',.014)
-    for x in np.linspace(-.7,.7,9): box((x,(bf+bb)/2,.772),(.05,bf-bb-.1,.014),'dark',.003)
+    for x in np.linspace(-.7,.7,9): box((x,(bf+bb)/2,.772),(.05,bf-bb-.1,.014),'dark',.003,seg=1)
     both((.66,B,.89),(.24,.86,.26),'black',.03)                                     # wheel boxes
     box((0,bb-.004,.97),(.9,.012,.20),'dark',.003); box((0,bb-.012,1.10),(.22,.02,.05),'black',.006)
     both((.80,bb+.01,.93),(.10,.05,.34),'black',.01); both((.80,bb-.02,1.03),(.08,.02,.12),'tail',.01); both((.80,bb-.02,.93),(.08,.02,.05),'amber',.008); both((.80,bb-.02,.85),(.08,.02,.06),'rev',.008)
@@ -331,6 +340,7 @@ def pickup():
     bz,tz=1.20,1.755; f0,f1=.70,.12; b0,b1=cabB+.01,cabB+.10; w0,w1=.85,.715
     house(bz,tz,f0,f1,b0,b1,w0,w1,[(0,1,-.02,.07),(0,1,.92,1.02),(0,.085,0,1),(.44,.49,0,1,.020,'black'),(.945,1.0,0,1),(.085,.945,.07,.10,.012,'black')],[(0,.1,0,1),(.9,1,0,1),(0,1,.86,1.02),(0,1,-.02,.16)],ft=.93)
     inside('pickup',.775,f0,b0,.66,1.20,w1,tz,f1,b1,'vinyl',[(.06,2),(-.42,'bench')],[(.58,-.04),(-.10,-.68)],dx=.35)
+    both((w1+.016,(f1+b1)/2,tz-.002),(.030,f1-b1+.05,.018),'black',0); box((0,f1+.022,tz+.001),(2*w1+.04,.03,.020),'black',.006,seg=1)
     prism([(f1+.02,tz),(f1-.08,tz+.055),(-.35,tz+.075),(b1+.04,tz+.05),(b1-.02,tz+.005)],-w1-.012,w1+.012,'paint',.03,lambda x,y,z:(x*(1-.12*max(0,(z-tz)/.08)),y,z))
     # face: tall split opening, stacked lamps
     box((0,2.165,.93),(1.02,.07,.30),'black',.03); 
@@ -350,7 +360,7 @@ def pickup():
     for x in np.linspace(-.44,.44,8): box((x,-.965,1.765),(.10,.02,.054),'bar',.004)
     box((-.52,-1.42,.98),(.18,.36,.44),'can',.03); box((-.31,-1.42,.98),(.18,.36,.44),'red',.03); box((.42,-2.45,.93),(.62,.42,.30),'steel',.02); box((-.42,-2.42,.87),(.55,.5,.18),'tarp',.05)
     both((.905,0-.10,.58),(.05,1.45,.12),'black',.02); both((.92,-.10,.45),(.10,1.50,.06),'black',.024)
-    for y in(.66,-.06,-.74): both((.876,y,.88),(.012,.010,.54),'dark',.002)
+    for y in(.66,-.06,-.74): both((.879,y,.88),(.012,.010,.54),'dark',.002)
     for y in(.06+.02,-.62): both((.882,y,1.10),(.03,.15,.03),'black',.01)
     both((.97,.56,1.29),(.18,.09,.17),'black',.035); both((.88,.58,1.24),(.12,.05,.04),'black',.01); both((.97,.513,1.292),(.145,.008,.13),'glass',.004)
     both((.77,B-.62,.52),(.25,.018,.27),'rubber',.004); both((.77,F-.63,.50),(.22,.018,.20),'rubber',.004)
@@ -361,7 +371,7 @@ def pickup():
 def mini():
     z0=.54; F=1.06; B=-1.19; top=.88; r=.49; hw=.745
     low=[(1.55,.62),(1.57,.94),(1.50,1.02),(1.35,1.045),(.52,1.075),(-1.64,1.06),(-1.70,1.0),(-1.68,.62),(-1.64,z0)]+arch(B,r,top,z0)[::-1]+[(B+r+.05,.44),(F-r-.05,.44)]+arch(F,r,top,z0)[::-1]+[(1.50,z0)]
-    o=prism(low,-hw,hw,'paint',.030,lambda x,y,z:(x*(1-.05*max(0,(.72-z)/.3)-.02*max(0,(y-1.2)/.35)),y,z)); tub(o,.645,.48,-1.60,.56,B+r+.05,top+.05); box((0,1.00,.62),(1.08,.90,.36),'dark',.02); box((0,B+.02,.62),(1.08,.92,.36),'dark',.02)
+    o=hull(low,hw,.030,lambda x,y,z:(x*(1-.05*max(0,(.72-z)/.3)-.02*max(0,(y-1.2)/.35)),y,z),(.72,.84,.96),(-1.5,-.50,0,.50,1.3)); tub(o,.645,.48,-1.60,.56,B+r+.05,top+.05); box((0,1.00,.62),(1.08,.90,.36),'dark',.02); box((0,B+.02,.62),(1.08,.92,.36),'dark',.02)
     prism([(1.46,1.02),(1.38,1.065),(.60,1.10),(.57,1.06)],-.50,.50,'paint',.02)
     bz,tz=1.055,1.60; f0,f1=.50,.26; b0,b1=-1.66,-1.60; w0,w1=.725,.665
     house(bz,tz,f0,f1,b0,b1,w0,w1,[(0,1,-.02,.09),(0,1,.92,1.02),(0,.10,0,1),(.46,.53,0,1),(.94,1.0,0,1)],[(0,.09,0,1),(.91,1,0,1),(0,1,.88,1.02),(0,1,-.02,.16)],a=.06,ft=.93,wip=(.18,.60))
@@ -375,7 +385,7 @@ def mini():
     both((.46,1.585,.845),(.20,.04,.18),'dark',.045); both((.46,1.602,.845),(.158,.025,.138),'lamp',.04); both((.655,1.545,.845),(.06,.07,.10),'amber',.02)
     prism([(1.48,.48),(1.66,.52),(1.69,.64),(1.63,.70),(1.48,.70)],-.72,.72,'black',.02,lambda x,y,z:(x,y-.12*max(0,(abs(x)-.38)/.34),z)); box((0,1.70,.60),(.40,.03,.10),'steel',.008); both((.30,1.70,.545),(.045,.07,.07),'red',.012); both((.54,1.62,.60),(.11,.05,.06),'lamp',.012)
     prism([(-1.66,.50),(-1.78,.52),(-1.78,.66),(-1.66,.68)],-.72,.72,'black',.02); both((.62,-1.79,.59),(.12,.02,.07),'tail',.008); both((.45,-1.79,.59),(.07,.02,.05),'rev',.008); both((.30,-1.785,.53),(.045,.06,.06),'red',.01)
-    for y in(.50,-.50): both((.741,y,.76),(.012,.010,.48),'dark',.002)
+    for y in(.50,-.50): both((.744,y,.76),(.012,.010,.48),'dark',.002)
     both((.745,-.38,.965),(.03,.14,.03),'black',.01); both((.83,.40,1.13),(.15,.08,.15),'black',.03); both((.75,.42,1.09),(.10,.04,.035),'black',.01); both((.83,.358,1.13),(.12,.008,.115),'glass',.004)
     both((.745,-.07,.54),(.045,1.1,.12),'black',.02); both((.68,B-.52,.45),(.20,.016,.22),'rubber',.004)
     flare(F,r,top,z0,.735,.085,w=.06); flare(B,r,top,z0,.735,.085,w=.06)
@@ -386,8 +396,8 @@ def short():
     """three-door SUV with rounded arches, body-coloured flares and a two-tone lower edge"""
     z0=.58; F=1.15; B=-1.27; top=.97; r=.50; hw=.835
     low=[(1.93,.68),(1.985,.82),(1.97,.99),(1.88,1.085),(1.60,1.135),(.62,1.185),(-1.80,1.18),(-1.90,1.09),(-1.90,.70),(-1.84,z0)]+rarch(B,r,top,z0)[::-1]+[(B+r+.05,.48),(F-r-.05,.48)]+rarch(F,r,top,z0)[::-1]+[(1.86,z0)]
-    sh=lambda x,y,z:(x*(1-.05*max(0,(.78-z)/.3)-.045*max(0,(z-1.0)/.2)-.16*max(0,(y-1.45)/.55)**1.6),y,z)
-    o=prism(low,-hw,hw,'paint',.045,sh,3); tub(o,.735,.58,-1.80,.62,B+r+.05,top+.05); box((0,1.26,.70),(1.20,1.10,.40),'dark',.02); box((0,B,.70),(1.20,1.00,.40),'dark',.02)
+    sh=lambda x,y,z:(x*(1-.05*max(0,(.78-z)/.3)-.045*max(0,(z-1.0)/.2)-.085*max(0,(y-1.55)/.43)**1.7),y,z)
+    o=hull(low,hw,.045,sh,(.78,.90,1.02),(-1.65,-.62,-.05,.58,1.50,1.72,1.86),3); tub(o,.735,.58,-1.80,.62,B+r+.05,top+.05); box((0,1.26,.70),(1.20,1.10,.40),'dark',.02); box((0,B,.70),(1.20,1.00,.40),'dark',.02)
     lip(F,r,top,z0,hw-.012,.105,'paint',.105,.30); lip(B,r,top,z0,hw-.012,.105,'paint',.105,.30)
     # bonnet: two long ribs and a shallow scoop
     prism([(1.84,1.098),(1.72,1.140),(.74,1.212),(.68,1.17)],-.52,.52,'paint',.028); box((.20,1.18,1.205),(.30,.24,.040),'paint',.018,(-.064,0,0)); box((.20,1.305,1.198),(.24,.012,.020),'dark',.004)
@@ -400,6 +410,7 @@ def short():
     bz,tz=1.17,1.755; f0,f1=.60,.02; b0,b1=-1.84,-1.70; w0,w1=.81,.685
     house(bz,tz,f0,f1,b0,b1,w0,w1,[(0,1,-.02,.07),(0,1,.92,1.02),(0,.06,0,1),(.44,.52,0,1),(.94,1.0,0,1),(.06,.44,.07,.10,.012,'black'),(.52,.94,.07,.10,.012,'black')],[(0,.10,0,1),(.90,1,0,1),(0,1,.88,1.02),(0,1,-.02,.14)],a=.06,ft=.93)
     inside('short',.735,f0,b0,.62,1.17,w1,tz,f1,b1,'leather',[(-.16,2),(-.55,'bench')],[(.50,-.56)],dx=.34,rear=(-.86,b0+.08,top+.05))
+    both((w1+.016,(f1+b1)/2,tz-.002),(.030,f1-b1+.05,.018),'black',0); box((0,f1+.022,tz+.001),(2*w1+.04,.03,.020),'black',.006,seg=1)
     prism([(f1+.02,tz),(f1-.07,tz+.050),(-.75,tz+.078),(b1+.10,tz+.060),(b1-.03,tz+.005)],-w1-.014,w1+.014,'paint',.032,lambda x,y,z:(x*(1-.11*max(0,(z-tz)/.08)),y,z),3)
     for s in(-1,1):       # roof rails, wind deflector
         tube([(s*.60,-.10,tz+.05),(s*.60,-.18,tz+.12),(s*.60,-1.45,tz+.12),(s*.60,-1.55,tz+.05)],.016,'black',7)
@@ -429,7 +440,7 @@ def wagon():
     z0=.62; F=1.30; B=-1.43; top=1.04; r=.53; hw=.835
     low=[(2.02,.74),(2.05,1.10),(2.00,1.165),(1.86,1.195),(.76,1.245),(-2.18,1.225),(-2.24,1.17),(-2.24,.74),(-2.20,z0)]+arch(B,r,top,z0)[::-1]+[(B+r+.06,.52),(F-r-.06,.52)]+arch(F,r,top,z0)[::-1]+[(1.98,z0)]
     sh=lambda x,y,z:(x*(1-.035*max(0,(.80-z)/.3)-.03*max(0,(z-1.08)/.15)-.035*max(0,(y-1.6)/.45)),y,z)
-    o=prism(low,-hw,hw,'paint',.022,sh); tub(o,.735,.70,-2.16,.66,B+r+.05,top+.05); box((0,1.40,.74),(1.26,1.16,.42),'dark',.02); box((0,B-.02,.74),(1.26,1.16,.42),'dark',.02)
+    o=hull(low,hw,.022,sh,(.80,.94,1.08),(-1.9,-.90,-.18,.25,.70,1.6,1.85)); tub(o,.735,.70,-2.16,.66,B+r+.05,top+.05); box((0,1.40,.74),(1.26,1.16,.42),'dark',.02); box((0,B-.02,.74),(1.26,1.16,.42),'dark',.02)
     flare(F,r,top,z0,hw-.012,.075,'black',.050); flare(B,r,top,z0,hw-.012,.075,'black',.050)
     # bonnet with a raised centre, catches and a rolled edge along the wings
     prism([(1.96,1.168),(1.84,1.215),(.80,1.275),(.77,1.235)],-.46,.46,'paint',.022); both((.60,1.35,1.216),(.030,1.10,.026),'paint',.012,(-.045,0,0))
@@ -478,13 +489,14 @@ def heavy():
     z0=.74; F=1.62; B=-1.90; top=1.20; r=.62; hw=.925; cabB=-1.02
     low=[(2.48,.86),(2.53,1.18),(2.47,1.305),(2.24,1.355),(.97,1.415),(cabB,1.415),(cabB,.62),(F-r-.06,.62)]+rarch(F,r,top,z0)[::-1]+[(2.42,z0)]
     sh=lambda x,y,z:(x*(1-.045*max(0,(.92-z)/.3)-.030*max(0,(z-1.22)/.2)-.05*max(0,(y-1.9)/.6)),y,z)
-    o=prism(low,-hw,hw,'paint',.032,sh); tub(o,.825,.92,cabB+.05,.76); box((0,1.70,.88),(1.42,1.40,.46),'dark',.02); lip(F,r,top,z0,hw-.012,.115,'black',.085,.50)
+    o=hull(low,hw,.032,sh,(.92,1.07,1.22),(-.80,-.40,-.12,.40,.90,1.9,2.2)); tub(o,.825,.92,cabB+.05,.76); box((0,1.70,.88),(1.42,1.40,.46),'dark',.02); lip(F,r,top,z0,hw-.012,.115,'black',.085,.50)
     prism([(2.36,1.318),(2.20,1.372),(1.05,1.452),(1.0,1.405)],-.60,.60,'paint',.03); box((0,1.62,1.440),(.52,.46,.055),'paint',.020,(-.069,0,0)); box((0,1.858,1.422),(.44,.012,.030),'dark',.004,seg=1)
     LAY[0]='fine'; gaps(.930,(.90,-.12,-.80),.80,1.38,[(.90,-.12)]); handle(.930,.06,1.28); both((.930,.35,1.06),(.014,2.0,.05),'black',.006,seg=1); both((.750,1.70,1.372),(.008,1.40,.012),'dark',0,(-.045,0,0)); LAY[0]='body'
     both((.90,-.04,.60),(.20,1.60,.045),'black',.014); both((.80,-.04,.68),(.05,1.50,.14),'dark',.01); LAY[0]='fine'; both((.92,.40,.626),(.13,.40,.010),'steel',.003,seg=1); both((.92,-.40,.626),(.13,.30,.010),'steel',.003,seg=1); LAY[0]='body'
     bz,tz=1.41,2.030; f0,f1=.95,.42; b0,b1=-1.00,-.93; w0,w1=.895,.775
     house(bz,tz,f0,f1,b0,b1,w0,w1,[(0,1,-.02,.07),(0,1,.92,1.02),(0,.075,0,1),(.345,.42,0,1),(.95,1.0,0,1),(.075,.95,.07,.10,.012,'black')],[(0,.1,0,1),(.9,1,0,1),(0,1,.86,1.02),(0,1,-.02,.16)],ft=.93)
     inside('heavy',.825,f0,b0,.76,1.41,w1,tz,f1,b1,'leather2',[(.26,2),(-.52,'bench')],[(.82,-.08)],dx=.38)
+    both((w1+.016,(f1+b1)/2,tz+.001),(.030,f1-b1+.05,.020),'paint',.006,seg=1); box((0,f1+.022,tz+.001),(2*w1+.04,.03,.020),'paint',.006,seg=1)
     prism([(f1+.02,tz),(f1-.08,tz+.060),(-.35,tz+.085),(b1+.05,tz+.060),(b1-.02,tz+.005)],-w1-.013,w1+.013,'paint',.032,lambda x,y,z:(x*(1-.11*max(0,(z-tz)/.09)),y,z)); box((0,f1+.045,tz-.010),(1.42,.17,.030),'black',.012,(.10,0,0))
     for x in(-.56,-.28,0,.28,.56): box((x,f1-.10,tz+.078),(.11,.07,.035),'black',.012,seg=1); box((x,f1-.062,tz+.078),(.085,.012,.022),'amber',.004,seg=1)
     # face: tall opening, three heavy bars, twin square lamps stacked at each corner
@@ -728,7 +740,11 @@ if __name__=='__main__':
         for fn in(crates,logs,barrels,shed,container,tent,mast,pier): fn(); bake(fn.__name__)
     if 'props' in which: cabin(); bake('cabin'); pump(); bake('pump'); flagpole(); bake('flag')
     if 'rocks' in which: rocks()
-    part='-part' if len(which)<len(ALL) else ''
-    with open(ROOT+f'/assets/models{part}.bin' if not part else f'/tmp/models-{which[0]}.bin','wb') as f:
+    if len(which)<len(ALL):      # some only: put them in place of the ones in the file, or at its end
+        b=open(ROOT+'/assets/models.bin','rb').read(); o=8; new={m[0]:m for m in MODELS}; old=[]
+        for _ in range(struct.unpack_from('<I',b,4)[0]):
+            n,nv,ni=struct.unpack_from('<16sII',b,o); o+=24; n=n.rstrip(b'\0').decode(); old.append(new.pop(n) if n in new else (n,[b[o:o+nv*32]],struct.unpack_from(f'<{ni}I',b,o+nv*32))); o+=nv*32+ni*4
+        MODELS[:]=old+list(new.values())
+    with open(ROOT+'/assets/models.bin','wb') as f:
         f.write(struct.pack('<4sI',b'JOM1',len(MODELS)))
-        for n,v,i in MODELS: f.write(struct.pack('<16sII',n.encode(),len(v),len(i))+b''.join(v)+struct.pack(f'<{len(i)}I',*i))
+        for n,v,i in MODELS: d=b''.join(v); f.write(struct.pack('<16sII',n.encode(),len(d)//32,len(i))+d+struct.pack(f'<{len(i)}I',*i))
