@@ -61,7 +61,8 @@ final class GLX {
     static int image(Pixmap p, int min, int wrap) { ByteBuffer b = p.getPixels(); b.position(0); int t = tex2(GL30.GL_RGBA8, p.getWidth(), p.getHeight(), GL20.GL_RGBA, GL20.GL_UNSIGNED_BYTE, b, min, GL20.GL_LINEAR, wrap); p.dispose(); return t; }
 
     /** tell the phone that these parts of the picture being drawn into are not needed any more, or not yet */
-    static void drop(int a, int b) { I1.clear(); I1.put(a); if (b != 0) I1.put(b); I1.flip(); g.glInvalidateFramebuffer(GL20.GL_FRAMEBUFFER, b != 0 ? 2 : 1, I1); }
+    static void drop(int a, int b) { int k = a == 0x1800 ? 1 : 0; if (dropN[k] < 0) return; I1.clear(); I1.put(a); if (b != 0) I1.put(b); I1.flip(); if (dropN[k] < 12) { while (g.glGetError() != 0) { } } g.glInvalidateFramebuffer(GL20.GL_FRAMEBUFFER, b != 0 ? 2 : 1, I1); if (dropN[k] < 12) { dropN[k]++; if (g.glGetError() != 0) dropN[k] = -1; } /* only a hint: a driver that refuses it is not asked again */ }
+    private static final int[] dropN = new int[2];
 
     /** a picture that can be drawn into */
     static final class Target {

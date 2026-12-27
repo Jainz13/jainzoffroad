@@ -20,7 +20,7 @@ final class Pace {
         if (r.dynScale != STEP[at]) at = 0; ms += (Math.min(100, took) - ms) * .05f; since += took; if (since < 700) return; int least = heat == 0 ? 0 : 1; boolean full = !timer || gpu == 0 || gpu > may * .72f;   // otherwise the processor is what holds it up, and fewer pixels would not help
         late = ms > may * 1.14f ? late + took : 0; if (at < least) { go(r, least); return; }
         if (late > 900 && full && at < STEP.length - 1) { calm = since < 9000 ? Math.min(240000, calm * 2) : calm; go(r, at + (gpu > may * 1.5f || (!timer && ms > may * 1.6f) ? 2 : 1)); return; }
-        if (late > 5000 && at == STEP.length - 1) { slow = true; slowFor = 0; late = 0; } if (slow && (slowFor += took) > 120000) { slow = false; slowFor = 0; }
+        if (late > 5000 && (at == STEP.length - 1 || !full)) { slow = true; slowFor = 0; late = 0; } if (slow && (slowFor += took) > 300000) { slow = false; slowFor = 0; }
         if (at > least) { float k = STEP[at - 1] / STEP[at]; boolean fits = timer && gpu > 0 ? gpu * k * k < may * .66f : ms < may * 1.04f; room = fits && late == 0 ? room + took : 0; if (room > (timer ? calm : calm * 5)) { go(r, at - 1); } }
         if (since > 60000) calm = Math.max(5000, calm * .999f);
     }
