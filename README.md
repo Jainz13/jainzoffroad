@@ -1,14 +1,15 @@
-# Jainz Offroad 0.5
+# Jainz Offroad 0.5.1
 
 An open-world off-road game for Android: 8 x 8 km island, eight 4x4s from two invented makers, a workshop, hauling, towing and rescue jobs.
 
 ## Install
-Copy `JainzOffroad-0.5.apk` to the phone and open it. Allow installs from that app when Android asks. Needs Android 8 or newer.
+Copy `JainzOffroad-0.5.1.apk` to the phone and open it. Allow installs from that app when Android asks. Needs Android 8 or newer.
 A later version installs over an older one only if it is signed with the same key. The key is private and is not in the GitHub repository, so an app built there is for testing.
 
 If the game ever stops by itself, the next start shows the error with a Copy report button and a Safe start.
 
 ## Changes
+- **0.5.1**: much more grip on every surface, with help that keeps wheels from locking and spinning (menu, on from the start). Steep slopes ask for low range. Brake and reverse share one pedal. Trailers ride heavy and calm. Snow and dry mud come off the car.
 - **0.5**: two invented car makers, Joyota and Jitsubishi, each with a badge, a slogan and its own way of driving. New texts in the garage, workshop and jobs. Older saves keep their vehicles, parts and money.
 - **0.4**: more vehicles to buy, windows you can see through with seats inside, a workshop with parts to buy, easier towing, steadier speed, a mini map with a waypoint, tilt steering, cruise control and auto drive.
 - **0.3**: weather (clear, mist, storm, or changing by itself), rain and wet ground with puddles, storm sky with lightning and thunder, valley mist, snowstorms in the snow regions, fuller woods with young trees and bushes, bark relief, worn paint and rust. Rain takes some grip away.
