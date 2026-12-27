@@ -7,7 +7,7 @@ import com.badlogic.gdx.backends.android.AndroidApplication;
 import com.badlogic.gdx.backends.android.AndroidApplicationConfiguration;
 
 public class MainActivity extends AndroidApplication implements Platform {
-    private boolean shown, ready; private Tilt tilt; private Screen screen; private Shake shake; private final int[] edge = new int[3];
+    private boolean shown, ready; private Tilt tilt; private Screen screen; private Shake shake; private PadInput pads; private final int[] edge = new int[3];
 
     @Override protected void onCreate(Bundle b) {
         App.write("start.txt", "", false); wide(); super.onCreate(b); App.log("activity open");
@@ -26,7 +26,7 @@ public class MainActivity extends AndroidApplication implements Platform {
             c.stencil = 0;
             c.numSamples = 0;
             OffroadGame g = new OffroadGame(this); g.safe = getIntent().getBooleanExtra("safe", false); g.demo = getIntent().getStringExtra("demo");
-            Pacer p = new Pacer(this, g); initialize(p, c); wide(); screen = new Screen(this, graphics.getView(), p); watchEdges(); App.log("engine open" + (g.safe ? ", safe start" : ""));
+            Pacer p = new Pacer(this, g); initialize(p, c); pads = new PadInput(this, g.pads.pad); wide(); screen = new Screen(this, graphics.getView(), p); watchEdges(); App.log("engine open" + (g.safe ? ", safe start" : ""));
         } catch (Throwable e) { fatal(App.trace(e)); }
     }
     /** the picture also fills the strip beside the camera hole */
@@ -45,6 +45,12 @@ public class MainActivity extends AndroidApplication implements Platform {
     @Override public void shape(final int s) { runOnUiThread(new Runnable() { public void run() { if (screen != null) screen.shape(s); } }); }
     @Override public int screens() { return screen == null ? 0 : screen.others; }
     @Override public void otherScreen() { runOnUiThread(new Runnable() { public void run() { if (screen != null) screen.move(); } }); }
+    // a game controller comes before everything else, see PadInput
+    @Override public boolean dispatchKeyEvent(KeyEvent e) { return pads != null && pads.key(e) || super.dispatchKeyEvent(e); }
+    @Override public boolean dispatchGenericMotionEvent(MotionEvent e) { return pads != null && pads.motion(e) || super.dispatchGenericMotionEvent(e); }
+    @Override public boolean dispatchTouchEvent(MotionEvent e) { return pads != null && pads.touchPad(e) || super.dispatchTouchEvent(e); }
+    @Override protected void onDestroy() { if (pads != null) pads.close(); super.onDestroy(); }
+
     @Override protected void onDestroy() { if (screen != null) screen.close(); super.onDestroy(); }
     @Override public void onWindowFocusChanged(boolean f) { super.onWindowFocusChanged(f); if (f && screen != null) screen.focus(); }
     @Override public void onConfigurationChanged(android.content.res.Configuration c) { super.onConfigurationChanged(c); if (screen != null) screen.changed(); }

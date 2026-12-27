@@ -24,7 +24,7 @@ final class Ui {
     float x(int sx) { return sx / px; } float y(int sy) { return sy / px - top; }
     /** a tint over the whole picture, also beside a page that is narrower */
     void cover(float[] c, float a) { rect(0, -top, W, H + 2 * top, c, a); }
-    void begin() { fit(); n = 0; buf.clear(); bound = tex; g.glBindFramebuffer(GL20.GL_FRAMEBUFFER, 0); g.glViewport(0, 0, Gdx.graphics.getBackBufferWidth(), Gdx.graphics.getBackBufferHeight()); g.glDisable(GL20.GL_DEPTH_TEST); g.glDisable(GL20.GL_CULL_FACE); g.glEnable(GL20.GL_BLEND); g.glBlendFunc(GL20.GL_SRC_ALPHA, GL20.GL_ONE_MINUS_SRC_ALPHA); g.glUseProgram(prog); g.glUniform4f(lM, 2 / W, 2 / (H + 2 * top), top, 0); }
+    void begin() { fit(); n = 0; plates = 0; buf.clear(); bound = tex; g.glBindFramebuffer(GL20.GL_FRAMEBUFFER, 0); g.glViewport(0, 0, Gdx.graphics.getBackBufferWidth(), Gdx.graphics.getBackBufferHeight()); g.glDisable(GL20.GL_DEPTH_TEST); g.glDisable(GL20.GL_CULL_FACE); g.glEnable(GL20.GL_BLEND); g.glBlendFunc(GL20.GL_SRC_ALPHA, GL20.GL_ONE_MINUS_SRC_ALPHA); g.glUseProgram(prog); g.glUniform4f(lM, 2 / W, 2 / (H + 2 * top), top, 0); }
     void flush() { if (n == 0) return; buf.flip(); g.glUseProgram(prog); g.glActiveTexture(GL20.GL_TEXTURE0); g.glBindTexture(GL20.GL_TEXTURE_2D, bound); g.glBindVertexArray(vao); g.glBindBuffer(GL20.GL_ARRAY_BUFFER, vbo); g.glBufferSubData(GL20.GL_ARRAY_BUFFER, 0, buf.remaining() * 4, buf); g.glDrawArrays(GL20.GL_TRIANGLES, 0, n); g.glBindVertexArray(0); buf.clear(); n = 0; }
     void end() { flush(); g.glDisable(GL20.GL_BLEND); }
     void use(int t) { if (t != bound) { flush(); bound = t; } }
@@ -34,8 +34,11 @@ final class Ui {
     void icon(String s, float x, float y, float w, float h, float[] c, float a) { use(tex); int[] r = icon.get(s); quad(x, y, w, h, r[0] / 1024f, r[1] / 1024f, (r[0] + r[2]) / 1024f, (r[1] + r[3]) / 1024f, c, a); }
     void spun(String s, float cx, float cy, float w, float h, float ang, float[] c, float a) { use(tex); if (n > 17900) flush(); int[] r = icon.get(s); float co = (float) Math.cos(ang), si = (float) Math.sin(ang); for (int k = 0; k < 6; k++) { int q = k < 3 ? k : k == 3 ? 0 : k - 2; boolean e = q == 1 || q == 2, d = q > 1; float px = e ? w / 2 : -w / 2, py = d ? h / 2 : -h / 2; v(cx + px * co - py * si, cy + px * si + py * co, (e ? r[0] + r[2] : r[0]) / 1024f, (d ? r[1] + r[3] : r[1]) / 1024f, c, a); } }
     void rect(float x, float y, float w, float h, float[] c, float a) { icon("white", x, y, w, h, c, a); }
+    /** the panels drawn so far in this picture, so that a highlight can fit them */
+    final float[] plate = new float[160 * 4]; int plates;
     /** rounded panel from quarter discs and strips */
     void panel(float x, float y, float w, float h, float r, float[] c, float a) {
+        if (plates < 160) { int k = plates++ * 4; plate[k] = x; plate[k + 1] = y; plate[k + 2] = w; plate[k + 3] = h; }
         use(tex); r = Math.min(r, Math.min(w, h) / 2); int[] d = icon.get("dot"); float u = d[0] / 1024f, vv = d[1] / 1024f, s = d[2] / 2048f; quad(x, y, r, r, u, vv, u + s, vv + s, c, a); quad(x + w - r, y, r, r, u + s, vv, u + 2 * s, vv + s, c, a); quad(x, y + h - r, r, r, u, vv + s, u + s, vv + 2 * s, c, a); quad(x + w - r, y + h - r, r, r, u + s, vv + s, u + 2 * s, vv + 2 * s, c, a);
         rect(x + r, y, w - 2 * r, h, c, a); rect(x, y + r, r, h - 2 * r, c, a); rect(x + w - r, y + r, r, h - 2 * r, c, a);
     }
