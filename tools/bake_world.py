@@ -235,6 +235,44 @@ for a,b,kind in sorted(E2,key=lambda e:(0,1,2,0,3)[e[2]]):
 for s in NEW: w=1-ss(s['r'],s['r']+10,s['d']); b_=s['b']; w=np.where(onroad[b_]&(s['d']>s['r']*.8),0,w); h[b_]=h[b_]*(1-w)+s['y']*w
 for q,hh,k in ROADS: KM[k]+=np.hypot(*np.diff(q,axis=0).T).sum()/1000
 print('roads',round(time.time()-T0,1),len(ROADS),'pieces, km sealed %.1f gravel %.1f trail %.1f highway %.1f side track %.1f'%tuple(KM),'total %.1f'%sum(KM))
+# ==== third layer: the settlements of 0.7. Laid on last, so no older road, place or number changes; their roads go to the nearest road that can carry the goods.
+far=ndi.distance_transform_edt(~onroad)*C; keep_=ss(4,30,far); hs=ndi.gaussian_filter(h,6); gz,gx=np.gradient(hs,C); sl0=np.hypot(gx,gz); OLDR=len(ROADS); allq=np.vstack([r[0] for r in ROADS]); ally=np.concatenate([r[1] for r in ROADS]); KT=cKDTree(allq)
+# as PL, then kind of road for the way in and for the way out (None: only one way), and a side street: metres along the lane, how far to the right (below 0: left)
+PL3=[("Bridge town",2160,4440,6,88,128,0,64,0,1,(44,-92)),("Stilt village",2560,5790,6,80,70,1,46,1,4,None),("Pass village",3330,2560,6,60,72,1,44,1,2,None),("Sand wells",6330,5880,6,70,56,1,48,1,2,None),("Orchard village",4560,3560,6,20,78,0,50,0,1,None),("Sawyers hamlet",6330,2960,2,150,62,1,46,1,4,None),
+ ("Paddy farm",1960,4870,2,95,56,1,46,1,None,None),("Dairy farm",1760,3960,2,30,56,1,46,1,None,None),("West fuel",3420,4370,1,88,66,0,46,0,0,None),("Winter inn",5050,1010,7,95,34,2,32,2,None,None),("Bay campsite",3720,7230,7,85,40,2,36,2,None,None),("East quay",7400,4400,2,8,62,1,44,1,None,None)]
+NEW3=[]
+for n,sx,sz,k,ang_,hl,lk_,R_,*_ in PL3:
+    ix,iz=int(sx/C),int(sz/C); r=22; w=(slice(iz-r,iz+r),slice(ix-r,ix+r)); yy,xx=np.mgrid[-r:r,-r:r]; cost=ndi.uniform_filter(sl0,int(R_/C))[w]*8+np.hypot(xx,yy)*.02+(hs[w]<water[w]+1.2)*(2 if n=="Stilt village" else 6)+(hs[w]<2.)*9+(ld[w]<1.10)*9+np.clip((R_+30-far[w])/30,0,2)*4; j=np.unravel_index(cost.argmin(),cost.shape); sx,sz=(ix-r+j[1])*C,(iz-r+j[0])*C; st_=PL3[len(NEW3)][10]
+    a=np.radians(ang_); f=np.array([np.sin(a),np.cos(a)]); g_=np.array([f[1],-f[0]]); lane=np.array([sx,sz])+np.arange(-hl,hl+.1,2*hl/max(2,round(2*hl/6)))[:,None]*f; b_=box_(sx,sz,hl+R_+70); xb,zb=x[:,b_[1]],z[b_[0]]; U=(xb-sx)*f[0]+(zb-sz)*f[1]; V=(xb-sx)*g_[0]+(zb-sz)*g_[1]; d=np.hypot(U-np.clip(U,-hl,hl),V)
+    if st_: d=np.minimum(d,np.hypot(U-st_[0],V-np.clip(V,min(0,st_[1]),max(0,st_[1])))+14)
+    rd_,ri=KT.query([sx,sz]); y=float(np.median(samp(hs,lane))); y+=(ally[ri]-y)*float(ss(330,110,rd_)); y=max(y,float(samp(water,lane).max())+1.3,2.4)
+    w=(1-ss(R_*(.55 if n=="Stilt village" else 1),R_+(6 if n=="Stilt village" else 26+22*(k!=7)),d))*keep_[b_]; h[b_]=h[b_]*(1-w)+y*w; onroad[b_]|=d<12; NEW3.append(dict(b=b_,n=n,x=sx,z=sz,y=y,k=k,r=R_,d=d,f=f,hl=hl,ends=(lane[0],lane[-1]))); S.append([n,sx,sz,y,k]); ROADS.append((lane,np.full(len(lane),y),lk_)); P[n]=np.array([sx,sz])
+    if st_: q=np.array([sx,sz])+st_[0]*f+np.linspace(0,1,max(3,round(abs(st_[1])/6)+1))[:,None]*st_[1]*g_; ROADS.append((q,np.full(len(q),y),1 if lk_ else 0))
+    print(f'{n}: {sx:.0f},{sz:.0f} height {y:.1f}, moved the ground by {np.abs(y-hs[int(sz/C)-4:int(sz/C)+4,int(sx/C)-4:int(sx/C)+4]).max():.1f}, nearest road {rd_:.0f} m')
+NW.update({s['n']:s for s in NEW3}); free3=keep_*(h>water+.3)
+for n,u,v,hu,hv,k in [("Paddy farm",-10,90,58,34,3),("Paddy farm",20,-92,60,36,3),("Dairy farm",0,92,60,38,0),("Dairy farm",10,-92,56,36,2),("Orchard village",-10,96,60,34,0),("Orchard village",10,-96,60,34,0),("Bridge town",-70,112,46,34,2)]:
+    s=NW[n]; f=s['f']; cx_,cz_=s['x']+u*f[0]+v*f[1],s['z']+u*f[1]-v*f[0]; b_=box_(cx_,cz_,np.hypot(hu,hv)+30); xb,zb=x[:,b_[1]],z[b_[0]]; X=(xb-s['x'])*f[0]+(zb-s['z'])*f[1]-u; Z=(xb-s['x'])*f[1]-(zb-s['z'])*f[0]-v; e=np.minimum(hu-np.abs(X),hv-np.abs(Z)); FIELDS.append((b_,np.minimum(e,(far[b_]-8)),X,k)); w=ss(-22,2,e)*free3[b_]; h[b_]=h[b_]*(1-w*.8)+ndi.gaussian_filter(h[b_],8)*w*.8
+for s in NEW3: AV[s['b']]=np.maximum(AV[s['b']],s['d']<s['r'])
+old_=np.vstack([r[0] for r in ROADS[:OLDR]]); oky=np.concatenate([np.full(len(r[0]),r[2]) for r in ROADS[:OLDR]]); olh=np.concatenate([r[1] for r in ROADS[:OLDR]])
+for (n,sx,sz,k,ang_,hl,lk_,R_,in_,out_,st_) in PL3:
+    s=NW[n]; used_=None
+    for kind in (in_,out_):
+        if kind is None: continue
+        m_=np.isin(oky,{0:(0,3),1:(0,1,3),2:(0,1,2,3),4:(0,1,2,3,4)}[kind]); T_=old_[m_]; H_=olh[m_]; best=None
+        for e in (0,1):
+            if e==used_: continue
+            q=s['ends'][e]; o=(q-s['ends'][1-e])/np.hypot(*(q-s['ends'][1-e])); t=T_-q; L=np.hypot(*t.T); c=L*(1.5-(t@o)/np.maximum(L,1))+(L<20)*1e4+np.maximum(0,np.abs(H_-s['y'])-L*(.075,.10,.15,.05,.18)[kind])*30      # near, straight ahead, and not a wall to climb
+            if used_ is not None: c=c+(np.hypot(*(T_-hit_).T)<160)*1e3
+            j=c.argmin()
+            if best is None or c[j]<best[0]: best=(c[j],e,T_[j])
+        _,used_,hit_=best; p=route(s['ends'][used_],hit_,kind,True,True); q=densify(p,4.)
+        for _ in range(2): q[1:-1]=np.stack([ndi.gaussian_filter1d(q[:,k_],(5,4.5,3.5,5,3)[kind],mode='nearest') for k_ in(0,1)],1)[1:-1]
+        i=cKDTree(np.vstack([r[0] for r in ROADS])).query(hit_)[1]; yh=float(np.concatenate([r[1] for r in ROADS])[i]); made=lay(q,kind,s["y"],yh,n)
+        if made==0:                                 # too short for the way finder: straight across
+            e_=s['ends'][used_]; k_=max(3,int(np.hypot(*(hit_-e_))/6)+1); t=np.linspace(0,1,k_); seg=e_+t[:,None]*(hit_-e_); hh=s['y']+(yh-s['y'])*t*t*(3-2*t); hw=HW[kind]; sl,dq,iq=near(densify(seg,1.),60); fine=np.interp(np.linspace(0,1,len(densify(seg,1.))),t,hh); dh=np.abs(h[sl]-fine[iq]); wb=1-ss(hw+.8,hw+5+dh*1.15,dq); h[sl]=np.where(dq<1e3,h[sl]*(1-wb)+fine[iq]*wb,h[sl]); onroad[sl]|=dq<12; ROADS.append((seg,hh,kind)); made=np.hypot(*(hit_-e_)); print(f'   steepest {np.abs(np.diff(hh)).max()/np.hypot(*(seg[1]-seg[0]))*100:.0f}%')
+        print(f'   way of {n}, kind {kind}: {made:.0f} m to {hit_.round()}')
+for s in NEW3: w=(1-ss(s['r'],s['r']+10,s['d']))*keep_[s['b']]*(1 if s['n']!="Stilt village" else 0); b_=s['b']; w=np.where(onroad[b_]&(s['d']>s['r']*.8),0,w); h[b_]=h[b_]*(1-w)+s['y']*w
+NEW+=NEW3; assert len(S)<=64,"the save keeps one bit for each place"; print('settlements',round(time.time()-T0,1),len(ROADS),'pieces, %.1f km more'%sum(np.hypot(*np.diff(r[0],axis=0).T).sum()/1000 for r in ROADS[OLDR:]))
 # ---- ground
 solid=np.where(icem>0,np.maximum(h,LAKE_Y),h); gz,gx=np.gradient(solid,C); slope=np.degrees(np.arctan(np.hypot(gx,gz))); dep=np.maximum(0,water-h)
 rd=np.full((N,N),1e3,np.float32); rk=np.zeros((N,N),np.int8)

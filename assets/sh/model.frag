@@ -2,7 +2,7 @@ in vec3 vP,vN,vO; in vec4 vC,vX; layout(location=0) out vec4 oC;
 uniform vec4 uPaint; uniform vec4 uDirt; // mud, snow, wet, frost
 uniform vec4 uDust; // colour of the road dust, how much of it
 uniform vec4 uLampOn; // headlamps, brake, tail, reverse
-uniform float uNoSnow,uBar,uMask,uInMap,uTurn,uGlass; uniform vec4 uClip; uniform sampler2DArray uGA,uGN;
+uniform float uNoSnow,uBar,uMask,uInMap,uTurn,uGlass; uniform vec4 uClip; uniform sampler2DArray uGA,uGN; uniform mediump sampler2DArray uBd;
 #ifndef ROCK
 #ifndef INST
 uniform mat4 uM;
@@ -21,6 +21,25 @@ vec3 runs(vec2 p){vec2 g=p*vec2(24.,3.6);float c=floor(g.x),i=hash12(vec2(c,3.7)
   float x=fract(g.x)-.5-(h-.5)*.4-.10*sin(y*9.+i*6.),d=smoothstep(.20,.04,length(vec2(x,(f-.14)*1.9))),t=smoothstep(.10,.02,abs(x))*smoothstep(.12,.22,f)*(1.-f)*.6;
   vec2 b=fract(p*vec2(47.,41.)+h)-.5;float e=hash12(floor(p*vec2(47.,41.)+h)+11.),s=smoothstep(.30,.10,length(b))*step(.72,e)*.6;
   float on=step(h,.25+.7*uWx.x);return vec3(x*(d*5.+t*4.)*on+b.x*s*2.,((f-.14)*d*7.)*on+b.y*s*2.,max(max(d,t)*on,s))*min(1.,uWx.x*2.);}
+#ifndef SELF
+// what walls and roofs are made of, kinds 20 to 31: width of the picture in metres, and the colour of joints, rust and bare spots
+const float BT[12]=float[12](3.,2.16,2.,2.,3.,2.28,2.,1.92,2.,1.92,2.,2.);
+const vec3 BJ[12]=vec3[12](vec3(.27,.23,.19),vec3(.24,.21,.18),vec3(.33,.31,.28),vec3(.27,.26,.24),vec3(.10,.095,.085),vec3(.20,.075,.028),vec3(.060,.065,.030),vec3(.050,.050,.035),vec3(.10,.08,.04),vec3(.030,.022,.016),vec3(.30,.28,.24),vec3(.085,.080,.045));
+void wall(int m,vec3 ox,vec3 oy,vec3 no,vec3 no2,inout vec3 N,inout vec3 alb,inout float rough,inout float metal,inout float ao){
+  vec3 g=cross(ox,oy),an=abs(g)/max(length(g),1e-9);bool lie=an.y>.93,xs=an.x>an.z;float sl=lie?1.:1./max(.25,floor(sqrt(max(0.,1.-an.y*an.y))*16.+.5)/16.),k=1./BT[m];
+  vec2 q=lie?vO.xz:vec2(xs?vO.z:vO.x,-vO.y*sl),qx=lie?ox.xz:vec2(xs?ox.z:ox.x,-ox.y*sl),qy=lie?oy.xz:vec2(xs?oy.z:oy.x,-oy.y*sl);
+  mediump vec4 b=textureGrad(uBd,vec3(q*k,float(m)),qx*k,qy*k);
+  // turn its slope the way this wall stands
+  vec3 p1=dFdx(vP),p2=dFdy(vP),c2=cross(p2,N),c1=cross(N,p1),T=c2*qx.x+c1*qy.x,B=-(c2*qx.y+c1*qy.y);float iv=inversesqrt(max(max(dot(T,T),dot(B,B)),1e-20));float big=texture(uNoise,q*.043+.2).r,bare=smoothstep(.55,.68,big);vec2 st=(b.gb*2.-1.)*(m==0?mix(.45,1.,bare):m==5?.7:1.);N=normalize(N+(T*st.x+B*st.y)*iv*1.1);
+  float run=texture(uNoise,vec2(q.x*.55,q.y*.028)).g,up=lie||an.y>.3?1.:0.,mk=b.a;if(m<2)mk=mix(1.,mk,bare); // paint and plaster come off here and there, not everywhere
+  alb*=b.r*2.*mix(vec3(1.05,1.,.94),vec3(.94,1.,1.06),no.g)*(.80+.40*big);if(m==10||m==11||m==7)alb*=mix(vec3(1.12,1.,.84),vec3(.92,1.,1.10),smoothstep(.35,.65,b.r));
+  alb=mix(BJ[m]*(.5+b.r),alb,mk);metal*=mk;rough=mix(.92,clamp(rough+(b.r-.5)*-.15,.05,1.),mk);
+  float wash=(1.-up)*smoothstep(.50,.70,run)*(m==5?.22:.30);alb*=mix(vec3(1.),vec3(.62,.60,.56),wash);                                   // dark runs under edges where rain comes down
+  if(m==5)alb=mix(alb,vec3(.17,.065,.025)*(.6+b.r),smoothstep(.60,.72,run*.55+big*.5)*.75);                                              // sheets rust in runs
+  float foot=lie?0.:(1.-up)*(1.-smoothstep(.05,1.05,vO.y+(no.r-.5)*.9));alb=mix(alb,mix(vec3(.115,.085,.058),vec3(.060,.070,.030),no2.g)*(.55+.9*b.r),foot*.72);rough=mix(rough,.95,foot); // splashed earth and green near the ground
+  float moss=up*(m==5?0.:m==11?.6:1.)*smoothstep(.54,.68,big*.6+no2.b*.45-(b.r-.5)*.25);alb=mix(alb,vec3(.062,.074,.022)*(.5+b.r),moss*.55);rough=mix(rough,.95,moss);
+  alb=mix(alb,alb*1.10+.012,up*(1.-moss)*.6);ao*=mix(.62,1.,b.a);}
+#endif
 #endif
 void main(){
   if(uClip.y>.5&&(vP.y-uClip.x)*uClip.z<0.) discard;
@@ -28,7 +47,7 @@ void main(){
 #ifdef ROAD
   if(dot(N,V)<0.)N=-N;
 #endif
-  vec4 mb=mapB(vP.xz); float sun=mix(1.,mb.b,uInMap);
+  vec3 ox=dFdx(vO),oy=dFdy(vO); vec4 mb=mapB(vP.xz); float sun=mix(1.,mb.b,uInMap);
 #ifdef ROCK
   vec3 an=abs(N);vec2 q=an.y>.6?vO.xz:(an.x>an.z?vO.zy:vO.xy);vec4 ta=texture(uGA,vec3(q*.42,3.)),tn=texture(uGN,vec3(q*.42,3.));alb=ta.rgb*ta.rgb*1.05;rough=tn.z;
   {float rw=winW(vP.xz);vec4 g2=land4(vP.xz,2.,rw);float dry=smoothstep(.12,.5,g2.b),st=texture(uNoise,vec2(vP.y*.32,vO.x*.03)).r; // sandstone with its beds in the desert, moss on the shady tops in the woods
@@ -57,9 +76,12 @@ void main(){
       if(k==5)em=vec3(1.,.33,.02)*uLampOn.x*(.06+.28*gl)*cell;
       if(k==6)em=vec3(1.,.97,.92)*uLampOn.w*(.3+1.3*gl+core*8.)*cell;}
     coat=1.;}
+#ifndef SELF
+  if(k>=20&&k<32)wall(k-20,ox,oy,no,no2,N,alb,rough,metal,ao);
+#endif
   if(k==13)em=vec3(1.,.74,.42)*max(0.,uLitP.x)*9.;
   if(k==14&&uHC.r>0.){vec3 t=vP-uHP[0];float r2=dot(t,t),r=sqrt(r2);em+=alb*uHC*beam(t,r)*4./(6.+r2*.10)*max(dot(N,V),0.);}   // foil that throws lamp light back
-  if(k==8){em=vec3(1.,.52,.18)*2.6;}
+  if(k==8){float on=.10+.90*clamp(uLitP.x,0.,1.);vec2 r8=fract((abs(vN.x)>.6?vO.zy:vO.xy)*vec2(.9,1.));em=vec3(1.,.55,.21)*(.55+.45*r8.y)*1.25*on;alb=mix(vec3(.05,.06,.07),alb*.6,on);rough=.12;}
   if(k==11)em=vec3(.020,.046,.055)*step(.001,uLampOn.x);
   bool cabin=k>=10&&k<13; bool in_=k==2&&dot(N,V)<0.;if(in_)N=-N;
   // dirt climbs from the sills, snow sits on what faces up

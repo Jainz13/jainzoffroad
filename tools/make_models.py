@@ -9,7 +9,7 @@ ROOT=os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 M=dict(paint=(1,1,1,.32,.0,1,1), black=(.030,.031,.034,.62,0,0,1), rubber=(.022,.022,.024,.88,0,0,1), glass=(.02,.024,.028,.07,0,2,.55),
  chrome=(.62,.63,.65,.24,1,0,.8), steel=(.30,.31,.33,.42,1,0,1), dark=(.012,.012,.013,.9,0,0,.6), lamp=(.85,.88,.9,.12,0,3,.35), tail=(.45,.02,.015,.2,0,4,.4),
  amber=(.75,.27,.03,.2,0,5,.4), rev=(.8,.8,.8,.2,0,6,.4), bar=(.9,.92,.95,.12,0,7,.3), rim=(.40,.41,.43,.38,1,0,1), rimd=(.055,.056,.06,.42,.6,0,1), can=(.16,.19,.10,.55,0,0,1), red=(.42,.03,.02,.45,0,0,1),
- wood=(.21,.125,.07,.82,0,0,0), wood2=(.15,.09,.052,.86,0,0,0), snow=(.88,.92,.98,.75,0,9,0), window=(1.0,.62,.25,.4,0,8,0), stone=(.25,.25,.26,.85,0,0,0), can2=(.42,.46,.47,.5,.3,0,.7), blue=(.03,.09,.25,.4,0,0,.8), cut=(.45,.30,.16,.8,0,0,.3), tarp=(.10,.13,.16,.8,0,0,.8), canvas2=(.085,.095,.075,.78,0,10,0), canvas=(.30,.27,.2,.85,0,0,.9), roofm=(.10,.06,.05,.6,0,0,0), yellow=(.75,.5,.03,.5,0,0,.6),
+ wood=(.21,.125,.07,.82,0,0,0), wood2=(.15,.09,.052,.86,0,0,0), snow=(.88,.92,.98,.75,0,9,0), window=(1.0,.62,.25,.4,0,8,0), stone=(.25,.25,.26,.85,0,0,0), can2=(.42,.46,.47,.5,.3,0,.7), blue=(.03,.09,.25,.4,0,0,.8), cut=(.45,.30,.16,.8,0,0,.3), tarp=(.10,.13,.16,.8,0,0,.8), canvas2=(.085,.095,.075,.78,0,10,0), canvas=(.30,.27,.2,.85,0,0,.9), roofm=(.10,.06,.05,.6,0,27,0), yellow=(.75,.5,.03,.5,0,0,.6),
  leather=(.150,.066,.030,.52,0,10,0), leather2=(.050,.040,.034,.50,0,10,0), vinyl=(.115,.100,.078,.60,0,10,0), trim=(.040,.039,.039,.70,0,12,0), trim2=(.105,.098,.088,.80,0,12,0), dial=(.02,.025,.03,.2,0,11,0), silver=(.34,.35,.36,.38,.7,0,1), white=(.60,.59,.55,.34,0,0,1), rimw=(.50,.49,.45,.45,0,0,1))
 MI=list(M)
 def clear():
@@ -1359,7 +1359,7 @@ def rd_blocke():
 RD=(rd_raile,rd_railb,rd_wood,rd_woode,rd_woodb,rd_block,rd_blockb,rd_blocke,rd_lamp,rd_lamp2,rd_pole,rd_pylon,rd_wire,rd_wireh,rd_delin,rd_snowp,rd_rail,rd_median,rd_km,rd_board,rd_warn,rd_chev,rd_fence,rd_culv,rd_deck,rd_deckh,rd_pier,rd_para)
 
 # ---- the denser map: houses, farm, forest and harbour things. Front to +Y, origin on the ground. Few triangles, since a village shows many at once.
-MP_M=dict(leaf=(.075,.16,.035,.85,0,0,0), rice=(.22,.33,.06,.85,0,0,0), plaster=(.62,.57,.47,.85,0,0,0), clad=(.30,.36,.36,.7,0,0,0), tile=(.10,.115,.14,.6,.1,0,0), tilered=(.30,.095,.055,.7,0,0,0), straw=(.52,.40,.16,.9,0,0,0), rust=(.24,.10,.045,.85,.2,0,0), concrete=(.40,.39,.37,.88,0,0,0), film=(.55,.62,.62,.35,0,0,0))
+MP_M=dict(leaf=(.075,.16,.035,.85,0,0,0), rice=(.22,.33,.06,.85,0,0,0), plaster=(.62,.57,.47,.85,0,20,0), clad=(.30,.36,.36,.55,.2,25,0), tile=(.10,.115,.14,.6,0,26,0), tilered=(.30,.095,.055,.7,0,26,0), straw=(.52,.40,.16,.9,0,28,0), rust=(.24,.10,.045,.85,.2,0,0), concrete=(.40,.39,.37,.88,0,24,0), film=(.55,.62,.62,.35,0,0,0))
 for _k,_v in MP_M.items(): M[_k]=_v; MI.append(_k)
 # surfaces of buildings, agreed for 0.7: kinds 20 and up are drawn with their own pictures in model.frag
 BUILD=dict(b_plast=(.62,.58,.50,.85,0,20,.3),b_clad=(.42,.44,.42,.70,0,21,.3),b_cladr=(.36,.09,.06,.70,0,21,.3),b_cladb=(.14,.22,.30,.70,0,21,.3),b_cladw=(.70,.69,.64,.70,0,21,.3),b_brick=(.34,.14,.09,.88,0,22,.3),b_block=(.42,.41,.39,.90,0,23,.3),b_conc=(.40,.39,.37,.90,0,24,.3),b_corr=(.42,.44,.46,.45,.6,25,.4),b_corrr=(.36,.13,.08,.60,.2,25,.6),b_corrg=(.10,.20,.15,.55,.2,25,.4),b_tile=(.10,.11,.13,.55,0,26,.2),b_tiler=(.36,.13,.07,.65,0,26,.2),b_shing=(.19,.17,.15,.85,0,27,.2),b_thatch=(.36,.28,.14,.95,0,28,.2),b_plank=(.24,.16,.10,.85,0,29,.3),b_stone=(.33,.32,.30,.90,0,30,.3),b_pave=(.36,.35,.33,.90,0,31,.4))
@@ -1497,6 +1497,247 @@ def mp_dam():
 def mp_sock():
     cyl((0,0,0),(0,0,5.4),.06,'white',8); cyl((0,.05,5.1),(0,1.9,4.7),.32,'amber',10,.16,cap=False)
 MP=[('house',mp_house),('house2',mp_house2),('house3',mp_house3),('shop',mp_shop),('shrine',mp_shrine),('barn',mp_barn),('silo',mp_silo),('glasshouse',mp_glass),('watertower',mp_tower),('crane',mp_crane),('hangar',mp_hangar),('stack',mp_stack),('pipes',mp_pipes),('pipeline',mp_run),('wreck',mp_wreck),('boat',mp_boat),('jetty',mp_jetty),('wall',mp_wall),('fence',mp_fence),('lighthouse',mp_light),('crop',mp_crop),('corn',mp_corn),('bale',mp_bale),('adit',mp_adit),('rig',mp_rig),('stall',mp_stall),('scrap',mp_scrap),('belt',mp_belt),('weir',mp_dam),('sock',mp_sock)]
+
+# ---- the settlements of 0.7: buildings with porches, balconies, gutters and real windows. Front to +Y, origin on the ground, stone base reaching well below it. Every function also makes its plain far version (".lo").
+TW_M=dict(darkwin=(.035,.048,.060,.10,0,0,0), hedge=(.050,.115,.030,.90,0,0,0), signg=(.02,.15,.09,.55,0,0,0), signb=(.02,.06,.20,.55,0,0,0), awn=(.10,.24,.20,.80,0,0,0), cloth=(.72,.72,.70,.85,0,0,0), clothb=(.12,.22,.42,.85,0,0,0))
+for _k,_v in TW_M.items(): M[_k]=_v; MI.append(_k)
+FAR_=[False]; TW_N=[0]
+def tw_lit(p=.42): TW_N[0]+=1; return (TW_N[0]*.6180339+TW_N[0]//7*.31)%1<p
+def tw_bx(c,s,mat,rot=None): return box(c,s,mat,0,rot)
+def tw_dt(c,s,mat,rot=None):
+    """a small part, left out of the far version"""
+    if not FAR_[0]: box(c,s,mat,0,rot)
+def tw_win(x,y,z,w,h,ax='y',s=1,frame='white',lit=None,bars=(1,1),sill=True,shut=None):
+    """window with a frame that stands out, bars, a sill and maybe shutters; the pane sits back"""
+    lit=tw_lit() if lit is None else lit; pane='window' if lit else 'darkwin'
+    def b(u,v,o,a,c,t,m):
+        if ax=='y': box((x+u,y+s*o,z+v),(a,t,c),m,0)
+        else: box((x+s*o,y+u,z+v),(t,a,c),m,0)
+    if FAR_[0]: b(0,0,.01,w,h,.05,pane); return
+    b(0,0,.005,w,h,.02,pane)
+    for q in(-1,1): b(q*(w/2+.04),0,.045,.09,h+.18,.12,frame); b(0,q*(h/2+.045),.045,w,.09,.12,frame)
+    for i in range(bars[0]): b(-w/2+w*(i+1)/(bars[0]+1),0,.03,.045,h,.05,frame)
+    for i in range(bars[1]): b(0,-h/2+h*(i+1)/(bars[1]+1),.03,w,.04,.045,frame)
+    if sill: b(0,-h/2-.115,.10,w+.30,.06,.24,'b_conc')
+    if shut: [b(q*(w/2+.09+w*.25),0,.05,w*.5,h+.1,.05,shut) for q in(-1,1)]; [b(q*(w/2+.09+w*.25),v*h,.08,w*.42,.05,.02,'wood2') for q in(-1,1) for v in(-.3,.3)]
+def tw_door(x,y,z,mat='wood2',w=1.0,h=2.1,s=1,ax='y',lamp=True,light=True):
+    def b(u,v,o,a,c,t,m):
+        if ax=='y': box((x+u,y+s*o,z+v),(a,t,c),m,0)
+        else: box((x+s*o,y+u,z+v),(t,a,c),m,0)
+    b(0,h/2,.03,w,h,.07,mat)
+    if FAR_[0]: return
+    for q in(-1,1): b(q*(w/2+.05),h/2,.05,.10,h+.1,.14,'white')
+    b(0,h+.06,.05,w+.2,.12,.14,'white'); b(w*.38,h*.47,.09,.05,.16,.05,'steel'); b(0,.45,.075,w*.7,.5,.02,'wood'); b(0,h*.72,.07,w*.5,.45,.03,'window' if light else 'darkwin')
+    if lamp: b(w/2+.32,h*.92,.10,.14,.24,.16,'window'); b(w/2+.32,h*.92+.15,.10,.20,.05,.22,'black')
+def tw_gab(w,d,z,rise,roof,wall,over=.55,x=0,y=0,t=.14,turn=False,gut=True,barge='white',raf=True):
+    """gabled roof with ridge, boards at the ends, rafters and gutters; ridge along X, or along Y when turned"""
+    n=len(PARTS); W,D=(d,w) if turn else (w,d); ov=rise*over/(D/2); Y=D/2+over; X=W/2+over*.75
+    mp_roof(W,D,z,rise,roof,over,t); mp_gable(W,D,z,rise,wall)
+    if not FAR_[0]:
+        tw_bx((0,0,z+rise+t),(2*X+.04,.30,.12),'steel' if roof.startswith('b_corr') else 'roofm'); L=math.hypot(Y,rise+ov); a=math.atan2(rise+ov,Y)
+        for sx in(-1,1):
+            for sy in(-1,1): box((sx*(X-.02),sy*Y/2,z+(rise-ov)/2+t*.4),(.06,L,.24),barge,0,(-sy*a,0,0))
+        if raf:
+            for k in range(int(W/.9)+1):
+                q=-W/2+.1+k*(W-.2)/int(W/.9)
+                for sy in(-1,1): box((q,sy*(D/2+over*.5),z-ov*.5-.07),(.07,over*1.06,.11),'wood2',0,(-sy*a,0,0))
+        if gut:
+            for sy in(-1,1): cyl((-X,sy*(Y+.05),z-ov+.03),(X,sy*(Y+.05),z-ov+.03),.065,'steel',6); [tube([(q*(W/2-.12),sy*(Y+.05),z-ov),(q*(W/2-.12),sy*(D/2+.07),z-ov-.35),(q*(W/2-.12),sy*(D/2+.07),.15)],.04,'steel',5) for q in((-1,) if sy>0 else (1,))]
+    m=Matrix.Translation((x,y,0))@(Matrix.Rotation(math.pi/2,4,'Z') if turn else Matrix.Identity(4))
+    for o in PARTS[n:]: o.data.transform(m)
+def tw_base(w,d,h=.35,mat='b_stone',x=0,y=0,deep=2.2): tw_bx((x,y,(h-deep)/2),(w+.3,d+.3,h+deep),mat)
+def tw_step(x,y,h,w=1.5,n=2,mat='b_conc'):
+    for k in range(n): q=h*(n-k)/(n+1); tw_bx((x,y+.17+k*.32,q/2-.4),(w,.34,q+.8),mat)
+def tw_rail(a,b,z,h=.95,mat='wood',gap=.17):
+    """railing between two points on the floor plan"""
+    L=math.hypot(b[0]-a[0],b[1]-a[1]); al=abs(b[0]-a[0])>abs(b[1]-a[1]); c=((a[0]+b[0])/2,(a[1]+b[1])/2); sz=lambda q,t:(q,t) if al else (t,q)
+    if FAR_[0]: tw_bx((*c,z+h*.6),(*sz(L,.03),.5),mat); return
+    tw_bx((*c,z+h),(*sz(L+.06,.09),.07),mat); tw_bx((*c,z+.14),(*sz(L,.05),.06),mat); n=max(1,int(L/gap))
+    for i in range(1,n): t=i/n; tw_bx((a[0]+(b[0]-a[0])*t,a[1]+(b[1]-a[1])*t,z+h/2+.05),(.035,.035,h-.12),mat)
+def tw_porch(x,y,w,d,z,h,roof,floor='b_plank',mat='wood',rails=True,door=0,n=3):
+    """veranda in front of the wall at y: floor, posts, lean-to roof, railing with a gap at the door"""
+    tw_bx((x,y+d/2,z-.09),(w,d,.18),floor); tw_bx((x,y+d/2,z/2-.6),(w-.3,d-.3,z+.9),'b_stone'); box((x,y+d/2+.12,z+h+.16),(w+.5,d+.62,.09),roof,0,(-.17,0,0)); F=y+d-.12; X=[x-w/2+.1+(w-.2)*i/(n-1) for i in range(n)]
+    for q in X: tw_bx((q,F,z+h/2-.08),(.14,.14,h-.02),mat); [tw_dt((q+s*.2,F,z+h-.32),(.06,.08,.5),mat,(0,s*.75,0)) for s in(-1,1)]
+    tw_dt((x,F,z+h-.12),(w,.12,.16),mat)
+    if rails:
+        for a,b in((x-w/2+.1,x+door-.7),(x+door+.7,x+w/2-.1)):
+            if b-a>.5: tw_rail((a,F),(b,F),z)
+        for s in(-1,1): tw_rail((x+s*(w/2-.1),y+.1),(x+s*(w/2-.1),F),z)
+def tw_chim(x,y,z0,z1,mat='b_brick',s=.62): tw_bx((x,y,(z0+z1)/2),(s,s*.85,z1-z0),mat); tw_dt((x,y,z1),(s+.16,s*.85+.16,.12),'b_conc'); [tw_dt((x+q,y,z1+.16),(.17,.17,.28),'b_tiler') for q in(-.15,.15)]
+def tw_ac(x,y,z,s=1):
+    if FAR_[0]: return
+    box((x,y+s*.24,z),(.86,.34,.62),'white',.02); cyl((x-.1,y+s*.42,z),(x-.1,y+s*.43,z),.23,'black',10); tw_bx((x,y+s*.12,z-.36),(.7,.3,.05),'steel')
+def tw_dish(x,y,z):
+    if FAR_[0]: return
+    cyl((x,y,z-.5),(x,y,z),.03,'steel',5); cyl((x,y,z),(x+.1,y+.12,z+.05),.06,'white',12,.36,cap=False); cyl((x,y,z),(x+.24,y+.30,z+.08),.012,'steel',4)
+def tw_lean(x0,x1,y0,y1,z0,z1,wall,roof,base=True):
+    """an annexe with one sloping roof, high at x0"""
+    cx,cy=(x0+x1)/2,(y0+y1)/2; w,d=abs(x1-x0),abs(y1-y0); add([(x,y,z) for y in(y0,y1) for x,z in((x0,-2),(x1,-2),(x1,z1),(x0,z0))],[(0,1,2,3),(4,5,6,7),(0,1,5,4),(1,2,6,5),(2,3,7,6),(3,0,4,7)],wall); a=math.atan2(z0-z1,w); s=1 if x1>x0 else -1; box((cx+s*.2,cy,(z0+z1)/2+.08-.2*math.tan(a)),(math.hypot(w,z0-z1)+.5,d+.6,.10),roof,0,(0,s*a,0))
+def tw_house(wall,roof,trim='white',door='signb',w=8.6,d=6.8,up=True,balc=True,shut=None):
+    """two storeys, porch on the left, bay window, balcony above, chimney, side annexe"""
+    H=2.75; z=.45; T=z+H*(2 if up else 1); tw_base(w,d,z); tw_bx((0,0,z+(T-z)/2),(w,d,T-z),wall); tw_gab(w,d,T,1.9,roof,wall,barge=trim)
+    if up: tw_dt((0,0,z+H),(w+.12,d+.12,.20),trim)
+    [tw_dt((sx*(w/2-.02),sy*(d/2-.02),(T+z)/2),(.18,.18,T-z),trim) for sx in(-1,1) for sy in(-1,1)]
+    f=d/2; tw_door(-1.9,f,z,door); tw_porch(-1.9,f,4.0,1.7,z,2.35,roof,door=0); tw_step(-1.9,f+1.7,z)
+    tw_bx((2.1,f+.35,z+1.05),(2.5,.7,2.1),wall); box((2.1,f+.42,z+2.22),(2.8,.95,.12),roof,0,(-.2,0,0)); tw_win(2.1,f+.7,z+1.35,2.0,1.15,frame=trim,lit=True,bars=(2,1)); [tw_win(2.1+s*1.25,f+.36,z+1.35,.42,1.15,'x',s,trim,True,(0,1),False) for s in(-1,1)]
+    if up:
+        if balc: tw_bx((2.1,f+.55,z+H+.04),(3.2,1.1,.14),'b_plank'); tw_rail((.55,f+1.05),(3.65,f+1.05),z+H+.1,mat=trim); [tw_rail((q,f+.05),(q,f+1.05),z+H+.1,mat=trim) for q in(.55,3.65)]; tw_door(2.1,f,z+H+.1,'white',1.3,2.0,lamp=False); [tw_dt((q,f+.5,z+H-.3),(.1,.9,.1),trim,(.5,0,0)) for q in(.8,3.4)]
+        tw_win(-2.0,f,z+H+1.45,1.5,1.2,frame=trim,shut=shut); [tw_win(x,-f,z+H+1.45,1.1,1.1,'y',-1,trim,shut=shut) for x in(-2.4,.3,2.8)]; [tw_win(s*w/2,.4,z+H+1.45,1.2,1.1,'x',s,trim) for s in(-1,1)]
+    tw_win(-w/2,-1.,z+1.45,1.4,1.1,'x',-1,trim); [tw_win(x,-f,z+1.5,1.2,1.0,'y',-1,trim) for x in(-2.4,2.6)]; tw_door(.4,-f,z,'wood',.9,2.0,-1); tw_win(0,-f,T+.55,.8,.7,'y',-1,trim) if 0 else None
+    [tw_win(s*w/2,0,T+.55,.8,.75,'x',s,trim,sill=False) for s in(-1,1)]; tw_chim(w*.28,-1.1,T,T+2.5); tw_ac(-3.4,-f,z+.6,-1); tw_dish(w/2-.3,-f+.5,T+.9)
+    tw_lean(w/2,w/2+2.2,-f+.3,.6,2.7,2.1,'b_plank',roof); tw_dt((w/2+1.1,.63,1.2),(1.1,.06,1.9),'wood2'); tw_dt((w/2+1.9,1.0,.5),(.5,.6,.9),'can2')
+def tw_town(): tw_house('b_cladw','b_tile','white','signb',shut='signb')
+def tw_townb(): TW_N[0]+=3; tw_house('b_plast','b_tiler','wood','red',9.2,6.6)
+def tw_townc(): TW_N[0]+=5; tw_house('b_brick','b_shing','white','signg',8.2,7.0,True,False)
+def tw_cott(wall='b_clad',roof='b_shing',trim='white',door='red'):
+    """low cottage with a crossing gable and a porch"""
+    w,d,z,H=9.2,6.0,.4,2.6; f=d/2; tw_base(w,d,z); tw_bx((0,0,z+H/2),(w,d,H),wall); tw_gab(w,d,z+H,1.9,roof,wall,barge=trim); tw_base(3.4,2.,z,x=2.5,y=f+.8); tw_bx((2.5,f+.9,z+H/2),(3.4,1.9,H),wall); tw_gab(3.4,3.8,z+H,1.35,roof,wall,.4,2.5,f,turn=True,gut=False,barge=trim)
+    tw_win(2.5,f+1.85,z+1.45,1.7,1.25,frame=trim,lit=True,bars=(2,1),shut=door); tw_win(2.5,f+1.85,z+H+.5,.6,.55,frame=trim,sill=False); tw_door(-.6,f,z,door); tw_porch(-1.7,f,4.6,1.6,z,2.25,roof,door=1.1); tw_step(-.6,f+1.6,z); tw_win(-2.9,f,z+1.45,1.3,1.1,frame=trim)
+    [tw_win(s*w/2,-.3,z+1.45,1.2,1.1,'x',s,trim) for s in(-1,1)]; [tw_win(x,-f,z+1.5,1.1,1.,'y',-1,trim) for x in(-3,-.4,2.6)]; tw_chim(-2.6,-.9,z+H,z+H+2.7,'b_stone'); tw_bx((-w/2-.35,-1.6,.8),(.6,1.6,1.9),'wood'); tw_ac(1.2,-f,1.0,-1); tw_dish(-w/2+.4,-1.9,z+H+1.4)
+def tw_cottb(): TW_N[0]+=2; tw_cott('b_cladb','b_tile','white','wood2')
+def tw_north(wall='b_plank',roof='b_shing',trim='wood2',door='red'):
+    """timber house with a steep roof and deep eaves for heavy snow, logs under the eaves, drying loft"""
+    w,d,z,H=7.4,7.6,.7,2.6; f=d/2; tw_base(w,d,z); tw_bx((0,0,z+H/2),(w,d,H),wall); tw_gab(w,d,z+H,4.1,roof,wall,.95,turn=True,barge=trim); T=z+H
+    [tw_dt((sx*(w/2+.02),sy*(f+.02),z+H/2),(.24,.24,H),trim) for sx in(-1,1) for sy in(-1,1)]; tw_dt((0,f+.03,T+.05),(w+.2,.12,.24),trim); tw_door(-.2,f,z,door); tw_win(-2.3,f,z+1.4,1.2,1.1,frame=trim,lit=True,shut='signg'); tw_win(2.1,f,z+1.4,1.2,1.1,frame=trim,shut='signg')
+    tw_bx((0,f+.65,T+.12),(5.6,1.3,.14),'b_plank'); tw_rail((-2.7,f+1.22),(2.7,f+1.22),T+.2,mat=trim,gap=.24); [tw_rail((q,f+.05),(q,f+1.22),T+.2,mat=trim,gap=.24) for q in(-2.7,2.7)]; [tw_bx((q,f+1.2,(z+T)/2+.2),(.17,.17,H+.4),trim) for q in(-2.7,2.7)]; tw_door(0,f,T+.2,'wood',.9,1.9,lamp=False); [tw_win(q,f,T+1.4,.7,.8,frame=trim,sill=False) for q in(-1.35,1.35)]
+    tw_bx((0,f+.7,z-.1),(5.8,1.4,.16),'b_plank'); tw_step(-.2,f+1.4,z,n=3); [tw_win(s*w/2,q,z+1.4,1.1,1.,'x',s,trim) for s in(-1,1) for q in(-2,1.2)]; tw_win(0,-f,z+1.4,1.4,1.,'y',-1,trim); tw_win(0,-f,T+1.3,.9,.9,'y',-1,trim,sill=False); tw_chim(1.4,-1.4,T+1.,T+5.0,'b_stone',.8)
+    if FAR_[0]: tw_bx((-w/2-.45,0,.9),(.6,4.6,1.5),'wood')
+    else: [cyl((-w/2-.75,-2.2+i*.31+(k%2)*.15,.35+k*.27),(-w/2-.15,-2.2+i*.31+(k%2)*.15,.35+k*.27),.14,'cut' if (i+k)%3 else 'wood',6) for k in range(5) for i in range(14)]
+def tw_northb(): TW_N[0]+=4; tw_north('b_cladr','b_corr','white','wood2')
+def tw_coast(wall='b_plast',roof='b_tile'):
+    """harbour house on a sea wall base, with a boat shed built on and nets on the rail"""
+    w,d,z,H=7.4,6.4,.6,2.7; f=d/2; T=z+H; tw_base(w,d,z); tw_bx((0,0,z+H/2),(w,d,H),wall); tw_bx((-1.1,-.3,T+1.2),(w*.66,d*.8,2.4),wall); tw_gab(w*.66,d*.8,T+2.4,1.25,roof,wall,.6,-1.1,-.3); box((1.3,0,T+.35),(w+.0,d+1.1,.12),roof,0,(0,.13,0)); tw_dt((0,f+.02,z+.35),(w,.06,.7),'b_plank')
+    tw_door(1.6,f,z,'signb'); box((1.6,f+.7,z+2.4),(2.2,1.4,.09),roof,0,(-.2,0,0)); [tw_bx((q,f+1.25,z+1.1),(.11,.11,2.2),'wood') for q in(.65,2.55)]; tw_step(1.6,f+.2,z,1.8,3); tw_win(-1.6,f,z+1.45,1.9,1.2,frame='wood',lit=True,bars=(3,1)); [tw_win(q,d*.4-.3,T+1.35,1.1,1.05,frame='wood',shut='signb') for q in(-2.4,.2)]; tw_win(-w/2,0,z+1.45,1.3,1.1,'x',-1,'wood'); tw_win(-1.1-w*.33,-.3,T+1.3,1.1,1.,'x',-1,'wood'); [tw_win(q,-f,z+1.5,1.1,1.,'y',-1,'wood') for q in(-2,1)]; tw_ac(-.6,-f,z+.5,-1); tw_ac(2.6,-f,z+1.6,-1)
+    tw_bx((w/2+2.,-.2,1.35),(4.,5.4,4.2),'b_corr'); tw_gab(4.,5.4,3.45,1.0,'b_corrr','b_corr',.35,w/2+2.,-.2,turn=True,gut=False,raf=False); tw_bx((w/2+2.,2.53,1.35),(3.1,.06,2.5),'dark'); [tw_dt((w/2+2.+s*1.75,2.62,1.35),(.5,.08,2.6),'b_plank') for s in(-1,1)]; add([(w/2+2+q*a,y,h) for y,a,h in((1.2,.8,.9),(3.6,.72,.95),(4.7,.05,1.15)) for q in(-1,1)]+[(w/2+2,y,.3) for y in(1.2,3.6,4.5)],[(0,1,3,2),(2,3,5,4),(0,2,7,6),(1,3,7,6),(2,4,8,7),(3,5,8,7)],'red'); tw_chim(-2.6,-1.4,T+2.4,T+4.5)
+def tw_coastb(): TW_N[0]+=6; tw_coast('b_cladw','b_tiler')
+def tw_farm():
+    """farmhouse under thatch with a long veranda"""
+    w,d,z,H=11.,7.,.55,2.5; f=d/2; T=z+H; tw_base(w,d,z); tw_bx((0,0,z+H/2),(w,d,H),'b_plast'); add([(sx*a,sy*b,h) for h,a,b in((T-.35,w/2+1.2,f+1.2),(T+2.7,w/2-1.0,.35),(T+3.05,w/2-1.2,.0)) for sx,sy in((-1,-1),(1,-1),(1,1),(-1,1))],[(0,1,5,4),(1,2,6,5),(2,3,7,6),(3,0,4,7),(4,5,9,8),(5,6,10,9),(6,7,11,10),(7,4,8,11),(0,1,2,3)],'b_thatch'); tw_bx((0,0,T-.33),(w+2.42,2*f+2.42,.26),'b_thatch'); tw_bx((0,0,T+3.05),(w-1.6,.5,.35),'b_thatch'); [tw_dt((q,0,T+3.2),(.12,1.0,.14),'wood2',(0,0,0)) for q in np.linspace(-4.2,4.2,8)]
+    [tw_dt((q,f+.02,z+H/2),(.16,.08,H),'wood2') for q in np.linspace(-w/2+.1,w/2-.1,7)]; tw_dt((0,f+.02,z+1.0),(w,.07,.12),'wood2'); tw_bx((0,f+.75,z-.08),(w,1.5,.16),'b_plank'); [tw_bx((q,f+1.35,(z+T)/2-.4),(.16,.16,H+1.0),'wood') for q in np.linspace(-w/2+.15,w/2-.15,5)]; tw_step(0,f+1.5,z); tw_door(0,f,z,'wood2',1.5,2.0); [tw_win(q,f,z+1.4,1.6,1.1,frame='wood',lit=q<0,bars=(3,2)) for q in(-3.6,3.6)]; [tw_win(s*w/2,0,z+1.4,1.3,1.,'x',s,'wood') for s in(-1,1)]; [tw_win(q,-f,z+1.4,1.1,1.,'y',-1,'wood') for q in(-3.4,0,3.4)]; tw_dt((3.2,f+.7,z+.2),(1.5,.4,.4),'wood'); [cyl((-4.6+i*.45,f+1.1,z),(-4.6+i*.45,f+1.1,z+.38),.17,('b_tiler','can2','b_tiler')[i],8) for i in range(3) if not FAR_[0]]; tw_chim(2.2,-1.2,T+1,T+3.7,'b_stone')
+def tw_dune(wall='b_plast',cloth='red'):
+    """flat roofed block house with parapet, awning, roof tank and an outside stair"""
+    w,d,z,H=8.4,7.2,.3,3.1; f=d/2; T=z+H; tw_base(w,d,z,'b_block'); tw_bx((0,0,z+H/2),(w,d,H),wall); [tw_bx((0,s*(f-.1),T+.3),(w,.2,.6),wall) for s in(-1,1)]; [tw_bx((s*(w/2-.1),0,T+.3),(.2,d-.4,.6),wall) for s in(-1,1)]; tw_dt((0,0,T+.03),(w-.3,d-.3,.05),'b_conc'); [tw_dt((q,f+.14,T-.35),(.14,.5,.14),'wood2') for q in np.linspace(-3.6,3.6,9)]
+    tw_bx((-1.9,-1.2,T+1.2),(3.6,3.8,2.4),wall); tw_bx((-1.9,-1.2,T+2.45),(3.9,4.1,.16),'b_conc'); tw_win(-1.9,.7,T+1.4,1.2,.9,frame='wood'); tw_door(-.75,.7,T+.05,'signb',.85,1.95,lamp=False); cyl((2.7,-2.1,T+.5),(2.7,-2.1,T+1.9),.75,'black' if not FAR_[0] else 'can2',12); [tw_dt((2.7+a*.6,-2.1+b*.6,T+.3),(.1,.1,.5),'steel') for a in(-1,1) for b in(-1,1)]
+    tw_door(.6,f,z,'signb',1.1,2.2); tw_step(.6,f,z,1.7,1); box((-.2,f+1.15,z+2.62),(6.6,2.3,.05),cloth,0,(-.16,0,0)); [tw_dt((-3.05+i*1.14,f+1.15,z+2.65),(.55,2.3,.05),'white',(-.16,0,0)) for i in range(6)]; [cyl((q,f+2.2,-1),(q,f+2.2,z+2.42),.05,'steel',6) for q in(-3.3,-.2,2.9)]; tw_win(-2.3,f,z+1.65,1.3,1.1,frame='wood',lit=True,shut='wood2'); tw_win(2.9,f,z+1.65,.9,1.1,frame='wood',shut='wood2'); [tw_win(-w/2,q,z+1.9,.8,.8,'x',-1,'wood') for q in(-1.8,1.4)]; [tw_win(q,-f,z+1.9,.8,.8,'y',-1,'wood') for q in(-2.5,0,2.5)]
+    n=9; [tw_bx((w/2+.55,-2.9+i*.55,(T)*(i+1)/n/2-.3),(1.1,.55,T*(i+1)/n+.6),wall) for i in range(n)] if not FAR_[0] else tw_bx((w/2+.55,0,T/2),(1.1,5,T*.6),wall); tw_dt((-3.2,f+.6,z+.25),(1.6,.5,.45),'wood'); tw_ac(-3.,-f,z+.7,-1); tw_dish(1.2,2.2,T+1.1)
+def tw_duneb(): TW_N[0]+=3; tw_dune('b_block','awn')
+def tw_stilt(wall='b_plank',roof='b_corr'):
+    """fisher's house on posts above the marsh, with a deck all round, ladder, nets and a boat below"""
+    z,H=2.3,2.5; w,d=7.,5.6; f=d/2; [cyl((x,y,-3),(x,y,z),.14,'wood2',7) for x in(-4.1,-1.4,1.4,4.1) for y in(-3.2,0,4.4)]; [tw_dt((x,.6,z-.5),(.08,8.6,.12),'wood2',(.25*s,0,0)) for x in(-4.1,4.1) for s in(-1,1)]; tw_bx((0,.6,z),(9.,8.2,.2),'b_plank'); tw_bx((0,0,z+.1+H/2),(w,d,H),wall); T=z+.1+H; tw_gab(w,d,T,1.7,roof,wall,.7,barge='wood2')
+    tw_rail((-4.4,4.6),(-1.2,4.6),z+.1); tw_rail((.4,4.6),(4.4,4.6),z+.1); [tw_rail((s*4.4,-3.4),(s*4.4,4.6),z+.1) for s in(-1,1)]; box((0,f+1.0,T-.12),(6.6,2.1,.08),roof,0,(-.16,0,0)); [tw_bx((q,f+1.85,z+1.2),(.11,.11,2.3),'wood') for q in(-3.1,0,3.1)]; tw_door(-.4,f,z+.1,'signg'); tw_win(-2.3,f,z+1.5,1.3,1.,frame='white',lit=True); tw_win(2.,f,z+1.5,1.5,1.,frame='white'); [tw_win(s*w/2,0,z+1.5,1.2,1.,'x',s,'white') for s in(-1,1)]; [tw_win(q,-f,z+1.5,1.,.9,'y',-1,'white') for q in(-1.9,1.9)]
+    n=8; [tw_dt((-.4,4.7+i*.33,z-.12-i*.29),(1.4,.30,.08),'b_plank') for i in range(n)]; [box((-.4+s*.72,5.85,z-1.15),(.08,3.5,.22),'wood2',0,(-.72,0,0)) for s in(-1,1)]; [cyl((-2.8+i*.8,4.72,z+.45),(-2.8+i*.8,4.86,z+.45),.24,('red','white','amber')[i%3],10) for i in range(3) if not FAR_[0]]; tw_dt((3.,4.68,z+.65),(1.9,.05,.8),'awn'); cyl((2.4,-1.4,T+.8),(2.4,-1.4,T+2.6),.11,'steel',7); tw_dish(-w/2+.4,1.2,T+1.2); cyl((-4.7,-2.4,z+.1),(-4.7,-2.4,z+1.4),.5,'can2',10) if not FAR_[0] else None
+def tw_stiltb(): TW_N[0]+=5; tw_stilt('b_cladb','b_thatch')
+def tw_shophouse(wall='b_plast',cloth='awn',sign='signg',top='b_clad'):
+    """shop below, home above: wide panes, awning, hanging sign, balcony with washing, tank on the flat roof"""
+    w,d,H,z=8.4,9.,3.3,.22; f=d/2; T=z+H+2.9; tw_base(w,d,z,'b_conc'); tw_bx((0,-.2,z+H/2),(w,d-.4,H),wall); tw_bx((0,-.0,z+H+1.45),(w,d,2.9),top); tw_bx((0,0,T+.2),(w+.25,d+.25,.4),'b_conc'); [tw_bx((s*(w/2-.2),f-.05,z+H/2),(.42,.5,H),wall) for s in(-1,1)]; tw_dt((0,f,z+H+.02),(w+.1,.3,.24),'b_conc')
+    tw_bx((0,f-.36,.65),(w-.8,.12,.75),'b_plank'); [tw_win(q,f-.4,z+1.75,1.75,1.7,frame='wood2',lit=True,bars=(0,0),sill=False) for q in(-2.9,-.95)]; tw_win(3.0,f-.4,z+1.75,1.35,1.7,frame='wood2',lit=True,bars=(0,0),sill=False); tw_door(1.35,f-.4,z,'wood',1.25,2.4,lamp=False); tw_bx((0,f+.14,z+2.95),(6.4,.12,.62),sign); tw_dt((0,f+.12,z+2.95),(6.6,.10,.74),'white')
+    box((0,f+.95,z+2.45),(w-.4,1.9,.05),cloth,0,(-.24,0,0)); [tw_dt((-3.5+i*1.0,f+.95,z+2.48),(.48,1.9,.05),'white',(-.24,0,0)) for i in range(8)]; tw_dt((0,f+1.86,z+2.1),(w-.4,.04,.24),cloth); [tw_dt((s*(w/2-.3),f+.9,z+2.2),(.04,1.8,.04),'steel') for s in(-1,1)]
+    tw_bx((-1.6,f+.55,z+H+.12),(4.4,1.1,.14),'b_conc'); tw_rail((-3.75,f+1.05),(.55,f+1.05),z+H+.2,mat='steel'); [tw_rail((q,f),(q,f+1.05),z+H+.2,mat='steel') for q in(-3.75,.55)]; tw_door(-2.7,f,z+H+.2,'white',.9,2.0,lamp=False); tw_win(-.8,f,z+H+1.5,1.4,1.15,frame='white'); tw_win(2.5,f,z+H+1.5,1.5,1.2,frame='white',lit=True); [tw_dt((-3.2+i*.62,f+.98,z+H+1.45),(.5,.03,.6),('cloth','clothb','cloth','red')[i]) for i in range(4)]; tw_dt((-2.2,f+.98,z+H+1.77),(3.2,.02,.02),'black')
+    [tw_win(s*w/2,q,z+H+1.5,1.1,1.1,'x',s,'white') for s in(-1,1) for q in(-2.4,1.6)]; [tw_win(q,-f,z+H+1.5,1.1,1.,'y',-1,'white') for q in(-2.4,0,2.4)]; tw_door(2.6,-f,z,'steel',1.,2.1,-1); tw_ac(-2.,-f,1.1,-1); tw_ac(.3,-f,z+H+.5,-1); cyl((2.2,-2,T+.7),(2.2,-2,T+2.1),.8,'can2',12); [tw_dt((2.2+a*.6,-2+b*.6,T+.5),(.09,.09,.6),'steel') for a in(-1,1) for b in(-1,1)]; tw_dt((-2,-1.5,T+.8),(1.6,1.2,.9),'steel'); tw_dish(-3.4,3.2,T+1.1)
+    tw_dt((w/2+.02,f+.55,z+H+.9),(.08,.9,.9),'white'); tw_dt((w/2+.02,f+.55,z+H+.9),(.12,.76,.76),sign); [tw_dt((-3.4+i*.75,f+.35,.42),(.62,.5,.4),'wood') for i in range(3)]; [tw_dt((-3.4+i*.75,f+.35,.66),(.52,.4,.12),('red','amber','leaf')[i]) for i in range(3)]
+def tw_shopb(): TW_N[0]+=2; tw_shophouse('b_brick','red','signb','b_brick')
+def tw_shopc(): TW_N[0]+=6; tw_shophouse('b_cladw','clothb','wood2','b_plast')
+def tw_inn():
+    """roadside inn: long two storey house, gallery along the upper rooms, lit porch, big chimney"""
+    w,d,z,H=15.,7.6,.45,2.8; f=d/2; T=z+2*H; tw_base(w,d,z); tw_bx((0,0,z+H/2),(w,d,H),'b_stone'); tw_bx((0,0,z+H*1.5),(w,d,H),'b_plank'); tw_gab(w,d,T,2.6,'b_tile','b_plank',.8,barge='wood2'); tw_bx((0,f+.8,z+H),(w,1.6,.16),'b_plank'); q_=np.linspace(-w/2+.15,w/2-.15,6)
+    [tw_bx((q,f+1.5,T/2-.2),(.18,.18,T+.2),'wood') for q in q_]; tw_rail((-w/2+.1,f+1.5),(w/2-.1,f+1.5),z+H+.08,gap=.25); box((0,f+1.0,T-.1),(w+.8,2.2,.1),'b_tile',0,(-.2,0,0)); tw_bx((0,f+.8,z-.09),(w,1.6,.18),'b_plank'); tw_step(0,f+1.6,z,2.6); tw_door(0,f,z,'signg',1.7,2.2); [tw_win(q,f,z+1.45,1.7,1.35,frame='white',lit=True,bars=(2,1)) for q in(-5.6,-3.1,3.1,5.6)]
+    for i,q in enumerate((-6,-3,0,3,6)): tw_door(q-.6,f,z+H+.08,'wood2',.85,2.0,lamp=i%2==0,light=i%3==0); tw_win(q+.7,f,z+H+1.45,.95,1.1,frame='white')
+    [tw_win(q,-f,z+1.5+H*k,1.2,1.1,'y',-1,'white') for q in(-5.5,-2,2,5.5) for k in(0,1)]; [tw_win(s*w/2,q,z+1.5+H*k,1.1,1.1,'x',s,'white') for s in(-1,1) for q in(-1.8,1.4) for k in(0,1)]; tw_chim(-4.6,-1.4,T,T+4.1,'b_stone',1.0); tw_bx((0,f+2.42,z+2.72),(4.2,.1,.6),'signg'); box((0,f+2.1,z+3.1),(4.8,1.2,.1),'b_tile',0,(-.25,0,0)); [tw_bx((s*2.1,f+2.45,z+1.2),(.16,.16,3.2),'wood') for s in(-1,1)]; [tw_ac(q,-f,z+.5,-1) for q in(-3.7,3.7)]; tw_dt((4.4,f+1.1,z+.3),(2.,.45,.08),'wood'); [tw_dt((4.4+s*.8,f+1.1,z+.14),(.08,.4,.3),'wood') for s in(-1,1)]
+def tw_gar():
+    """workshop with two bays, one door up: a lift, tool wall and tyres inside"""
+    w,d,H=12.,8.4,4.2; f=d/2; tw_base(w,d,.08,'b_conc'); [tw_bx((s*(w/2-.1),0,H/2),(.2,d,H),'b_block') for s in(-1,1)]; tw_bx((0,-f+.1,H/2),(w-.4,.2,H),'b_block'); tw_bx((0,0,.06),(w-.3,d-.2,.1),'b_conc'); [tw_bx((q,f-.12,1.65),(t,.24,3.3),'b_block') for q,t in((-w/2+.4,.8),(0,.7),(w/2-1.5,3.))]; tw_bx((0,f-.12,3.75),(w,.24,.95),'b_corr'); tw_bx((0,0,H+.12),(w-.05,d-.05,.1),'dark'); box((0,.1,H+.42),(w+.7,d+1.,.12),'b_corr',0,(.045,0,0)); tw_dt((0,f+.62,H+.65),(w+.7,.06,.3),'red')
+    tw_bx((1.65,f-.3,1.65),(2.6,.06,3.2),'b_corrg'); tw_bx((-2.95,f-.6,3.2),(4.2,.7,.5),'steel'); tw_door(w/2-1.7,f,.08,'signb'); tw_win(w/2-.55,f,1.7,.7,1.,frame='white',lit=True); tw_bx((-1.6,f+.06,3.85),(6.,.1,.62),'signb')
+    if not FAR_[0]:
+        tw_bx((-3,-f+.35,.95),(4.6,.6,.9),'red'); tw_bx((-3,-f+.35,1.43),(4.7,.7,.06),'steel'); tw_bx((-3,-f+.24,2.3),(4.4,.05,1.2),'wood'); [tw_bx((-4.8+i*.42,-f+.29,2.3+(i%3-1)*.25),(.06,.04,.45),'steel') for i in range(10)]; [tw_bx((-3+s*1.45,-.2,1.5),(.3,.45,2.9),'yellow') for s in(-1,1)]; box((-3,-.2,1.75),(1.6,3.6,.75),'blue',.12); box((-3,-.5,2.3),(1.45,1.9,.6),'darkwin',.12); [cyl((-3+s*.7,y,1.3),(-3+s*.9,y,1.3),.36,'rubber',12) for s in(-1,1) for y in(-1.4,1.)]; tw_bx((-3,0,H-.02),(1.8,.25,.08),'window')
+        [cyl((w/2+.55,1.8-j*.9,i*.24),(w/2+.55,1.8-j*.9,.22+i*.24),.40,'rubber',12) for j in range(3) for i in range(4-j)]; [cyl((-w/2-.5,q,0),(-w/2-.5,q,.9),.29,'signb' if q<0 else 'red',10) for q in(-1.2,-.5,.4)]; tw_ac(w/2-2.5,-f,2.8,-1); cyl((3,-2,H+.4),(3,-2,H+1.3),.2,'steel',8)
+    else: tw_bx((-3,-.2,1.5),(3.,3.6,2.),'dark')
+def tw_clock(x,y,z,r,ax=(0,1)):
+    n=(ax[0],ax[1]); cyl((x,y,z),(x+n[0]*.06,y+n[1]*.06,z),r*1.12,'wood2',20 if not FAR_[0] else 8); cyl((x+n[0]*.05,y+n[1]*.05,z),(x+n[0]*.09,y+n[1]*.09,z),r,'window' if 0 else 'white',20 if not FAR_[0] else 8)
+    if FAR_[0]: return
+    t=(-n[1],n[0]); P_=lambda a,q,o:(x+n[0]*o+t[0]*math.sin(a)*q,y+n[1]*o+t[1]*math.sin(a)*q,z+math.cos(a)*q)
+    for k in range(12): cyl(P_(k*math.pi/6,r*.78,.10),P_(k*math.pi/6,r*.93,.10),.028,'black',4)
+    cyl(P_(0,0,.11),P_(-1.0,r*.5,.11),.04,'black',4); cyl(P_(0,0,.12),P_(2.1,r*.78,.12),.028,'black',4)
+def tw_hall():
+    """town hall: five windows wide, columns at the door, clock tower"""
+    w,d,z,H=16.,9.,.8,3.3; f=d/2; T=z+2*H; tw_base(w,d,z); tw_bx((0,0,z+H),(w,d,2*H),'b_plast'); tw_gab(w,d,T,2.3,'b_tiler','b_plast',.6,barge='b_conc'); tw_dt((0,0,z+H),(w+.2,d+.2,.22),'b_conc'); [tw_dt((sx*(w/2-.1),sy*(f-.1),z+H),(.5,.5,2*H),'b_stone') for sx in(-1,1) for sy in(-1,1)]; tw_bx((0,f+.9,z/2-.6),(6.,1.8,z+1.2),'b_stone'); tw_step(0,f+1.8,z,5.,4,'b_stone'); [cyl((q,f+1.4,z),(q,f+1.4,z+H),.2,'white',10) for q in(-2.4,-.9,.9,2.4)]; tw_bx((0,f+.95,z+H+.12),(5.8,1.9,.3),'b_conc'); tw_rail((-2.8,f+1.8),(2.8,f+1.8),z+H+.27,mat='white')
+    tw_bx((0,f+.95,z+H-.25),(4.6,1.95,.5),'signb'); tw_door(0,f,z,'wood2',1.8,2.5,lamp=True); tw_door(0,f,z+H+.27,'white',1.4,2.1,lamp=False); [tw_win(q,f,z+1.75+H*k,1.3,1.75,frame='white',bars=(1,2),lit=(k==0 and abs(q)<5) or None) for q in(-6.2,-3.9,3.9,6.2) for k in(0,1)]; [tw_win(q,-f,z+1.75+H*k,1.2,1.6,'y',-1,'white') for q in(-6,-3,0,3,6) for k in(0,1)]; [tw_win(s*w/2,q,z+1.75+H*k,1.2,1.6,'x',s,'white') for s in(-1,1) for q in(-2.2,2.2) for k in(0,1)]
+    tw_bx((0,1.6,T+2.4),(3.2,3.2,5.6),'b_plast'); tw_bx((0,1.6,T+5.3),(3.7,3.7,.3),'b_conc'); add([(sx*1.95,1.6+sy*1.95,T+5.4) for sx,sy in((-1,-1),(1,-1),(1,1),(-1,1))]+[(0,1.6,T+8.4)],[(0,1,4),(1,2,4),(2,3,4),(3,0,4),(0,1,2,3)],'b_tiler'); tw_dt((0,1.6,T+8.7),(.06,.06,1.2),'steel'); tw_clock(0,3.2,T+3.9,1.05); tw_clock(1.6,1.6,T+3.9,1.05,(1,0)); tw_clock(-1.6,1.6,T+3.9,1.05,(-1,0)); tw_chim(-6,-1.5,T+.8,T+3.4)
+def tw_school():
+    """school or clinic: long and low with a glazed entrance"""
+    w,d,z,H=18.,7.6,.35,3.1; f=d/2; T=z+H; tw_base(w,d,z,'b_conc'); tw_bx((0,0,z+H/2),(w,d,H),'b_cladw'); tw_dt((0,0,z+.45),(w+.06,d+.06,.9),'b_brick'); tw_gab(w,d,T,1.7,'b_corrg','b_cladw',.7,barge='white'); tw_bx((-3.,f+1.,T/2),(4.2,2.,T),'b_brick'); tw_gab(4.2,4.4,T,1.2,'b_corrg','b_cladw',.4,-3.,f,turn=True,gut=False); tw_win(-3.,f+2.,z+1.35,3.2,2.3,frame='white',lit=True,bars=(3,1),sill=False); tw_step(-3.,f+2.,z,3.6,1); tw_clock(-3,f+2.02,T+.45,.42); [tw_win(q,f,z+1.75,2.,1.5,frame='white',bars=(2,1)) for q in(-7.3,1.2,4.,6.9)]; [tw_win(q,-f,z+1.75,2.,1.5,'y',-1,'white',bars=(2,1)) for q in(-7,-3.5,0,3.5,7)]; [tw_win(s*w/2,0,z+1.75,1.6,1.4,'x',s,'white') for s in(-1,1)]; [tw_ac(q,-f,z+.55,-1) for q in(-5,2)]
+def tw_ware():
+    """warehouse with a loading ramp and roller doors"""
+    w,d,H=18.,12.,5.2; f=d/2; tw_base(w,d,.9,'b_conc'); tw_bx((0,0,.9+H/2),(w,d,H),'b_corr'); tw_gab(w,d,.9+H,1.9,'b_corrr','b_corr',.5,raf=False,barge='red'); tw_bx((0,f+1.1,.1),(w,2.2,1.6),'b_conc'); tw_dt((0,f+2.21,.7),(w,.05,.22),'yellow'); [tw_bx((q,f+.06,2.75),(3.6,.10,3.6),'b_corrg') for q in(-5.6,0)]; tw_bx((5.6,f+.02,2.7),(3.6,.06,3.5),'dark'); tw_bx((5.6,f-.05,4.1),(3.6,.3,.7),'b_corrg'); [tw_dt((q+s*1.9,f+.10,2.75),(.18,.2,3.8),'yellow') for q in(-5.6,0,5.6) for s in(-1,1)]; box((0,f+1.5,5.0),(w-.6,3.2,.10),'b_corr',0,(-.10,0,0)); [tw_dt((q,f+.9,5.5),(.06,2.2,.06),'steel',(-.5,0,0)) for q in np.linspace(-8,8,5)]; [tw_win(s*w/2,q,4.6,1.8,.8,'x',s,'steel',bars=(2,0),sill=False) for s in(-1,1) for q in(-3,0,3)]; tw_bx((-2.8,f+.1,5.65),(7.,.1,.7),'signb'); [tw_dt((3.6+i*1.1,f+1.,1.35),(.95,.95,.9),'wood') for i in range(4)]; [cyl((q,0,7.9),(q,0,8.7),.35,'steel',8) for q in(-5,0,5)]; tw_bx((w/2+.6,f-1,.0),(1.2,2,1.4),'b_conc')
+def tw_bus():
+    tw_bx((0,0,-.2),(4.2,2.,.6),'b_conc'); [tw_bx((q,-.8,1.4),(.1,.1,2.4),'steel') for q in(-1.9,0,1.9)]; [tw_bx((s*1.9,.7,1.4),(.1,.1,2.4),'steel') for s in(-1,1)]; tw_bx((0,-.86,1.45),(3.8,.04,1.5),'film'); [tw_bx((s*1.95,-.1,1.45),(.04,1.4,1.5),'film') for s in(-1,1)]; box((0,.1,2.68),(4.5,2.4,.12),'red',.02,(.06,0,0),seg=1); tw_bx((0,-.5,.62),(3.2,.4,.07),'wood'); [tw_bx((q,-.5,.35),(.08,.35,.5),'steel') for q in(-1.3,1.3)]; tw_dt((1.5,-.82,1.6),(.7,.05,.9),'white'); cyl((2.7,.6,0),(2.7,.6,2.8),.04,'steel',6); cyl((2.7,.58,2.6),(2.7,.62,2.6),.32,'signb',14); tw_dt((0,-.2,2.5),(1.2,.12,.05),'window')
+def tw_green():
+    """glass house with a gable, on a low brick wall"""
+    w,d=6.,12.; tw_bx((0,0,-.1),(w,d,1.4),'b_brick'); [tw_bx((s*(w/2-.03),0,1.35),(.04,d-.1,1.5),'film') for s in(-1,1)]; [tw_bx((0,s*(d/2-.03),1.35),(w-.1,.04,1.5),'film') for s in(-1,1)]; n=len(PARTS); mp_roof(d,w,2.1,1.6,'film',.1,.04); mp_gable(d,w,2.1,1.6,'film'); [o.data.transform(Matrix.Rotation(math.pi/2,4,'Z')) for o in PARTS[n:]]
+    if FAR_[0]: return
+    for y in np.linspace(-d/2,d/2,9): [tw_bx((s*w/2,y,1.35),(.07,.07,1.5),'white') for s in(-1,1)]; [box((s*w/4,y,2.93),(math.hypot(w/2,1.6),.06,.07),'white',0,(0,s*math.atan2(1.6,w/2),0)) for s in(-1,1)]
+    tw_bx((0,0,3.78),(.1,d,.1),'white'); [tw_bx((s*w/2,0,2.1),(.1,d,.1),'white') for s in(-1,1)]; tw_bx((0,d/2+.03,1.2),(1.1,.06,2.2),'white'); [tw_bx((s*1.9,0,.9),(1.4,d-1,.5),'leaf') for s in(-1,1)]
+def tw_fuel():
+    """covered fuel stop: roof on four posts, two islands, price board"""
+    tw_bx((0,0,-.4),(13.,8.6,.86),'b_pave'); [tw_bx((sx*3.6,sy*2.2,2.6),(.32,.32,5.2),'white') for sx in(-1,1) for sy in(-1,1)]; tw_bx((0,0,5.1),(13.,8.4,.7),'white'); tw_bx((0,0,5.12),(13.1,8.5,.28),'red'); [tw_bx((q,0,4.73),(2.2,.5,.05),'window') for q in(-3.6,0,3.6)]
+    for sx in(-1,1): tw_bx((sx*3.6,0,.1),(1.2,5.6,.34),'b_conc'); [(box((sx*3.6,q,1.05),(.75,.55,1.6),'red',.03,seg=1),tw_dt((sx*3.6,q+.29,1.35),(.55,.04,.4),'window'),tw_dt((sx*3.6,q-.29,1.35),(.55,.04,.4),'window'),tw_dt((sx*3.6,q,1.92),(.85,.65,.12),'white'),tw_dt((sx*3.6+.42,q,1.2),(.1,.12,.35),'black')) for q in(-1.1,1.1)]
+def tw_mark():
+    """market place: a row of three stalls under striped cloth with fruit and fish on them"""
+    for j,c in enumerate(('red','awn','clothb')):
+        X=(j-1)*3.5; [cyl((X+x,y,0),(X+x,y,2.3+(.4 if y<0 else 0)),.04,'wood',5) for x in(-1.5,1.5) for y in(-1.05,1.05)]; box((X,0,2.55),(3.3,2.7,.05),c,0,(.17,0,0)); [tw_dt((X+q,0,2.59),(.4,2.7,.05),'white',(.17,0,0)) for q in(-1.2,-.4,.4,1.2)]; tw_bx((X,.45,.82),(2.9,1.1,.07),'wood'); tw_bx((X,.95,.42),(2.8,.05,.75),'wood2'); [tw_dt((X-1.05+i*.7,.45,.97),(.6,.9,.24),(('straw','leaf','red','amber'),('white','can2','steel','clothb'),('red','straw','leaf','cut'))[j][i],(.12,0,0)) for i in range(4)]; tw_dt((X,-.85,.3),(1.1,.6,.6),'wood')
+def tw_well():
+    cyl((0,0,-1),(0,0,.85),1.05,'b_stone',14); cyl((0,0,.85),(0,0,.87),.8,'dark',14); [tw_bx((s*1.0,0,1.5),(.14,.14,2.6),'wood') for s in(-1,1)]; tw_gab(2.4,1.6,2.7,.7,'b_thatch','wood',.25,gut=False,raf=False); cyl((-1.1,0,1.9),(1.25,0,1.9),.09,'wood2',7); cyl((0,0,1.0),(0,0,1.9),.02,'straw',4); cyl((0,0,.95),(0,0,1.25),.16,'can2',8)
+def tw_dwall():
+    """mud wall of the desert hamlet, 6 m along X, with a rounded top"""
+    prism([(-.26,-1.2),(.26,-1.2),(.20,1.55),(.10,1.72),(-.10,1.72),(-.20,1.55)],-3.03,3.03,'b_plast',0); tw_dt((3.,0,.75),(.62,.62,2.2),'b_plast')
+def tw_lbox(): tw_bx((0,0,.5),(.08,.08,1.),'wood'); box((0,.05,1.1),(.26,.46,.26),'red',.04,seg=1); tw_bx((.15,.1,1.22),(.02,.05,.2),'white')
+def tw_bench(): [tw_bx((0,-.14+i*.14,.46),(1.7,.11,.05),'wood') for i in range(3)]; [tw_bx((0,-.27,.68+i*.17),(1.7,.05,.12),'wood') for i in range(2)]; [tw_bx((s*.7,-.05,.22),(.07,.45,.46),'black') for s in(-1,1)]; [tw_bx((s*.7,-.3,.62),(.06,.05,.55),'black') for s in(-1,1)]
+def tw_wash(): [cyl((s*2.4,0,0),(s*2.4,0,2.),.045,'steel',6) for s in(-1,1)]; [tw_bx((s*2.4,0,1.95),(.05,1.1,.05),'steel') for s in(-1,1)]; [tw_bx((0,q,1.95),(4.8,.015,.015),'white') for q in(-.45,.45)]; [tw_bx((-1.9+i*.72,.45 if i%2 else -.45,1.55-(i%3)*.08),(.58,.02,.75+(i%3)*.16),('cloth','clothb','cloth','red','cloth','awn')[i]) for i in range(6)]
+def tw_wood():
+    [cyl((-1.3+i*.29+(k%2)*.14,-.35,.18+k*.25),(-1.3+i*.29+(k%2)*.14,.35,.18+k*.25),.135,'cut' if (i*3+k)%4 else 'wood',6) for k in range(4) for i in range(10)]; box((0,0,1.32),(3.4,1.1,.06),'steel',0,(.10,0,0)); [tw_bx((s*1.55,q,.6),(.08,.08,1.35),'wood2') for s in(-1,1) for q in(-.42,.42)]
+def tw_hedge():
+    """clipped hedge, 3 m along X"""
+    R=random.Random(4); n=9; v=[];f=[]; P_=[(-.42,-.2),(-.46,.5),(-.36,1.0),(0,1.12),(.36,1.0),(.46,.5),(.42,-.2)]
+    for i in range(n): v+=[(-1.55+3.1*i/(n-1),y+R.uniform(-.07,.07),z+R.uniform(-.06,.06)) for y,z in P_]
+    for i in range(n-1): f+=[(i*7+j,i*7+j+1,i*7+j+8,i*7+j+7) for j in range(6)]
+    add(v,f+[tuple(range(7)),tuple((n-1)*7+j for j in range(7))],'hedge',ang=50)
+def tw_gate(): [tw_bx((s*.75,0,.55),(.14,.14,1.5),'white') for s in(-1,1)]; [tw_bx((s*.75,0,1.33),(.2,.2,.08),'white') for s in(-1,1)]; [tw_bx((-.55+i*.22,.02,.6),(.09,.03,.95-.1*abs(i-2.5)),'white') for i in range(6)]; [tw_bx((0,-.01,q),(1.35,.04,.08),'white') for q in(.35,.85)]
+def tw_picket(): [tw_bx((q,0,.4),(.10,.10,1.3),'white') for q in(-1.5,0,1.5)]; [tw_bx((0,-.02,q),(3.05,.04,.08),'white') for q in(.35,.8)]; [tw_bx((-1.4+i*.2,.03,.55),(.09,.025,.95),'white') for i in range(15)]
+def tw_stonef():
+    """low wall of field stone, 3 m along X"""
+    R=random.Random(7)
+    for z,h,w in((.0,.6,.5),(.42,.3,.42)):
+        x=-1.52
+        while x<1.48: l=min(R.uniform(.35,.8),1.52-x); box((x+l/2,R.uniform(-.03,.03),z),(l-.02,w,h),'stone' if R.random()<.6 else 'concrete',0,(0,R.uniform(-.04,.04),0)); x+=l
+def tw_plant(): tw_bx((0,0,.25),(1.5,.5,.5),'wood'); [ball((-.5+i*.33,R_,.62),.2,('hedge','red','hedge','amber')[i],6) for i,R_ in enumerate((.05,-.05,.06,0))]
+def tw_butt(): cyl((0,0,.1),(0,0,1.05),.36,'signg',10,.40); cyl((0,0,1.05),(0,0,1.1),.42,'black',10); [tw_bx((s*.2,0,.05),(.15,.7,.2),'stone') for s in(-1,1)]; cyl((0,.35,.35),(0,.48,.35),.03,'steel',5)
+def tw_bins(): [(box((q,0,.55),(.55,.62,.95),c,.04,taper=(1.1,1.1),seg=1),box((q,-.02,1.07),(.66,.74,.09),c,.02,seg=1),cyl((q-.3,-.3,.12),(q+.3,-.3,.12),.12,'rubber',8)) for q,c in((-.4,'signg'),(.4,'signb'))]
+def tw_bike():
+    for y in(-.52,.52): n=14; [cyl((0,y+.33*math.cos(a),.34+.33*math.sin(a)),(0,y+.33*math.cos(a+6.2832/n),.34+.33*math.sin(a+6.2832/n)),.018,'rubber',4,cap=False) for a in[6.2832*i/n for i in range(n)]]; [cyl((0,y-.32*math.cos(a),.34-.32*math.sin(a)),(0,y+.32*math.cos(a),.34+.32*math.sin(a)),.005,'steel',3,cap=False) for a in(0,1.05,2.1)]
+    [cyl(a,b,.02,'red',5) for a,b in(((0,-.52,.34),(0,-.05,.32)),((0,-.05,.32),(0,-.18,.85)),((0,-.05,.32),(0,.38,.82)),((0,-.15,.78),(0,.38,.82)),((0,-.52,.34),(0,-.16,.75)),((0,.52,.34),(0,.36,.98)))]; tw_bx((0,-.2,.9),(.14,.27,.06),'black'); cyl((-.26,.33,1.0),(.26,.33,1.0),.016,'black',5)
+def tw_cart(): box((0,0,.62),(1.1,1.7,.08),'wood',0,(.10,0,0)); [box((s*.55,0,.78),(.05,1.7,.3),'wood2',0,(.10,0,0)) for s in(-1,1)]; [cyl((s*.68,0,.36),(s*.60,0,.36),.36,'wood2',12) for s in(-1,1)]; [cyl((s*.4,.85,.70),(s*.36,1.9,.85),.03,'wood',5) for s in(-1,1)]; [ball((q,r,.86),.24,'straw',6) for q,r in((-.25,-.4),(.25,-.2),(0,.3))]
+def tw_gen(): box((0,0,.62),(1.,1.7,.9),'yellow',.04,seg=1); [tw_bx((s*.35,0,.08),(.12,1.8,.16),'black') for s in(-1,1)]; [tw_bx((.51,-.5+i*.16,.7),(.02,.1,.5),'black') for i in range(5)]; cyl((.2,-.5,1.05),(.2,-.5,1.5),.05,'steel',6); tw_bx((-.51,.4,.8),(.02,.4,.3),'black')
+def tw_name():
+    """name board at the way in"""
+    [tw_bx((s*1.25,0,.7),(.12,.12,2.4),'wood') for s in(-1,1)]; tw_bx((0,0,1.5),(2.75,.07,.72),'white'); tw_bx((0,.0,1.5),(2.65,.10,.62),'signg'); [ball((-1.2+i*.4,.12,.05),.2,'hedge' if i%2 else 'amber',6) for i in range(7)]; tw_bx((0,.1,-.05),(3.,.5,.2),'stone')
+def tw_net(): [cyl((q,0,-.3),(q,0,2.1),.05,'wood2',5) for q in(-2.4,0,2.4)]; tw_bx((0,0,2.05),(5.,.05,.05),'wood'); [add([(-2.4+i*.8,-.02,2.05),(-1.6+i*.8,-.02,2.05),(-1.7+i*.8,.14,.45+(i%2)*.3),(-2.3+i*.8,.14,.45+(i%3)*.2)],[(0,1,2,3)],('awn','can2','clothb')[i%3]) for i in range(6)]; [cyl((-2+i*1.3,.25,.12),(-2+i*1.3,.45,.12),.14,('red','amber')[i%2],8) for i in range(4)]
+def tw_deck():
+    """boardwalk on posts, 6 m along Y"""
+    [tw_bx((0,-2.8+i*.4,.62),(1.8,.36,.07),'wood' if i%3 else 'wood2') for i in range(15)]; [cyl((s*.8,y,-2.5),(s*.8,y,.6),.09,'wood2',6) for s in(-1,1) for y in(-2.4,2.4)]; [tw_bx((s*.8,0,.54),(.1,6.,.1),'wood2') for s in(-1,1)]
+def tw_table(): tw_bx((0,0,.75),(1.9,.8,.06),'wood'); [tw_bx((0,s*.75,.45),(1.9,.3,.05),'wood') for s in(-1,1)]; [box((q,0,.38),(.08,1.7,.08),'wood2',0) for q in(-.7,.7)]; [box((q,s*.35,.37),(.08,.08,.85),'wood2',0,(s*.4,0,0)) for q in(-.7,.7) for s in(-1,1)]
+def tw_fire(): [ball((.75*math.cos(a),.75*math.sin(a),.08),.19,'stone',6) for a in np.linspace(0,6.283,10,endpoint=False)]; [cyl((.4*math.cos(a),.4*math.sin(a),.06),(0,0,.42),.06,'wood2',5) for a in(0,1.3,2.5,3.8,5.)]; ball((0,0,.16),.24,'window',6)
+def tw_van():
+    """caravan with an awning"""
+    prism([(-2.3,.55),(2.2,.55),(2.5,1.2),(2.2,2.5),(-2.1,2.6),(-2.4,1.3)],-1.05,1.05,'white',.10,seg=1); box((0,0,.95),(2.13,4.7,.22),'clothb',0); [box((s*1.06,.9,1.8),(.03,1.3,.6),'window',0) for s in(-1,1)]; box((1.06,-1.1,1.5),(.04,.7,1.75),'can2',0); box((1.07,-1.1,1.95),(.04,.45,.5),'darkwin',0); [cyl((s*1.05,-.2,.36),(s*.8,-.2,.36),.36,'rubber',12) for s in(-1,1)]; box((0,2.95,.55),(.1,1.2,.1),'steel',0); box((2.0,-.2,2.35),(2.,3.4,.05),'awn',0,(0,.12,0)); [cyl((2.9,q,0),(2.9,q,2.2),.03,'steel',5) for q in(-1.8,1.4)]
+def tw_lorry():
+    """a parked lorry with a canvas back, seen at fuel stops"""
+    tw_bx((0,-.3,.72),(.9,6.2,.22),'black'); box((0,2.25,1.62),(2.1,1.7,1.75),'can2',.10 if not FAR_[0] else 0,taper=(.92,.86)); tw_dt((0,3.03,1.95),(1.75,.12,.62),'darkwin',(.12,0,0)); [tw_dt((s*1.03,2.3,1.95),(.05,.9,.55),'darkwin',(0,-s*.05,0)) for s in(-1,1)]; tw_dt((0,3.14,1.15),(1.9,.08,.42),'black'); [tw_dt((s*.8,3.17,1.15),(.3,.06,.22),'white') for s in(-1,1)]; tw_dt((0,3.2,.72),(2.15,.16,.28),'steel'); box((0,-1.15,2.05),(2.2,4.6,2.1),'tarp',0,taper=(.9,.99)); tw_bx((0,-1.15,1.02),(2.25,4.7,.16),'wood'); [cyl((s*1.08,y,.46),(s*.72,y,.46),.46,'rubber',14 if not FAR_[0] else 8) for s in(-1,1) for y in(2.05,-1.4,-2.45)]; [cyl((s*1.09,y,.46),(s*1.05,y,.46),.22,'can2',10) for s in(-1,1) for y in(2.05,-1.4,-2.45) if not FAR_[0]]
+TWB=[('tw_lorry',tw_lorry),('tw_town',tw_town),('tw_townb',tw_townb),('tw_townc',tw_townc),('tw_cott',tw_cott),('tw_cottb',tw_cottb),('tw_north',tw_north),('tw_northb',tw_northb),('tw_coast',tw_coast),('tw_coastb',tw_coastb),('tw_farm',tw_farm),('tw_dune',tw_dune),('tw_duneb',tw_duneb),('tw_stilt',tw_stilt),('tw_stiltb',tw_stiltb),('tw_shop',tw_shophouse),('tw_shopb',tw_shopb),('tw_shopc',tw_shopc),('tw_inn',tw_inn),('tw_gar',tw_gar),('tw_hall',tw_hall),('tw_school',tw_school),('tw_ware',tw_ware),('tw_bus',tw_bus),('tw_green',tw_green),('tw_fuel',tw_fuel),('tw_mark',tw_mark),('tw_well',tw_well),('tw_dwall',tw_dwall)]
+TWS=[('tw_lbox',tw_lbox),('tw_bench',tw_bench),('tw_wash',tw_wash),('tw_wood',tw_wood),('tw_hedge',tw_hedge),('tw_gate',tw_gate),('tw_picket',tw_picket),('tw_stonef',tw_stonef),('tw_plant',tw_plant),('tw_butt',tw_butt),('tw_bins',tw_bins),('tw_bike',tw_bike),('tw_cart',tw_cart),('tw_gen',tw_gen),('tw_name',tw_name),('tw_net',tw_net),('tw_deck',tw_deck),('tw_table',tw_table),('tw_fire',tw_fire),('tw_van',tw_van)]
+def tw_all():
+    for n,fn in TWB:
+        for far in(False,True): FAR_[0]=far; TW_N[0]=0; fn(); bake(n+('.lo' if far else ''),ao=not far)
+    FAR_[0]=False
+    for n,fn in TWS: fn(); bake(n)
 
 def bake(name,off=(0,0,0),ao=True,keep=1.0,occl=None):
     """turn the parts so far into one vertex list with per-vertex occlusion"""
@@ -1666,7 +1907,7 @@ def ms_cont():
     both((.98,1.82,1.02),(.09,.09,2.04),'steel',.01); both((.98,-2.22,1.02),(.09,.09,2.04),'steel',.01); both((1.022,-.2,1.25),(.01,1.5,.5),'white',.002)
 MS=[ms_gen,ms_digger,ms_pipes,ms_trunks,ms_tank,ms_trafo,ms_stone,ms_boat,ms_cont]
 
-ALL=['suv','pickup','mini','short','wagon','heavy','comfy','grand','own','kit','trailer','lorry','heavies','props','yard','road','map','rocks']
+ALL=['suv','pickup','mini','short','wagon','heavy','comfy','grand','own','kit','trailer','lorry','heavies','props','yard','road','map','town','rocks']
 if __name__=='__main__':
     clear(); which=sys.argv[1:] or ALL
     for n,fn in(('suv',suv),('pickup',pickup),('mini',mini),('short',short),('wagon',wagon),('heavy',heavy),('comfy',comfy),('grand',grand),('own',own)):
@@ -1697,6 +1938,7 @@ if __name__=='__main__':
         for fn in(crates,logs,barrels,shed,container,tent,mast,pier): fn(); bake(fn.__name__)
     if 'map' in which:
         for n,fn in MP: fn(); bake(n)
+    if 'town' in which: tw_all()
     if 'props' in which: cabin(); bake('cabin'); pump(); bake('pump'); flagpole(); bake('flag')
     if 'road' in which:
         for fn in RD: fn(); bake(fn.__name__,ao=False)

@@ -34,7 +34,7 @@ final class GLX {
             g.glUseProgram(id); for (int i = 0; i < SLOT.length; i++) i(SLOT[i], SLOTN[i]); return this;
         }
         private void ok(int s) { I1.clear(); g.glGetShaderiv(s, GL20.GL_COMPILE_STATUS, I1); if (I1.get(0) == 0) throw new RuntimeException("Shader " + name + ": " + g.glGetShaderInfoLog(s)); }
-        private static final String[] SLOT = {"uSky", "uShadow0", "uShadow1", "uNoise", "uWin", "uFar", "uGA", "uGN", "uBr", "uImp", "uDepth", "uHgt", "uHgtF", "uFine", "uWL", "uLug", "uRefl"}; private static final int[] SLOTN = {0, 1, 2, 3, 4, 13, 10, 11, 5, 5, 5, 5, 7, 6, 8, 9, 12};
+        private static final String[] SLOT = {"uSky", "uShadow0", "uShadow1", "uNoise", "uWin", "uFar", "uGA", "uGN", "uBr", "uImp", "uDepth", "uHgt", "uHgtF", "uFine", "uWL", "uLug", "uRefl", "uBd"}; private static final int[] SLOTN = {0, 1, 2, 3, 4, 13, 10, 11, 5, 5, 5, 5, 7, 6, 8, 9, 12, 14};
     static int dumpN;
         private int sh(int type, String src) { String dump = System.getProperty("offroad.dump"); if (dump != null) Gdx.files.absolute(dump + "/" + (dumpN++) + (type == GL20.GL_VERTEX_SHADER ? ".vert" : ".frag")).writeString(src, false); int s = g.glCreateShader(type); g.glShaderSource(s, src); g.glCompileShader(s); return s; }
         int loc(String n) { Integer i = u.get(n); if (i == null) { i = g.glGetUniformLocation(id, n); u.put(n, i); } return i; }

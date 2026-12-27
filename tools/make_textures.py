@@ -26,50 +26,95 @@ def layer(i,alb,h,rough,strength,ao=None):
     l=np.sqrt(gx*gx+gy*gy+1); hn=(h-h.min())/(h.max()-h.min())
     if ao is None: ao=np.clip(1+(h-gb(h,6))*.5/max(h.std(),1e-6)*.35,.35,1)
     for k,q,v in(('a',88,np.clip(alb,0,1)**(1/2.2)),('n',84,np.stack([-gx/l*.5+.5,-gy/l*.5+.5,hn],-1)),('m',80,np.stack([np.clip(rough,0,1),ao,ao*0+.5],-1))): Image.fromarray((np.clip(v,0,1)*255+.5).astype(np.uint8),'RGB').save(OUT+f'g{i}{k}.jpg',quality=q,subsampling=0 if k!='a' else 2)
+def pull(c,m):
+    """keep the average colour of a layer at m, so far-off ground and what others matched to it stay as they were"""
+    k=np.array(m,np.float32)/np.maximum(c.reshape(-1,3).mean(0),1e-4); return c*(k*.4+k.mean()*.6)
+def stones(n,rad,seed,keep=.6,wild=.10):
+    """broken stones: each a small many-sided block with flat faces and its own size, tilt and shade. Height 0..1, outline, shade 0..1, number"""
+    r=np.random.default_rng(seed); p=r.random((n,2))*S; q=np.concatenate([p+[a*S,b*S] for a in(-1,0,1) for b in(-1,0,1)]); q=q[((q>-60*F)&(q<S+60*F)).all(1)]; own=np.concatenate([np.arange(n)]*9)[((np.concatenate([p+[a*S,b*S] for a in(-1,0,1) for b in(-1,0,1)])>-60*F)&(np.concatenate([p+[a*S,b*S] for a in(-1,0,1) for b in(-1,0,1)])<S+60*F)).all(1)]
+    y,x=np.mgrid[0:S,0:S]; g=np.stack([y.ravel(),x.ravel()],1); d,i=cKDTree(q).query(g,k=2,workers=-1); off=((g-q[i[:,0]])/F).astype(np.float32); gap=((d[:,1]-d[:,0])/F).astype(np.float32); j=own[i[:,0]]
+    size=(rad*(.42+.85*r.random(n)**1.6)*(r.random(n)<keep)+1e-3).astype(np.float32); e=np.zeros(S*S,np.float32); turn=r.random(n)*6.28; K=7
+    for k in range(K): a=(turn+k*6.283/K+r.uniform(-.3,.3,n))[j]; e=np.maximum(e,(off[:,0]*np.sin(a)+off[:,1]*np.cos(a)).astype(np.float32)/(size*r.uniform(.62,1.15,n).astype(np.float32))[j])
+    e=e.reshape(S,S)+wild*spec(20,120,.9,seed+500); e=np.maximum(e,1.15-gap.reshape(S,S)*.45); ta=r.random(n)*6.28; tl=(off[:,0]*np.sin(ta)[j]+off[:,1]*np.cos(ta)[j]).reshape(S,S)/rad*.30
+    d=np.clip(1-e,0,1); h=np.clip(np.minimum(d*2.1,.80+.10*d)+tl*ss(0,.3,d),0,1.2); return h.astype(np.float32),ss(.0,.16,d),r.random(n).astype(np.float32)[j].reshape(S,S),j.reshape(S,S)
+def rockcol(tone,warm):
+    """grey, brown, rusty, pale and nearly black stones, linear light"""
+    P=np.array([(.085,.083,.082),(.17,.165,.155),(.24,.225,.20),(.20,.150,.105),(.155,.095,.060),(.29,.272,.238),(.13,.135,.125),(.235,.185,.130)],np.float32); return P[np.minimum((warm*8).astype(int),7)]*(.62+.75*tone)[...,None]
+def draw(n,fn,seed,bg=0):
+    """many small things drawn at twice the size over the edges of the tile, colour and height at once. fn(R,t) gives polygons: points, colour, height"""
+    M=2*S; im=Image.new('RGB',(M,M),(0,0,0)); hi=Image.new('L',(M,M),bg); a=ImageDraw.Draw(im); b=ImageDraw.Draw(hi); R=random.Random(seed)
+    for k in range(n):
+        x0,y0=R.random()*M,R.random()*M
+        for P,c,h in fn(R,k/n):
+            xs=[u for u,_ in P]; ys=[v for _,v in P]; l,r_,t,d=min(xs)+x0,max(xs)+x0,min(ys)+y0,max(ys)+y0
+            for ox in((0,) if l>=0 and r_<M else (-M,0,M)):
+                for oy in((0,) if t>=0 and d<M else (-M,0,M)):
+                    if r_+ox<0 or l+ox>M or d+oy<0 or t+oy>M: continue
+                    q=[(u+x0+ox,v+y0+oy) for u,v in P]; a.polygon(q,fill=tuple(int(max(1,min(255,z))) for z in c)); b.polygon(q,fill=int(max(1,min(255,h))))
+    c=np.asarray(im.resize((S,S),Image.BOX),np.float32)/255; h=np.asarray(hi.resize((S,S),Image.BOX),np.float32)/255; return c,h
+def curve(a,l,w,bend,n=4):
+    """a blade or root as two rows of points: bent, thin at the end"""
+    L=[];Q=[];x=y=0.
+    for k in range(n+1):
+        t=k/n; b=a+bend*t; c,d=math.cos(b),math.sin(b); ww=w*(1-t)**.7; L.append((x-d*ww,y+c*ww)); Q.append((x+d*ww,y-c*ww)); x+=l/n*c; y+=l/n*d
+    return L,Q
+OLD={0: [0.8594, 0.8988, 0.9541], 1: [0.7372, 0.7769, 0.831], 2: [0.094, 0.0588, 0.0334], 3: [0.2086, 0.194, 0.1871], 4: [0.0521, 0.101, 0.128], 5: [0.1017, 0.077, 0.0572], 6: [0.4513, 0.2915, 0.1485], 7: [0.0663, 0.0553, 0.0107], 8: [0.0667, 0.0652, 0.066], 9: [0.0442, 0.0191, 0.0047], 10: [0.1557, 0.1318, 0.1107], 11: [0.188, 0.1374, 0.0918]}
 def ground():
     global S,F
     one=np.ones((S,S,3),np.float32)
     # 0 fresh snow: soft wind texture with grains
-    cr=spec(3,60,1.25,61,.45,1.9); h=spec(2,14,1.2,1)*.38+np.minimum(cr,.55)*.62+spec(10,60,1.0,2)*.14+spec(90,250,.2,3)*.10   # wind crust: long low ridges with a sharp lee
-    layer(0,one*rgb(.86,.90,.96)*(1+.02*spec(3,40,.8,4))[...,None],h,.62+.05*spec(30,200,.3,5),.55)
+    cr=spec(3,60,1.25,61,.45,1.9); h=spec(2,14,1.2,1)*.38+np.minimum(cr,.55)*.62+spec(10,60,1.0,2)*.14+spec(90,250,.2,3)*.10; gr,_,gt,_=stones(26000,1.6,120,.8,.2); h+=gr*.16*ss(.2,1.2,spec(2,30,1.1,121)+.6)   # wind crust: long low ridges with a sharp lee
+    layer(0,one*rgb(.86,.90,.96)*(1+.02*spec(3,40,.8,4)+.05*(gt-.5)*(gr>.2))[...,None],h,.62+.05*spec(30,200,.3,5),.55)
     # 1 pressed snow: crumbly plates, a little dirty
     d1,d2,i=cells(900,6); cr=ss(0,3.5,d2-d1); h=cr*.6+spec(5,40,1,7)*.35+spec(60,250,.2,8)*.12
     c=mix(one*rgb(.68,.71,.76),one*rgb(.77,.81,.87),np.clip(cr*.7+.3*ss(-1,1,spec(3,20,1,9)),0,1)); layer(1,c,h,.46+.10*(1-cr),.75)
-    # 2 mud: lumps, smears, wet hollows
-    h=spec(3,18,1.3,10)*.7+spec(14,70,1.0,11)*.38+spec(60,250,.5,12)*.13; w=ss(.2,-1.1,h)
-    c=mix(one*rgb(.115,.072,.040),one*rgb(.045,.028,.017),w)*(1+.12*spec(8,120,.7,13))[...,None]; layer(2,c,np.maximum(h,-1.0),.78-.52*w,1.5)
-    # 3 rock: layered, cracked
-    r1=1-np.abs(spec(2,20,1.4,14)); r2=1-np.abs(spec(8,60,1.2,15)); d1,d2,i=cells(38,16); ck=ss(0,5,d2-d1+2*spec(10,60,1,17)); h=r1*.7+r2*.35+ck*.6+spec(60,250,.4,18)*.10
-    g=np.random.default_rng(1).random(38)[i]*.3+.85; h-=.35*(ss(.0,1.2,np.abs(spec(2,30,1.2,62,.35,2.2)))<.10)*1.; c=(one*rgb(.215,.205,.20))*(g*(1+.13*spec(4,90,.8,19)))[...,None]; c=mix(c,one*rgb(.28,.24,.19),ss(.6,1.8,spec(3,16,1,20))*.5); c*=(.45+.55*ck)[...,None]; layer(3,c,h,.80+.05*spec(20,200,.4,21),1.6)
+    # 2 mud: clods pushed up between smeared hollows, bits of straw and stones pressed in
+    b=1-np.abs(spec(4,26,1.2,10)); h=b*.75+spec(3,18,1.3,82)*.45+spec(14,70,1.0,11)*.22; dry=ss(-.5,.9,h); s1,m1,t1,_=stones(5200,4.6,83,.75,.22); s2,m2,t2,_=stones(16000,2.1,84,.7,.20); s3,m3,t3,w3=stones(420,5.5,85,.45)
+    h=np.maximum(h,-.85)+s1*m1*dry*.62+s2*m2*dry*.26+spec(60,250,.5,12)*.06*(.3+dry); w=ss(.15,-.8,h)
+    c=mix(one*rgb(.120,.076,.043),one*rgb(.045,.028,.017),w)*(1+.14*spec(8,120,.7,13)+.35*(t1-.5)*m1*dry)[...,None]; c=mix(c,one*rgb(.165,.112,.068),ss(.35,1.2,h)*.55*dry); c=mix(c,rockcol(t3,np.random.default_rng(6).random(420)[w3]),m3*.8); h+=s3*m3*.5
+    def straw(R,t): L,Q=curve(R.random()*6.28,R.uniform(14,60),R.uniform(1.2,2.4),R.uniform(-.4,.4),3); g=R.uniform(.5,1.1); return [(L+Q[::-1],(168*g,136*g,82*g),200)]
+    q,k=draw(520,straw,86); k=ss(.1,.7,k); c=mix(c,q**2.2,k*.75); layer(2,pull(c,OLD[2]),h+k*.12,.80-.54*w,1.25)
+    # 3 rock: tilted beds that broke off in steps, cracks across them, lichen on top
+    y,x=np.mgrid[0:S,0:S]/S; wx=spec(1,8,1.4,87)*.030+spec(6,50,1.2,88)*.006; v=(y*9+np.sin(x*2*np.pi)*.45+wx*9); n=np.floor(v); f=v-n; bed=np.random.default_rng(89).random(64)[(n%9).astype(int)]; n2=np.floor(v*4+spec(2,30,1.3,90)*.9); b2=np.random.default_rng(91).random(64)[(n2%36).astype(int)]
+    d1,d2,i=cells(70,16); ck=ss(0,3.2,d2-d1+2.2*spec(8,90,1.1,17)); e1,e2,_=cells(620,92); fck=ss(0,1.6,e2-e1+1.2*spec(12,120,1.,93)); fa=np.random.default_rng(1).random(70)[i]
+    h=bed*1.0+b2*.17+fa*.55+(1-np.abs(spec(3,40,1.3,14)))*.35+spec(20,250,.9,18)*.16-(ss(.10,.0,f)+ss(.93,1.,f))*.45; h=h*(.55+.45*ck)-(1-ck)*.7-(1-fck)*.14
+    c=mix(one*rgb(.215,.205,.200),one*rgb(.265,.225,.180),bed)*(.80+.22*b2+.22*fa+.10*spec(4,90,.8,19)+.07*spec(80,250,.1,94))[...,None]; c*=((.36+.64*ck)*(.78+.22*fck))[...,None]; c=mix(c,one*rgb(.23,.13,.075),ss(.9,2.,spec(3,30,1,20))*.55)
+    li=ss(.55,.95,spec(10,70,.9,95)+.9*spec(2,8,1.2,96)-.7); lr=np.clip(np.abs(spec(60,250,.3,97))*.5+.4,0,1); c=mix(c,one*rgb(.36,.37,.30),li*lr*.85); li2=ss(1.0,1.4,spec(14,90,.8,98)+.9*spec(2,7,1.2,99)-1.0); c=mix(c,one*rgb(.34,.225,.055),li2*.30)
+    layer(3,pull(c,OLD[3]),h,.82+.05*spec(20,200,.4,21),1.15)
     # 4 lake ice: clear dark blue, white cracks, frozen bubbles
     def cracks(n,seed,wd,wob): d1,d2,_=cells(n,seed); return np.exp(-np.maximum(d2-d1+wob*spec(6,40,1,seed+50),0)/wd)
     keep=ss(-.6,.5,spec(1,6,1.2,29)); c1=cracks(7,22,1.6,1.2)*keep; c2=cracks(24,23,1.0,.8)*.55*ss(-.2,.8,spec(1,8,1.2,24)); c3=cracks(90,24,.8,.5)*.16; ck=np.clip(c1+c2+c3,0,1); cl=ss(-.4,1.8,spec(1,8,1.3,25))
     d1,d2,i=cells(420,26); rr=np.random.default_rng(3).random(420)[i]*4.5; bub=ss(rr,rr-1.5,d1)*(rr>1.6)
     c=mix(one*rgb(.020,.055,.075),one*rgb(.10,.19,.23),cl*.8); c=mix(c,one*rgb(.55,.68,.74),np.clip(ck*.75,0,1)); c=mix(c,one*rgb(.45,.58,.65),bub*.55)
     layer(4,c,-ck*.4+spec(4,40,1.2,27)*.06,.07+.33*ck+.15*cl*.5+.1*bub,.55,np.ones((S,S)))
-    # 5 frozen earth with needles and small stones
-    d1,d2,i=cells(1500,28); d1=d1+.7*spec(12,70,1,80); rr=2+np.random.default_rng(5).random(1500)[i]*4; st=ss(rr,rr-2.5,d1); tone=np.random.default_rng(6).random(1500)[i]
-    M=1024*F; im=Image.new('L',(M,M),0); dr=ImageDraw.Draw(im); R=random.Random(4)
-    for _ in range(5200):
-        x,y,a=R.random()*M,R.random()*M,R.random()*6.28; l=R.uniform(8,26)*F
-        for ox in(-M,0,M):
-            for oy in(-M,0,M):
-                if -40*F<x+ox<M+40*F and -40*F<y+oy<M+40*F: dr.line([x+ox,y+oy,x+ox+l*math.cos(a),y+oy+l*math.sin(a)],fill=R.randint(90,255),width=2*F)
-    nd=np.asarray(im.resize((S,S),Image.LANCZOS),np.float32)/255; h=st*1.0+spec(4,40,1,30)*.5+nd*.5+spec(60,250,.3,31)*.12
-    c=one*rgb(.075,.052,.034)*(1+.2*spec(4,80,.7,32))[...,None]; c=mix(c,one*rgb(.20,.115,.055),nd*.7); c=mix(c,(one*rgb(.21,.20,.19))*(.6+.7*tone)[...,None],st); layer(5,c,h,.88-.1*st,1.1)
-    # 6 sand: wind ripples
-    y,x=np.mgrid[0:S,0:S]/S*2*np.pi; rp=np.sin(y*22+x*4+spec(1,6,1.3,40)*1.5+spec(4,16,1.2,41)*.5); h=(rp*.5+.5)**1.4*1.1+spec(6,50,1,42)*.18+spec(90,250,.1,43)*.10
-    c=mix(one*rgb(.40,.255,.125),one*rgb(.52,.35,.185),np.clip(h/1.3+.05*spec(100,250,0,44),0,1)); layer(6,c,h,.86+.04*spec(60,250,.2,45),.62)
-    # 7 autumn grass: blades over earth
-    im=Image.new('RGB',(M,M),(30,24,14)); dr=ImageDraw.Draw(im); R=random.Random(14)
-    for k in range(26000):
-        x0,y0=R.random()*M,R.random()*M; a=R.gauss(-1.57,.75); l=R.uniform(12,44)*F; t=k/26000; g=R.random(); col=(int((52+58*g)*(.45+.75*t)),int((56+38*g)*(.45+.75*t)),int((22+18*g)*(.45+.75*t)))
-        for ox in(-M,0,M):
-            for oy in(-M,0,M):
-                if -50*F<x0+ox<M+50*F and -50*F<y0+oy<M+50*F: dr.line([x0+ox,y0+oy,x0+ox+l*math.cos(a),y0+oy+l*math.sin(a)],fill=col,width=R.choice([3,4,5,6]))
-    a=np.asarray(im.resize((S,S),Image.LANCZOS),np.float32)/255; lum=a.mean(-1); layer(7,a**2.2*1.15,lum*6+spec(4,30,1,46)*.25,np.full((S,S),.85),.9)
-    # 8 old asphalt: stones in tar, patches and cracks
-    d1,d2,i=cells(5200,47); d1=d1+.4*spec(20,110,1,81); tn=np.random.default_rng(8).random(5200)[i]; st=ss(3.6,1.6,d1); h=st*.8+spec(3,30,1,48)*.2; c=mix(one*rgb(.040,.040,.043),(one*rgb(.125,.122,.118))*(.55+.8*tn)[...,None],st); d1,d2,i=cells(9,49); ck=np.exp(-np.maximum(d2-d1+1.4*spec(8,60,1,51),0)/1.3)*ss(-.3,.6,spec(1,6,1.2,52)); c=mix(c,one*rgb(.012,.012,.012),ck*.9); c*=(1+.10*spec(1,10,1.2,53))[...,None]; layer(8,c,h-ck*1.2,.74-.10*st+.0*ck,.8)
+    # 5 bare earth: crumbs and clods, small stones, needles, twigs and thin roots
+    M=1024*F; s1,m1,t1,_=stones(17000,1.9,100,.72,.25); s2,m2,t2,_=stones(3000,4.2,101,.55,.22); s3,m3,t3,w3=stones(1300,4.4,28,.34,.05); s4,m4,t4,w4=stones(70,11.,102,.7,.035); B=spec(3,24,1.2,30)
+    h=B*.32+s1*m1*.24+s2*m2*.42+spec(60,250,.3,31)*.05; c=one*rgb(.078,.054,.035)*(1+.16*spec(4,80,.7,32)+.5*(t1-.5)*m1+.45*(t2-.5)*m2)[...,None]; c=mix(c,one*rgb(.050,.034,.022),ss(.4,-.5,h)*.7)
+    def bits(R,t):
+        if R.random()<.045: g=R.uniform(.6,1.1); L,Q=curve(R.random()*6.28,R.uniform(90,340),R.uniform(2.5,6.5),R.uniform(-1.6,1.6),9); return [(L+Q[::-1],(92*g,68*g,48*g),150),([(x*.98,y-1) for x,y in L]+[(x*.5+u*.5,y*.5+v*.5) for (x,y),(u,v) in zip(L,Q)][::-1],(126*g,98*g,72*g),215)]
+        g=R.uniform(.55,1.15); k=R.random(); L,Q=curve(R.random()*6.28,R.uniform(12,34),R.uniform(1.0,1.7),R.uniform(-.5,.5),2); return [(L+Q[::-1],((150*g,104*g,62*g) if k<.6 else (108*g,84*g,60*g) if k<.85 else (128*g,122*g,62*g)),190)]
+    q,k=draw(4600,bits,4); k=ss(.12,.7,k); c=mix(c,q**2.2,k*.92); h=h+k*.22
+    for a,m,t,w,z,sd in((s3,m3,t3,w3,.55,5),(s4,m4,t4,w4,1.1,6)): c=mix(c,rockcol(t,np.random.default_rng(sd).random(1300)[w])*(1+.10*spec(40,250,.4,sd+110))[...,None],m); h=h*(1-m)+(h*.4+a*z+.10)*m
+    layer(5,pull(c,OLD[5]),h,.90-.08*np.maximum(m3,m4),1.15)
+    # 6 sand: wind ripples with a steep lee side that join and end, coarse dark grains in the troughs, a few pebbles and bits of shell
+    y,x=np.mgrid[0:S,0:S]/S*2*np.pi; ph=y*24+x*3+spec(1,6,1.3,40)*1.5+spec(4,20,1.2,41)*.8; u=(ph/(2*np.pi))%1.; rp=np.where(u<.70,ss(0,.70,u),1-ss(.70,1.,u)); amp=.55+.45*ss(-1.2,.8,spec(1,7,1.2,103)); h=rp*amp*1.15+spec(6,50,1,42)*.14+spec(100,250,.0,43)*.045
+    g1=spec(180,250,0,44); g2=spec(120,250,0,104); c=mix(one*rgb(.39,.245,.120),one*rgb(.53,.36,.195),np.clip(h/1.2+.10*g1,0,1)); c*=(1-.42*ss(1.5,2.4,g2+(1-rp)*.9))[...,None]; c=mix(c,one*rgb(.74,.62,.44),ss(2.3,3.0,g1)*.7)
+    s1,m1,t1,w1=stones(900,2.6,105,.22); c=mix(c,mix(rockcol(t1,np.random.default_rng(7).random(900)[w1]),one*rgb(.62,.54,.42),(t1>.7)*1.),m1*.85); h=h+s1*m1*.35; layer(6,pull(c,OLD[6]),h,.88+.04*g1,.66)
+    # 7 autumn grass: bent blades of three kinds in clumps, dead ones flat below, clover and moss in the gaps
+    F0=spec(2,9,1.1,106)
+    def blade(R,t):
+        if t<.30: g=R.uniform(.45,.8); L,Q=curve(R.random()*6.28,R.uniform(30,110),R.uniform(1.8,3.2),R.uniform(-.7,.7),4); return [(L+Q[::-1],(112*g,94*g,56*g),40+90*t)]
+        if R.random()<.05:
+            g=R.uniform(.6,1.); o=[]; 
+            for j in range(3): a=j*2.09+R.random(); r=R.uniform(7,11); cx,cy=r*math.cos(a),r*math.sin(a); o.append(([(cx+r*.95*math.cos(b*.785),cy+r*.95*math.sin(b*.785)) for b in range(8)],(62*g,82*g,36*g),110+60*t))
+            return o
+        k=R.random(); g=(.42+.72*t)*R.uniform(.8,1.15); col=(96,92,40) if k<.5 else (74,86,36) if k<.75 else (138,116,62); w=R.uniform(2.0,4.6); L,Q=curve(R.gauss(-1.57,.95),R.uniform(36,120),w,R.gauss(0,.8),5); mid=[(x*.5+u*.5,y*.5+v*.5) for (x,y),(u,v) in zip(L,Q)]; b=90+150*t
+        return [(L+mid[::-1],tuple(v*g for v in col),b),(Q+mid[::-1],tuple(v*g*.70 for v in col),b-22)]
+    q,k=draw(21000,blade,14,12); base=(one*rgb(.030,.026,.013))*(1+.3*spec(20,200,.5,107))[...,None]; c=mix(base,q**2.2,ss(.03,.16,k)); c*=(1+.10*F0)[...,None]; c*=(.45+.75*ss(.05,.75,k))[...,None]; layer(7,pull(c,OLD[7]),k*5+spec(4,30,1,46)*.25,np.full((S,S),.80),.72)
+    # 8 asphalt: broken stone of mixed kinds in tar, worn flat on top, pits where one came out, hairlines. Long cracks and repairs come in the shader, or they would show the repeat
+    s1,m1,t1,w1=stones(15000,2.7,47,.86,.10); s2,m2,t2,w2=stones(2600,4.0,108,.42,.08); g=spec(150,250,0,109); lost=(np.random.default_rng(8).random(15000)[w1]<.05)*m1; h=spec(3,30,1,48)*.05+spec(90,250,.2,110)*.05
+    c=one*rgb(.036,.036,.039)*(1+.28*g)[...,None]; w=np.random.default_rng(9).random(15000)[w1]; c=mix(c,rockcol(t1,np.where(w<.86,w*.42,w))*.74,m1*(1-lost)*.92); c=mix(c,rockcol(t2,np.random.default_rng(10).random(2600)[w2]*.45)*.86,m2*.92); h=h+np.minimum(s1,.55)*m1*(1-lost)*.55-lost*.45; h=np.maximum(h,np.minimum(s2,.6)*m2*.72)
+    d1,d2,i=cells(150,49); ck=np.exp(-np.maximum(d2-d1+1.8*spec(8,90,1,51),0)/.7)*ss(.2,1.1,spec(2,9,1.1,52)); c=mix(c,one*rgb(.014,.014,.014),ck*.8); layer(8,pull(c,OLD[8]),h-ck*.5,.80-.12*np.maximum(m1,m2)+.1*lost,1.0)
     # 9 leaf litter: fallen leaves over needles and earth
     im=Image.new('RGB',(M,M),(38,28,18)); hi=Image.new('L',(M,M),0); dr=ImageDraw.Draw(im); dh=ImageDraw.Draw(hi); R=random.Random(24)
     for k in range(7000):
@@ -81,16 +126,65 @@ def ground():
                     q=[(x0+ox+u*c-v*d,y0+oy+u*d+v*c) for u,v in P]; dr.polygon(q,fill=col); dh.polygon(q,fill=int(60+190*t))
                     if not twig: dr.line([q[0],q[4]],fill=tuple(int(v*.72) for v in col),width=F)
     a=np.asarray(im.resize((S,S),Image.LANCZOS),np.float32)/255; hh=np.asarray(hi.resize((S,S),Image.LANCZOS),np.float32)/255; layer(9,a**2.2*.72,gb(hh,.6)*2.2+spec(4,30,1,63)*.25,np.full((S,S),.82),.9)
-    # 10 gravel: stones of three sizes bedded in grit
-    h=spec(40,250,.3,64)*.10; c=(one*rgb(.12,.10,.082))*(1+.2*spec(30,250,.3,65))[...,None]
-    for n,rad,sd in((9000,1.9,66),(2600,4.1,67),(420,8.4,68)):
-        d1,d2,i=cells(n,sd); q=np.random.default_rng(sd).random((n,3)); rr=(rad*(.45+.75*q[:,0]))[i]*(q[:,1]<.62)[i]+1e-3; e=np.minimum(d1+.10*rad*spec(8,60,1,sd+9),d1*1.3); dome=np.sqrt(np.clip(1-(e/rr)**2,0,1)); st=ss(0,.35,dome); tone=.55+.8*q[:,2][i]; warm=q[:,1][i]*1.6; c=mix(c,(one*rgb(.205,.198,.19)*(1-warm[...,None])+one*rgb(.235,.185,.135)*warm[...,None])*tone[...,None]*(1+.1*spec(40,250,.4,sd+20))[...,None],st); h=h*(1-st)+(h*.3+dome*rad*.20+.25)*st
-    layer(10,c,h,.84-.06*ss(.2,1,h),1.0)
+    # 10 gravel: broken stones from grit to fist size, each with its own faces, colour and shade
+    h=spec(40,250,.3,64)*.05; c=(one*rgb(.115,.095,.078))*(1+.22*spec(60,250,.2,65))[...,None]
+    for n,rad,sd,kp in((24000,1.7,66,.85),(6200,3.5,67,.66),(1300,7.0,68,.52),(110,14.,69,.55)):
+        a,m,t,w=stones(n,rad,sd,kp,.10 if rad<3 else .045); wr=np.random.default_rng(sd).random(n)[w]; c=mix(c,rockcol(t,wr)*(.94+.10*spec(50,250,.3,sd+120)+.16*a)[...,None],m); c*=(1-.40*ss(.0,.5,m)*(1-ss(.5,1.,m)))[...,None]; h=h*(1-m)+(h*.45+a*rad*.17+.12)*m
+    layer(10,pull(c,OLD[10]),h,.86-.06*ss(.2,1,h),.85)
     # 11 dry mud: plates with curled edges between cracks
     d1,d2,i=cells(170,70); e=d2-d1+1.6*spec(8,70,1,71); ck=ss(.2,3.0,e); f1,f2,j2=cells(900,72); fine=ss(0,1.3,f2-f1+.8*spec(10,90,1,73)); lip=np.exp(-((e-5)/3.2)**2); tn=np.random.default_rng(74).random(170)[i]*.22+.89; h=ck*1.5+lip*.42+fine*.16+spec(10,120,.8,75)*.13
     c=(one*rgb(.215,.158,.104))*(tn*(1+.08*spec(6,200,.7,76)))[...,None]; c*=((.16+.84*ck)*(.80+.20*fine))[...,None]; layer(11,c,h,.90-.02*lip,1.0)
     # plain noise for shaders: four independent channels
     S,F=512,1; q=[np.clip(n*.18+.5,0,1) for n in(spec(2,30,1.1,33),spec(6,90,.9,34),spec(40,250,.1,35),spec(1,6,1.2,36))]; Image.fromarray((np.stack(q,-1)*255).astype(np.uint8),'RGBA').save(OUT+'noise.png')
+
+def buildings():
+    """walls, roofs and paving, twelve pictures for material kinds 20 to 31: how light (.5 is the paint as it is), slope, and what is the thing itself (1) or its joints, rust and bare spots (0). Heights are in centimetres"""
+    global S,F
+    S=768; F=1.5; one=np.ones((S,S),np.float32); y,x=np.mgrid[0:S,0:S]/S; R=np.random.default_rng(300)
+    def put(k,tile,shade,mask,h):
+        e=S/(tile*100)*.5*1.25; gx=(np.roll(h,-1,1)-np.roll(h,1,1))*e; gy=(np.roll(h,-1,0)-np.roll(h,1,0))*e; l=np.sqrt(gx*gx+gy*gy+1); shade=shade/np.average(shade,weights=mask+1e-3)*.5
+        for q,v in(('c',np.stack([shade,-gx/l*.5+.5,gy/l*.5+.5],-1)),('m',np.stack([mask]*3,-1))): Image.fromarray((np.clip(v,0,1)*255+.5).astype(np.uint8),'RGB').save(OUT+f'b{k}{q}.jpg',quality=84,subsampling=0)
+    def bond(nx,ny,shift=.5,wob=.0,seed=0):
+        """bricks in rows: place in the brick 0..1 both ways, and its number; every other row moved along"""
+        v=y*ny+wob*spec(3,20,1.2,310+seed); j=np.floor(v); u=x*nx+(j%2)*shift+wob*spec(3,20,1.2,311+seed); i=np.floor(u); return u-i,v-j,((i%nx)+(j%ny)*nx).astype(int)
+    def edge(u,v,a,b): return np.minimum(np.minimum(u,1-u)*a,np.minimum(v,1-v)*b)      # centimetres to the edge
+    def cracks(n,seed,wd,part): d1,d2,_=cells(n,seed); return np.exp(-np.maximum(d2-d1+2.2*spec(5,60,1.1,seed+1),0)/wd)*ss(part,part+.8,spec(1,6,1.2,seed+2))
+    fine=spec(80,250,.2,320); mid=spec(6,60,1.,321); big=spec(1,7,1.2,322)
+    streak=ndi.gaussian_filter(R.standard_normal((S,S)).astype(np.float32),(70,1.6),mode='wrap'); streak/=streak.std()
+    # 0 plaster, 3 m: trowel marks, hairlines, spots where it fell off the wall
+    ck=cracks(9,330,.7,.0); off=ss(1.75,1.95,spec(2,40,1.5,333)); tr=np.abs(spec(4,30,1.3,334)); put(0,3.,(1+.05*mid+.06*big+.05*fine-.05*ss(.2,.0,tr))*(1-.45*ck)*(1-.10*ss(1.45,1.75,spec(2,40,1.5,333))*(1-off)),1-off,fine*.035+mid*.05+tr*.05-ck*.25-off*(.9-.12*spec(40,200,.5,335)))
+    # 1 painted boards lying over each other, 18 cm, 2.16 m
+    v=y*12; j=np.floor(v).astype(int); f=v-j; g=ndi.gaussian_filter(R.standard_normal((S,S)).astype(np.float32),(1.0,38),mode='wrap'); g/=g.std(); jx=(x+R.random(12)[j])%1; joint=ss(.0028,.0010,np.minimum(jx,1-jx)); peel=ss(1.25,1.6,.75*g+.75*spec(3,40,1.1,340)+.9*ss(.75,1.,f)); nail=np.zeros((S,S))
+    for q in(.25,.5,.75): nail=np.maximum(nail,ss(.0030,.0014,np.hypot(jx-q,(f-.82)/12)))
+    put(1,2.16,(1+.05*g+.10*(R.random(12)[j]-.5)+.03*fine)*(1-.62*ss(.93,.985,f)-.25*ss(.05,.0,f))*(1-.6*joint)*(1-.4*nail),(1-peel)*(1-joint),f*1.7*ss(1.,.965,f)+g*.03-peel*.10-joint*.6-nail*.12)
+    # 2 bricks, 25 by 7.7 cm, 2 m
+    u,v,n=bond(8,26,.5,.012); e=edge(u,v,25,7.7)+.10*spec(20,150,.7,350); m=ss(.42,.72,e); t=R.random(208)[n]; t2=R.random(208)[n]; chip=ss(1.5,2.2,spec(10,90,.9,351))*m; put(2,2.,mix1(1.,(.66+.62*t)*(1+.09*mid+.09*fine)*(1-.35*(t2<.10)),m)*(1+.25*chip),m,m*(.75+.25*t2)+fine*.03+m*mid*.05-chip*.25)
+    # 3 concrete block, 40 by 20 cm, 2 m
+    u,v,n=bond(5,10,.5,.004,2); e=edge(u,v,40,20)+.10*spec(20,150,.7,360); m=ss(.45,.8,e); pit=ss(1.4,2.2,spec(60,200,.2,361)); put(3,2.,(1+.20*(R.random(50)[n]-.5)+.08*fine+.05*mid)*(1-.35*pit),m,m*.75+fine*.05-pit*.22*m)
+    # 4 poured concrete, 3 m: the boards of the form, tie holes, pores, water stains
+    j=np.floor(y*15).astype(int); f=y*15-j; line=ss(.045,.0,np.minimum(f,1-f)); pl=ss(.0022,.0,np.abs(((x*2.)%1)-.5)/2)+ss(.0025,.0,np.abs(y-.5)); hole=np.zeros((S,S))
+    for a in(.125,.375,.625,.875):
+        for b in(.25,.75): hole=np.maximum(hole,ss(.0062,.0048,np.hypot(x-a,y-b)))
+    pore=ss(2.0,2.6,spec(50,180,.3,370)); ck=cracks(6,371,.7,.5); put(4,3.,(1+.07*(R.random(15)[j]-.5)+.07*big+.04*mid+.05*fine-.05*streak)*(1-.30*line)*(1-.4*np.clip(pl,0,1))*(1-.65*hole)*(1-.45*pore)*(1-.55*ck),1-np.clip(hole+ck*.8+pore*.5,0,1),(R.random(15)[j])*.10-line*.08+fine*.03-np.clip(pl,0,1)*.2-hole*1.4-pore*.35-ck*.25)
+    # 5 corrugated sheet, waves of 7.6 cm, 2.28 m: laps, screws, rust from the ends and the screws downward
+    wv=np.sin(x*30*2*np.pi)*.5+.5; k=np.floor(y*2).astype(int); f=y*2-k; lap=ss(.985,.992,f); ru=np.zeros((S,S)); sc=np.zeros((S,S))
+    for a in range(10):
+        for b in(.03,.53): X=(a*3+.25)/30; dx=np.abs(x-X); dy=(y-b)%1; sc=np.maximum(sc,ss(.0042,.0030,np.hypot(dx,np.minimum(dy,1-dy)))); ru=np.maximum(ru,ss(.006,.0,dx)*np.exp(-dy/.07)*ss(.0,.004,dy)*R.uniform(.3,1.1))
+    rust=ss(.55,1.15,ru+.5*ss(.86,1.,f)+.42*spec(3,60,1.,380)+.16*streak-.12); sx=np.minimum((x*3)%1,1-(x*3)%1); put(5,2.28,(1+.06*mid+.05*streak)*(.90+.16*wv)*(1-.5*ss(.985,1.,f))*(1-.35*ss(.006,.0,sx))*(1-.5*sc),1-rust,wv*1.6+lap*0+(1-f)*-.25+sc*.5+rust*fine*.05+ss(.012,.0,sx)*.25)
+    # 6 clay tiles, 25 cm each way, 2 m: a hump and a trough, each row over the one below
+    j=np.floor(y*8).astype(int); f=y*8-j; u=x*8; i=np.floor(u).astype(int); a=u-i; hump=np.where(a<.62,np.sin(a/.62*np.pi),-.35*np.sin((a-.62)/.38*np.pi)); n=(i%8)+j*8; low=f+.05*(R.random(64)[n]-.5); gap=ss(.965,.99,low); moss=ss(1.0,1.7,spec(5,60,1.,390)+.8*ss(.7,1.,f)); put(6,2.,(1+.34*(R.random(64)[n]-.5)+.06*mid+.05*fine)*(1-.70*gap)*(1-.35*ss(.03,.0,np.minimum(a,1-a)))*(.80+.20*ss(-.3,.5,hump)),1-np.clip(moss*.7+gap,0,1),hump*2.4+low*2.0*(1-gap)+moss*.25+fine*.03)
+    # 7 wooden shingles, rows of 16 cm, 1.92 m
+    j=np.floor(y*12).astype(int); f=y*12-j; cutx=np.sort(R.random((12,15))+np.arange(15)*.9,1); cutx=np.cumsum(R.uniform(.6,1.4,(12,15)),1); cutx/=cutx[:,-1:]; xx=(x+R.random(12)[j])%1; n=(xx[...,None]>cutx[j]).sum(-1); lo=np.take_along_axis(np.concatenate([np.zeros((12,1)),cutx],1)[j],n[...,None],2)[...,0]; hi=np.take_along_axis(cutx[j],np.minimum(n,14)[...,None],2)[...,0]; sd=np.minimum(xx-lo,hi-xx); q=n+j*15; low=f+.12*(R.random(180)[q]-.5); gap=np.maximum(ss(.0022,.0008,sd),ss(.93,.965,low)); g=ndi.gaussian_filter(R.standard_normal((S,S)).astype(np.float32),(22,.9),mode='wrap'); g/=g.std(); put(7,1.92,(1+.50*(R.random(180)[q]-.5)+.09*g)*(1-.72*gap),1-np.clip(gap+.5*ss(1.2,1.9,mid),0,1),low*1.5*(1-gap)+g*.05+R.random(180)[q]*.35-gap*.5)
+    # 8 thatch, 2 m: straw lying down the slope in thick courses
+    g=ndi.gaussian_filter(R.standard_normal((S,S)).astype(np.float32),(16,.8),mode='wrap'); g/=g.std(); g2=ndi.gaussian_filter(R.standard_normal((S,S)).astype(np.float32),(34,3),mode='wrap'); g2/=g2.std(); f=(y*4+.05*spec(6,80,.8,400))%1; end=ss(.90,.99,f); put(8,2.,(1+.20*g+.12*g2+.08*big)*(1-.55*end),np.clip(1-end-.35*ss(.8,1.8,mid),0,1),g*.28+g2*.35+f*3.*(1-end))
+    # 9 raw standing planks, 16 cm, 1.92 m, knots and gaps
+    i=np.floor(x*12).astype(int); a=x*12-i; kx=(i+.2+.6*R.random(12)[i])/12; ky=R.random(12)[i]; dy=(y-ky+.5)%1-.5; kn=np.hypot((x-kx)*1.0,dy*.55); warp=x*230+3.2*np.exp(-(kn/.022)**2)*np.sign(x-kx)+2.0*spec(1,14,1.3,410)+R.random(12)[i]*40; g=np.sin(warp)*.5+ndi.gaussian_filter(R.standard_normal((S,S)).astype(np.float32),(26,.8),mode='wrap')*14; knot=ss(.0075,.0050,kn); gap=ss(.030,.012,np.minimum(a,1-a)); split=ss(2.0,2.5,streak)*.7; put(9,1.92,(1+.42*(R.random(12)[i]-.5)+.13*g+.05*big)*(1-.6*knot)*(1-.85*gap)*(1-.6*split),1-np.clip(gap+split*.6,0,1),R.random(12)[i]*.5+g*.05-gap*1.6-split*.3-knot*.05)
+    # 10 field stone in mortar, 2 m
+    d1,d2,i=cells(150,420); e=(d2-d1)*200/512+.35*spec(6,70,1.,421); m=ss(.5,1.3,e); t=R.random(150)[i]; dome=ss(.4,5.,e); put(10,2.,mix1(1.1,(.62+.74*t)*(1+.11*mid+.08*fine)*(.80+.20*dome),m),m,m*(1.0+dome*1.4+.6*R.random(150)[i])+mid*.12*m+fine*.05)
+    # 11 paving, setts of 20 by 10 cm, 2 m, worn round, grit and moss between
+    u,v,n=bond(10,20,.5,.03,11); e=edge(u,v,20,10)+.12*spec(15,120,.8,430); m=ss(.35,.95,e); put(11,2.,mix1(.6,(.74+.52*R.random(200)[n])*(1+.07*mid+.09*fine),m),m,m*.9+ss(.4,2.6,e)*.55+.25*R.random(200)[n]*m+fine*.04)
+    S,F=1024,2
+def mix1(a,b,t): return a*(1-t)+b*t
 
 # ------------------------------------------------------------------ branches and trees
 def branches():
@@ -136,7 +230,9 @@ def branches():
     bk=np.zeros((q,q,4),np.uint8); nn=np.repeat(blur(r.standard_normal((q//16,q)),(1,3)),16,0)[:q]; nn/=nn.std(); v=ndi.gaussian_filter(r.standard_normal((q,q)),(26,3),mode='wrap'); v/=v.std()
     bi=np.clip(200+10*nn,0,255); dark=ndi.gaussian_filter(r.standard_normal((q,q)),(3,22),mode='wrap'); dark=ss(1.4,1.9,dark/dark.std()); h=q//2
     for k,c in enumerate((1.0,.97,.93)): bk[:,:h,k]=np.clip(bi[:,:h]*c*(1-.85*dark[:,:h]),0,255)
-    for k,c in enumerate((74,58,48)): bk[:,h:,k]=np.clip(c*(1+.33*v[:,h:]),0,255)
+    v2=ndi.gaussian_filter(r.standard_normal((q,q)),(20,5),mode='wrap'); v2/=v2.std(); v3=ndi.gaussian_filter(r.standard_normal((q,q)),(3,1.2),mode='wrap'); v3/=v3.std(); fur=ss(.0,.38,np.abs(v2+.25*v3))
+    for k,(c,e) in enumerate(((66,100),(52,72),(44,56))): t=ss(-.8,1.2,v[:,h:]); bk[:,h:,k]=np.clip((c*(1-t)+e*t)*(.34+.72*fur[:,h:])*(1+.10*v3[:,h:]),0,255)
+    thin=ndi.gaussian_filter(r.standard_normal((q,q)),(1.3,13),mode='wrap'); thin=ss(1.5,2.2,thin/thin.std()); bk[:,:h,:3]=np.clip(bk[:,:h,:3]*(1-.55*thin[:,:h,None])*(1+.05*v3[:,:h,None]),0,255)
     bk[...,3]=255; im.paste(Image.fromarray(bk,'RGBA'),(q,q))
     # autumn leaves on a twig
     b=Image.new('RGBA',(q,q)); d=ImageDraw.Draw(b)
@@ -180,7 +276,11 @@ def more(sheet):
     def leaf(d,x,y,a,l,w,c,rib=True):
         ca,sa=math.cos(a),math.sin(a); P=[(0,0),(.28,.75),(.55,1),(.82,.55),(1,0),(.82,-.55),(.55,-1),(.28,-.75)]
         d.polygon([(x+u*l*ca-v*w*sa,y+u*l*sa+v*w*ca) for u,v in P],fill=c)
-        if rib: d.line([x,y,x+l*ca,y+l*sa],fill=tuple(int(v*.74) for v in c[:3])+(255,),width=2)
+        if rib:      # one half in its own shade, a pale middle vein and thin side veins
+            Q=[(0,0),(.28,.75),(.55,1),(.82,.55),(1,0)]; d.polygon([(x+u*l*ca-v*w*sa,y+u*l*sa+v*w*ca) for u,v in Q],fill=tuple(int(v*.80) for v in c[:3])+(255,)); li=tuple(min(255,int(v*1.22+6)) for v in c[:3])+(255,)
+            for u in(.22,.42,.62):
+                for e in(-1,1): d.line([x+u*l*ca,y+u*l*sa,x+(u+.18)*l*ca-e*w*.62*sa,y+(u+.18)*l*sa+e*w*.62*ca],fill=tuple(int(v*(.66 if e>0 else .84)) for v in c[:3])+(255,),width=2)
+            d.line([x,y,x+l*ca,y+l*sa],fill=li,width=2)
     def spray(d,x,y,a,l,w,wood,tip,depth,spread=.75):
         """a branch to the right with something at every twig"""
         if depth==0 or l<24: tip(d,x,y,a); return
@@ -262,13 +362,16 @@ def more(sheet):
     def barks(d,b):
         h=q//4; a=np.zeros((q,q,4),np.uint8); a[...,3]=255
         def n(sy,sx): v=ndi.gaussian_filter(rn.standard_normal((q,h)),(sy,sx),mode='wrap'); return v/v.std()
-        ridge=1-np.abs(n(24,5)); fine=n(6,1.6); m=np.clip(.62+.30*ridge+.10*fine,.12,1.3)
-        for k,c in enumerate((112,96,80)): a[:,:h,k]=np.clip(c*m,0,255)
-        pl=n(16,8); ck=ss(.0,.35,np.abs(pl)); t=ss(-.6,1.,n(40,20)); m=(.30+.70*ck)*(1+.10*n(3,2))
-        for k,(c,e) in enumerate(((112,128),(82,92),(62,70))): a[:,h:2*h,k]=np.clip((c*(1-t)+e*t)*m,0,255)
-        m=np.clip(.80+.13*n(70,1.6)+.10*n(20,3)-.5*ss(1.5,2.1,n(60,2)),.1,1.3)
+        def plates(ny,nx,sy,wob):
+            """long plates between furrows; wraps round the trunk and up it"""
+            p=np.stack([rn.random(ny*nx),rn.random(ny*nx)],1); P=np.concatenate([p+[e,f] for e in(-1,0,1) for f in(-1,0,1)])*[q/sy,h]; yy,xx=np.mgrid[0:q,0:h]; wy,wx=n(18,6)*wob/sy,n(14,5)*wob; dd,ii=cKDTree(P).query(np.stack([(yy/sy+wy).ravel(),(xx+wx).ravel()],1),k=2); return (dd[:,1]-dd[:,0]).reshape(q,h),(ii[:,0]%(ny*nx)).reshape(q,h)
+        fine=n(9,1.1); grit=n(1.2,1.0); e,ii=plates(9,9,5.,5.); fu=ss(.5,9.,e+2.2*fine); tn=rn.random(81)[ii]; m=np.clip((.24+.80*fu)*(.82+.30*tn)*(1+.10*fine+.06*grit),.1,1.35); mo=ss(.9,1.7,n(40,16))*.55*fu
+        for k,(c,g) in enumerate(((118,86),(102,98),(84,54))): a[:,:h,k]=np.clip((c*(1-mo)+g*mo)*m,0,255)
+        e,ii=plates(11,6,2.2,4.); fu=ss(.8,6.,e+1.2*grit); tn=rn.random(66)[ii]; fl=ss(.0,.25,np.abs(n(16,10)))*.25+.75; t=np.clip(tn*.7+.3*ss(-.6,1.,n(40,20)),0,1); m=(.22+.80*fu)*(1+.09*n(3,3)+.06*grit)*fl
+        for k,(c,e2) in enumerate(((104,142),(78,96),(62,68))): a[:,h:2*h,k]=np.clip((c*(1-t)+e2*t)*m,0,255)
+        m=np.clip(.80+.13*n(70,1.6)+.10*n(20,3)+.05*grit-.62*ss(1.3,1.8,n(70,1.5)),.1,1.3)
         for k,c in enumerate((142,132,120)): a[:,2*h:3*h,k]=np.clip(c*m,0,255)
-        m=np.clip(.85+.16*n(9,9)+.08*n(2,2),.3,1.3)
+        m=np.clip(.85+.14*n(9,9)+.09*n(2,2)+.07*grit-.35*ss(.10,.0,np.abs(n(22,14))),.3,1.3)
         for k,c in enumerate((112,108,102)): a[:,3*h:,k]=np.clip(c*m,0,255)
         b.paste(Image.fromarray(a,'RGBA'))
     cell(0,3,barks)
@@ -547,4 +650,4 @@ def appicon():
     d.polygon([(214,560),(300,545),(352,420),(600,420),(612,540),(650,550),(650,668),(214,668)],fill=(196,74,36)); d.polygon([(330,535),(368,446),(470,446),(470,535)],fill=(24,28,36)); d.polygon([(486,446),(580,446),(588,535),(486,535)],fill=(24,28,36)); d.rectangle([200,632,670,672],fill=(24,26,30)); d.rectangle([222,574,250,606],fill=(255,244,200))
     for x in(310,560): d.ellipse([x-78,600,x+78,756],fill=(20,21,24)); d.ellipse([x-36,642,x+36,714],fill=(140,146,156))
     d.polygon([(0,740),(864,700),(864,864),(0,864)],fill=(226,232,246)); im.resize((192,192),Image.LANCZOS).save(ROOT+'/android/res/drawable/icon.png')
-for n in sys.argv[1:] or ['ground','branches','trees','sheet','appicon']: globals()[n]()
+for n in sys.argv[1:] or ['ground','buildings','branches','trees','sheet','appicon']: globals()[n]()

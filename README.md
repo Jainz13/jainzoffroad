@@ -1,9 +1,9 @@
-# Jainz Offroad 0.6.1
+# Jainz Offroad 0.7
 
 An open-world off-road game for Android: 8 x 8 km island, nine 4x4s from two invented makers, a workshop, hauling, towing and rescue jobs.
 
 ## Install
-Copy `JainzOffroad-0.6.1.apk` to the phone and open it. Allow installs from that app when Android asks. Needs Android 8 or newer.
+Copy `JainzOffroad-0.7.apk` to the phone and open it. Allow installs from that app when Android asks. Needs Android 8 or newer.
 A later version installs over an older one only if it is signed with the same key. The key is private and is not in the GitHub repository, so an app built there is for testing.
 
 If the game ever stops by itself, the next start shows the error with a Copy report button and a Safe start.
@@ -11,6 +11,7 @@ If the game ever stops by itself, the next start shows the error with a Copy rep
 ## Changes
 - **0.6, your own car**: the Yamaneko, a long white seven-seater that comes first in the garage. Every vehicle remembers its own paint. Tap the number plate in the garage to change its text (8 letters and digits).
   Its driving numbers are public figures for a 2016 3.8 petrol SUV of this size: power, pull, weight, measures, tank, tyres, 0 to 100 km/h and top speed from auto-data.net, gear ratios from australiancar.reviews. Its shape is our own.
+- **0.7**: 12 new settlements, 64 places in all: Bridge town with a main street and a square, a village on stilts in the marsh, one below the pass, one by a well in the dunes, an orchard village, a sawyers' hamlet, two farms, a fuel stop, a winter inn, a campsite and a quay. 29 new buildings with porches, chimneys, signs and lit windows, and yards with benches, hedges, wells and washing lines. New pictures for earth, mud, rock, sand, grass, tarmac and gravel, twelve kinds of walls and roofs, bark and leaves. Auto drive no longer takes a way up a bank and stops at the edge of a tight hairpin.
 - **0.6.1**: grass stands up to 158 m ahead and grows in from nothing, no longer all at once 30 m in front of the car. Trees, rocks, poles and buildings fade by size too. Four wheels beside the speed show which tyres are driven, grip, slip, spin, lock or hang in the air (Menu, Driving, Wheel display). Fixed: the game stopped when it had to draw Highway fuel, Drill site or South fuel.
 - **0.6**: Yamaneko, a long seven-seat Jitsubishi of our own design, tuned to the public figures of a 2016 3.8 petrol SUV. 150 km of roads with a highway, street lights, power lines and guard rails, 52 places, 17 more kinds of plants. 14 heavy missions up to 4.5 t. PS5 and Xbox controllers with vibration and an experimental link for stiff triggers over Bluetooth. Start and respawn points, 30, 60 or 120 frames a second, 16:9 and external screens, new light and dust.
 - **0.5.1**: much more grip on every surface, with help that keeps wheels from locking and spinning (menu, on from the start). Steep slopes ask for low range. Brake and reverse share one pedal. Trailers ride heavy and calm. Snow and dry mud come off the car.
