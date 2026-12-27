@@ -941,7 +941,7 @@ def ji_pad(M_,w,l,th,bol,mat,nu=13,nv=7,rib=.004,roll=.10,thread=True):
     def h(u,v):
         e=min(1,(1-abs(u))/.16,v/roll,(1-v)/roll); e=math.sqrt(max(0,1-(1-ji_c(e))**2)); a=abs(u); s=ji_s((a-.50)/.26)
         return (th+bol*s*(1-.35*ji_s((a-.82)/.18))-(1-s)*rib*abs(math.cos(v*math.pi*5))-.006*math.exp(-((a-.52)/.03)**2))*e
-    U=[-1,-.96,-.86,-.70,-.55,-.49,0,.49,.55,.70,.86,.96,1]; V=[0,roll*.2,roll,.30,.50,.70,1-roll,1-roll*.2,1]
+    U=[-1,-.95,-.82,-.62,-.50,.50,.62,.82,.95,1]; V=[0,roll*.25,roll,.30,.50,.70,1-roll,1-roll*.25,1]
     P=lambda u,v,d=0:(u*w/2,v*l,h(u,v)+d); n=len(U); add([P(u,v) for v in V for u in U],[(j*n+i,j*n+i+1,(j+1)*n+i+1,(j+1)*n+i) for j in range(len(V)-1) for i in range(n-1)],mat,ang=70,xf=M_)
     face=lambda o:(o.data.flip_normals() if sum(((f.normal@(M_.to_3x3()@UZ))*f.area for f in o.data.polygons))<0 else None)
     face(PARTS[-1])
@@ -1004,7 +1004,8 @@ def ji_cockpit(name,hw,f0,b0,floor,belt,w1,tz,f1,b1,dx=.37):
             x=s*(hw-.010); box((x,m,(belt+floor)/2+.02),(.030,L-.03,belt-floor-.06),'ji_card',.012,seg=1); box((x-s*.014,m,belt-.035),(.030,L-.05,.055),'ji_soft',.014,seg=1); box((x-s*.018,m,belt-.092),(.012,L-.08,.022),'ji_wood',.004,seg=1)
             box((x-s*.016,m-.01,belt-.165),(.022,L*.80,.090),'ji_hide',.009,seg=1); [box((x-s*.0275,m-.01,belt-.165+q*.036),(.0015,L*.74,.003),'ji_thread',0) for q in(-1,1)]
             box((x-s*.040,m-.03,belt-.235),(.075,L*.62,.045),'ji_hide',.018,seg=1); box((x-s*.042,m+L*.16,belt-.2105),(.045,.13,.006),'black',0); [box((x-s*.042,m+L*.16+q*.032,belt-.206),(.018,.020,.006),'silver',0) for q in(-1,1)]
-            box((x-s*.024,a-.15,belt-.135),(.020,.110,.026),'silver',.007,seg=1); cyl((x-s*.012,a-.16,floor+.17),(x-s*.026,a-.16,floor+.17),.078,'silver',14,.076); cyl((x-s*.020,a-.16,floor+.17),(x-s*.0275,a-.16,floor+.17),.070,'black',14); box((x-s*.030,m-.08,floor+.115),(.045,L*.48,.10),'ji_soft',.012,seg=1)
+            box((x-s*.024,a-.15,belt-.135),(.020,.110,.026),'silver',.007,seg=1); box((x-s*.030,m-.08,floor+.115),(.045,L*.48,.10),'ji_soft',.012,seg=1)
+            if front: cyl((x-s*.012,a-.16,floor+.17),(x-s*.026,a-.16,floor+.17),.078,'silver',14,.076); cyl((x-s*.020,a-.16,floor+.17),(x-s*.0275,a-.16,floor+.17),.070,'black',14)
     for s in(-1,1): box((s*(hw-.008),(-1.10+b0+.10)/2,(belt+.95)/2),(.028,-1.10-b0-.10,belt-.95),'ji_card',.010,seg=1); box((s*(hw+.022),(f0+b0)/2-.02,belt+.004),(.066,f0-b0-.22,.018),'ji_soft',.006,seg=1); box((s*(hw-.030),-1.62,belt-.10),(.03,.62,.07),'ji_hide2',.012,seg=1)
     box((0,b0+.07,belt-.01),(W-.1,.05,.05),'ji_soft',.012,seg=1); box((0,b0+.055,belt-.14),(W-.12,.02,.24),'ji_card',.006,seg=1)
     # roof lining, visors, lamp, mirror, grips
@@ -1041,7 +1042,7 @@ def own():
         p=s0(x,y,z); a=abs(x); k=ji_c((z-.97)/.06); f=ji_s((y-.80)/.22)*ji_s((2.03-y)/.45)
         return (p[0],p[1],p[2]+k*f*(.024*ji_s((.56-a)/.13)-.008*math.exp(-((a-.60)/.05)**2)))
     b=ji_Body([(2.00,.58),(2.040,.72),(2.050,.86),(2.030,.965),(1.985,1.025),(1.92,1.062)],[(1.72,1.108),(1.35,1.150),(.80,1.192),(-2.24,1.187)],[(-2.38,1.150),(-2.445,1.03),(-2.460,.84),(-2.440,.66),(-2.40,z0)],ji_arch(B,r,top,z0,17)[::-1]+[(B+r+.05,.45),(F-r-.05,.45)]+ji_arch(F,r,top,z0,17)[::-1],hw,sh)
-    o=ji_hull(b.pr,-hw,hw,.036,sh,(.60,.72,.84,.985,1.035,1.09,1.14),(-2.30,-2.12,-1.95,-1.0,-.30,.30,.80,.88,1.02,1.5,1.70,1.82,1.93),(-.86,-.76,-.60,-.56,-.43,0,.43,.56,.60,.76,.86)); tub(o,.765,.70,-2.32,.58,B+r+.05,top+.03); box((0,1.30,.68),(1.30,1.16,.42),'dark',.02); box((0,B,.68),(1.30,1.06,.42),'dark',.02)
+    o=ji_hull(b.pr,-hw,hw,.036,sh,(.60,.72,.84,.985,1.035,1.09,1.14),(-2.30,-2.12,-1.95,-.40,.80,.90,1.05,1.5,1.72,1.85,1.94),(-.86,-.74,-.57,-.43,0,.43,.57,.74,.86)); tub(o,.765,.70,-2.32,.58,B+r+.05,top+.03); box((0,1.30,.68),(1.30,1.16,.42),'dark',.02); box((0,B,.68),(1.30,1.06,.42),'dark',.02)
     for y in(F,B): ji_flare(b,y,r,top,z0,.034,.085,'paint')
     D=b.deck
     # gaps, doors, handles
