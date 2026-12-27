@@ -41,7 +41,7 @@ void main(){
 #else
   {float rw=uWx.y*(1.-sn);alb*=1.-.38*rw;rough=mix(rough,.30,rw*.8);}
 #endif
-  float sh=sunShadow(vP,N,sun),nl=dot(N,uSunDir); float wrap=.4*sss; vec3 L=uSunCol*sh; vec3 f0=mix(vec3(.04),alb,metal); vec3 da=alb*(1.-metal);
+  float nl=dot(N,uSunDir),wrap=.4*sss,sh=nl>-wrap?sunShadow(vP,N,sun):0.; vec3 L=uSunCol*sh; vec3 f0=mix(vec3(.04),alb,metal); vec3 da=alb*(1.-metal);
   vec3 am=ambient(N)*ao*mix(1.,mix(.55,1.,mb.g),uInMap); vec3 lsp;
   vec3 col=da*(L*clamp((nl+wrap)/(1.+wrap),0.,1.)*.32+am*.92); 
 #ifdef SELF

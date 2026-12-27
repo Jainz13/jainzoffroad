@@ -49,7 +49,7 @@ Frame rate, heat, sound and touch feel are only known once it runs on a real pho
 ## Build
 Ubuntu packages: openjdk-21-jdk aapt dalvik-exchange zipalign apksigner android-sdk-platform-23 dexdump.
 `./build_android.sh` fetches the libraries from Maven Central and builds the APK into `dist`.
-Desktop pictures: `./get_libs.sh desktop`, `./build_desk.sh`, then `./shot.sh secs=1 out=/tmp/a`. Whole jobs without graphics: `test/JobTest.java`.
+Desktop pictures: `./get_libs.sh desktop`, `./build_desk.sh`, then `./shot.sh secs=1 out=/tmp/a`. Whole jobs without graphics: `test/JobTest.java`. Speed at three fixed places: `./bench.sh q=0,1,2`.
 Data is made by `tools/bake_world.py`, `tools/make_models.py` (needs bpy) and `tools/make_textures.py`.
 
 ## Parts by others

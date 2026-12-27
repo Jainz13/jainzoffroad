@@ -1,4 +1,4 @@
-in vec3 vP,vR; in vec2 vT; in float vF,vU; layout(location=0) out vec4 oC; uniform sampler2D uImp; uniform vec4 uClip;
+in vec3 vP,vR; in vec2 vT; in float vF,vU; layout(location=0) out vec4 oC; uniform mediump sampler2D uImp; uniform vec4 uClip;
 void main(){
   if(uClip.y>.5&&(vP.y-uClip.x)*uClip.z<0.) discard;
   vec4 t=texture(uImp,vT,-.5); if(t.a<.38) discard; if(vF<1.&&hash12(gl_FragCoord.xy)>=vF) discard;

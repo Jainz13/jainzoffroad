@@ -22,7 +22,7 @@ public class MainActivity extends AndroidApplication implements Platform {
             c.stencil = 0;
             c.numSamples = 0;
             OffroadGame g = new OffroadGame(this); g.safe = getIntent().getBooleanExtra("safe", false); g.demo = getIntent().getStringExtra("demo");
-            initialize(g, c); App.log("engine open" + (g.safe ? ", safe start" : ""));
+            initialize(new Pacer(this, g), c); App.log("engine open" + (g.safe ? ", safe start" : ""));
         } catch (Throwable e) { fatal(App.trace(e)); }
     }
     @Override protected void onPause() { if (!shown && !ready) App.log("LEFT while loading"); super.onPause(); }
