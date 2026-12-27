@@ -20,6 +20,7 @@ public class App extends Application {
         final Thread.UncaughtExceptionHandler old = Thread.getDefaultUncaughtExceptionHandler();
         Thread.setDefaultUncaughtExceptionHandler(new Thread.UncaughtExceptionHandler() {
             public void uncaughtException(Thread t, Throwable e) {
+                Shake.crash();
                 try { crashed(App.this, "Thread " + t.getName() + "\n" + trace(e)); Process.killProcess(Process.myPid()); System.exit(10); }
                 catch (Throwable x) { if (old != null) old.uncaughtException(t, e); }
             }
