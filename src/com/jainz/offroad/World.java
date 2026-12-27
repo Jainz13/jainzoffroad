@@ -294,12 +294,13 @@ public final class World {
         cell(ix, iz + 1, amount * (1 - fx) * fz, churn); cell(ix + 1, iz + 1, amount * fx * fz, churn);
     }
     private final float[] carry = new float[1];
+    private int seed = 7919; private float rnd() { seed ^= seed << 13; seed ^= seed >>> 17; seed ^= seed << 5; return (seed >>> 8) * (1 / 16777216f); }
     private void cell(int ix, int iz, float a, float churn) {
         Tile t = tile(ix >> 7, iz >> 7); if (t == null) return;
         int k = (iz & 127) * TS + (ix & 127);
-        float v = a / Q; int iv = (int) Math.floor(v + Math.random());          // dither, so slow sinking isn't lost to rounding
+        float v = a / Q; int iv = (int) Math.floor(v + rnd());          // dither, so slow sinking isn't lost to rounding
         int c = t.comp[k] + iv; if (c < -2000) c = Math.min(-2000, t.comp[k]); if (c > 9000) c = 9000;
-        int ch = (t.churn[k] & 255) + (int) (churn * 255 + Math.random()); if (ch > 255) ch = 255;
+        int ch = (t.churn[k] & 255) + (int) (churn * 255 + rnd()); if (ch > 255) ch = 255;
         if (c == t.comp[k] && ch == (t.churn[k] & 255)) return;
         t.comp[k] = (short) c; t.churn[k] = (byte) ch; t.used = true;
         if (listener != null) listener.changed(ix, iz);

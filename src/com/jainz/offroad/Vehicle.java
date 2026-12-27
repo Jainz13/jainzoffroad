@@ -7,7 +7,6 @@ package com.jainz.offroad;
  */
 public final class Vehicle {
     public static final float DT = 1f / 240f;
-    static float P(String n, float d) { return Float.parseFloat(System.getProperty(n, "" + d)); } static final float FS = P("fs", .6f), FM = P("fm", .6f), FN = P("fn", .4f), DG = P("dg", 1), CL = P("cl", .30f), EZ = P("ez", .5f);
     public static final int H2 = 0, H4 = 1, L4 = 2;
     final World w; public final Spec s;
 
@@ -152,7 +151,7 @@ public final class Vehicle {
             if ((tr > up && grip || drive == L4 && tr > s.redline * .9f && throttle > .5f && shiftHold < -1.2f) && gear < s.gears.length) { gear++; shiftT = .22f; shiftHold = .9f; }
             else if (tr < dn && gear > 1 && tr * s.gears[gear - 2] / s.gears[gear - 1] < s.redline * .82f) { gear--; shiftT = .18f; shiftHold = .6f; }
         } else if (gearMode <= 0) gear = 1;
-        thrEff += (throttle - thrEff) * Math.min(1, dt * 9);
+        thrEff += ((drive == L4 ? (float) Math.sqrt(throttle) : throttle) - thrEff) * Math.min(1, dt * 9);
         float te = 0;
         if (engineOn) {
             float er = engW * 9.549f;
@@ -209,15 +208,15 @@ public final class Vehicle {
         float K = s.mass * 95f / 3f, Fx = 0, Fy = 0, Fz = 0, sw = 0, sx = 0, sy = 0, sz = 0, rockW = 0, dig = 0;
         float area = s.R * .244f * s.W / 3f, sinkSum = 0;
         float R = s.R, wsp = Math.abs(spin[i] * R - (hvx * fx + hvy * fy + hvz * fz));
-        float th = Math.max(.004f, soil.T), flo = passive ? 1 + FS * soil.sand + FM * soil.mud + FN * soil.snow : 1;
+        float th = Math.max(.004f, soil.T), flo = passive ? 1 + .6f * soil.sand + .6f * soil.mud + .4f * soil.snow : 1;
         for (int a = 0; a < NA; a++) {
             float dx = fx * SA[a] - ux * CA[a], dy = fy * SA[a] - uy * CA[a], dz = fz * SA[a] - uz * CA[a];
             if (dy > -.15f) continue;
-            for (int k = -1; k <= 1; k++) {
-                float wo = k * s.W * .36f, px = hxw + dx * R + ax_ * wo, py = hyw + dy * R + ay_ * wo, pz = hzw + dz * R + az_ * wo;
+            for (int kk = 0; kk < 3; kk++) {
+                int k = kk == 2 ? -1 : kk; float wo = k * s.W * .36f, px = hxw + dx * R + ax_ * wo, py = hyw + dy * R + ay_ * wo, pz = hzw + dz * R + az_ * wo;
                 float g = w.ground(px, pz); boolean onRock = false;
                 for (int r : rk) { float t = w.rockAt(r, px, pz); if (t > g) { g = t; onRock = true; } }
-                float pen = g - py; if (pen <= 0) continue;
+                float pen = g - py; if (pen <= 0) { if (kk == 0 && pen < -.14f && rk.length == 0) break; continue; }      // the middle is well clear: so are the edges
                 float pr = Math.min(.16f, pen * -dy);
                 float vn = hvx * dx + hvy * dy + hvz * dz;                       // closing speed
                 float f = K * pr * (1 + pr * 9) + Math.max(-.6f * K * pr, Math.min(900, vn * s.mass * .055f));
@@ -231,7 +230,7 @@ public final class Vehicle {
                     float give = 0;
                     if (over > 0 && rr < 1.25f) give = Math.min(pen * .5f, over / soil.eta * dt);
                     // a spinning tyre throws soil out from under itself
-                    if (wsp > .5f && rr < 1.45f && CA[a] > .75f) give += (tug > 0 ? .4f : 1) * DG * soil.slipGain * Math.min(6, wsp) * .035f * dt * (1.45f - rr) * Math.min(1, f / 200f);
+                    if (wsp > .5f && rr < 1.45f && CA[a] > .75f) give += (tug > 0 ? .4f : 1) * soil.slipGain * Math.min(6, wsp) * .035f * dt * (1.45f - rr) * Math.min(1, f / 200f);
                     if (give > 0) {
                         w.press(px, pz, give, give * 14f + dt * .6f); dig += give;
                         float spill = give * (.16f * soil.mud + .08f * soil.snow);
@@ -244,7 +243,8 @@ public final class Vehicle {
             }
         }
         float N = (float) Math.sqrt(Fx * Fx + Fy * Fy + Fz * Fz); back[i] = -(Fx * m[6] + Fy * m[7] + Fz * m[8]);
-        if (tug > 0 && back[i] > 0) { float ease = -EZ * Math.min(1, soil.T * 14) * Math.min(0, Fx * fx + Fy * fy + Fz * fz); Fx += fx * ease; Fy += fy * ease; Fz += fz * ease; }
+        // what is being pulled runs on wide soft tyres in the tracks of the car ahead: half the push of soft ground against it is gone
+        if (tug > 0 && back[i] > 0) { float ease = -.5f * Math.min(1, soil.T * 14) * Math.min(0, Fx * fx + Fy * fy + Fz * fz); Fx += fx * ease; Fy += fy * ease; Fz += fz * ease; }
         load[i] = N; dug[i] = dig; wheelMud[i] = soil.mud; wheelSnow[i] = soil.snow; wheelIce[i] = soil.ice; wheelWater[i] = Math.max(0, soil.water > 0 ? soil.waterY - (hyw - R) : 0); wheelSand[i] = soil.sand; wheelTar[i] = soil.packed;
         touch[i] = N > 40; tyreF[i] = 0;
         float I = s.wheelI + (drive == H2 && front ? 0 : gearI);
@@ -278,7 +278,7 @@ public final class Vehicle {
             }
         } else { zx[i] = zy[i] = 0; slip[i] = spin[i] * R - fwd; latSlip[i] = 0; sink[i] = 0; cx[i] = hxw - ux * R; cy[i] = hyw - uy * R; cz[i] = hzw - uz * R; spin[i] += drv[i] / I * dt; }
         // mud clings: the faster you push through it, the harder it holds
-        if (N > 40 && soil.mud > .05f) { float k = s.mass * CL * soil.mud * soil.T * Math.min(1, N / (s.mass * 2.4f)); Fx -= hvx * k; Fz -= hvz * k; }
+        if (N > 40 && soil.mud > .05f) { float k = s.mass * .30f * soil.mud * soil.T * Math.min(1, N / (s.mass * 2.4f)); Fx -= hvx * k; Fz -= hvz * k; }
         // water and mud stirred by the wheel
         spin[i] *= 1 - Math.min(.5f, (wheelWater[i] * 1.2f + (touch[i] ? soil.mud * sink[i] * 2.0f : 0)) * dt);
         // brakes can stop a wheel but never turn it backwards
