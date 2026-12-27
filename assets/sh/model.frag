@@ -1,0 +1,47 @@
+in vec3 vP,vN,vO; in vec4 vC,vX; layout(location=0) out vec4 oC;
+uniform vec3 uPaint; uniform vec4 uDirt; // mud, snow, wet, frost
+uniform vec4 uLampOn; // headlamps, brake, tail, reverse
+uniform float uNoSnow,uBar,uMask,uInMap,uTurn; uniform vec4 uClip; uniform sampler2DArray uGA,uGN;
+void main(){
+  if(uClip.y>.5&&(vP.y-uClip.x)*uClip.z<0.) discard;
+  vec3 N=normalize(vN),V=normalize(uCam-vP); int k=int(vX.z+.5); vec3 alb=vC.rgb*vC.rgb; float rough=vX.x,metal=vX.y,ao=vC.a; vec3 em=vec3(0.); float sss=0.;
+  vec4 mb=mapB(vP.xz); float sun=mix(1.,mb.b,uInMap);
+#ifdef ROCK
+  vec3 an=abs(N);vec2 q=an.y>.6?vO.xz:(an.x>an.z?vO.zy:vO.xy);vec4 ta=texture(uGA,vec3(q*.42,3.)),tn=texture(uGN,vec3(q*.42,3.));alb=ta.rgb*ta.rgb*1.05;rough=tn.z;ao*=tn.w*mix(.6,1.,mb.g);
+  N=normalize(N+vec3(tn.x-.5,0.,tn.y-.5)*.7);float sn=smoothstep(.52,.72,N.y+(texture(uNoise,vP.xz*.25).r-.5)*.5);vec4 s0=texture(uGA,vec3(vP.xz*.25,0.));alb=mix(alb,s0.rgb*s0.rgb,sn);rough=mix(rough,.65,sn);sss=sn;
+#else
+  vec3 no=texture(uNoise,vO.zy*.55+vO.x*.13).rgb,no2=texture(uNoise,vO.xz*.45).rgb; float coat=0.;
+  if(k==1){alb=uPaint;coat=1.;}
+  if(k==9&&uNoSnow>.5)discard;if(k==9){vec4 s0=texture(uGA,vec3(vO.xz*.25,0.));alb=s0.rgb*s0.rgb;sss=1.;rough=.7;}
+  if(k==3){em=vec3(1.,.93,.80)*uLampOn.x*14.;}
+  if(k==7){em=vec3(.92,.96,1.)*uBar*16.;}
+  if(k==4){em=vec3(1.,.02,.01)*(uLampOn.z*.9+uLampOn.y*5.);}
+  if(k==5){em=vec3(1.,.35,.02)*(uLampOn.x*.35);}
+  if(k==6){em=vec3(1.)*uLampOn.w*3.;}
+  if(k==8){em=vec3(1.,.52,.18)*2.6;}
+  // dirt climbs from the sills, snow sits on what faces up
+  float low=clamp(.62-vO.y*.95+uTurn,0.,1.3); float pat=no.r*.55+no.g*.35+no2.b*.2;
+  float md=smoothstep(.0,.35,uDirt.x*(low*1.25+.25)*vX.w-pat*.72+.05)*vX.w; md*=k==2?.75:1.;
+  vec3 mc=mix(vec3(.115,.070,.040),vec3(.055,.034,.020),no.b+uDirt.z*.4); alb=mix(alb,mc,md); rough=mix(rough,mix(.88,.4,uDirt.z),md); metal*=1.-md; coat*=1.-md; em*=1.-.75*md;
+  float up=smoothstep(.35,.9,vN.y),sd=smoothstep(.0,.30,uDirt.y*(low*.95+up*.55+.1)*min(1.,vX.w+.2)-pat*.62+.04)*(k==2?.45:1.)*(k==3||k==7?.2:1.);
+  alb=mix(alb,vec3(.80,.85,.93),sd); rough=mix(rough,.8,sd); metal*=1.-sd; coat*=1.-sd; sss=max(sss,sd*.7);
+#endif
+  float sh=sunShadow(vP,N,sun),nl=dot(N,uSunDir); float wrap=.4*sss; vec3 L=uSunCol*sh; vec3 f0=mix(vec3(.04),alb,metal); vec3 da=alb*(1.-metal);
+  vec3 am=ambient(N)*ao*mix(1.,mix(.55,1.,mb.g),uInMap); vec3 lsp;
+  vec3 col=da*(L*clamp((nl+wrap)/(1.+wrap),0.,1.)*.32+am*.92); 
+#ifdef SELF
+  if(uTail.w>0.) col+=vec3(0.);
+#else
+  col+=lamps(vP,N,V,.3*sss,max(rough,.3),f0,da,lsp)+lsp;
+#endif
+  col+=L*spec(N,V,uSunDir,max(rough,.10),f0)*.32;
+  vec3 R=reflect(-V,N);float nv=max(dot(N,V),0.),fr=pow(1.-nv,5.);
+  vec3 env=skyRefl(R,rough); float occ=clamp(ao*1.3-.1,0.,1.); if(R.y<0.)env*=.75;
+  col+=env*(f0+(1.-f0)*fr*(1.-rough*.9))*occ;
+  if(k==1||k==2){
+#ifndef ROCK
+    float cr=.05+.95*fr;float g=k==2?1.:coat;col=mix(col,skyRefl(R,.06)*occ,cr*.75*g);col+=L*spec(N,V,uSunDir,.13,vec3(.04))*.32*g;
+#endif
+  }
+  col+=em; oC=vec4(fogged(col,vP),uMask);
+}

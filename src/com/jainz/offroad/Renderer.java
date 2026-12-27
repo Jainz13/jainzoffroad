@@ -1,0 +1,348 @@
+package com.jainz.offroad;
+
+import com.badlogic.gdx.Gdx;
+import com.badlogic.gdx.graphics.GL20;
+import com.badlogic.gdx.graphics.GL30;
+import com.badlogic.gdx.graphics.Pixmap;
+import com.badlogic.gdx.utils.BufferUtils;
+import com.jainz.offroad.GLX.*;
+import java.nio.*;
+import java.util.*;
+
+/** Draws the world: shadows, lake mirror, scene, light in the air, blur, bloom, grading. */
+final class Renderer implements World.Listener {
+    static final int TEX = GL20.GL_TEXTURE_2D, ARR = GL30.GL_TEXTURE_2D_ARRAY, CUBE = GL20.GL_TEXTURE_CUBE_MAP;
+    final GL30 g; final World w; Quality q; Env env; boolean hdr = true;
+    // what to draw this frame, filled in by the game
+    final float[] cam = new float[3], camDir = {0, 0, 1}, camUp = {0, 1, 0}; float fov = 60, time, dt = 1 / 60f, speed; boolean lampsOn = true, barOn, braking, reverse, noMotion; float snowHere;
+    Vehicle veh; float[] paint = {.5f, .1f, .04f}; float[] body = M4.id(); Particles parts; boolean hideBody; final ArrayList<float[]> flags = new ArrayList<float[]>();
+
+    Prog pTer, pSky, pCube, pModel, pInst, pRock, pTree, pBill, pBake, pDep, pDepI, pDepT, pWater, pPart, pFlake, pRope, pVol, pAO, pDown, pUp, pMot, pFin, pFxaa;
+    HashMap<String, Geo> models, trees; int tHgt, tHgtF, tWin, tFar, tWL, tFine, tLug, tGA, tGN, tNoise, tBr, tCube, emptyVao; Target tImp;
+    Target scene, mot, fin, vol, ao, refl, sh0, sh1; Target[] bl; int W, H, outW, outH; float dynScale = 1;
+    float[] vp = M4.id(), ivp = M4.id(), pvp, sm0 = M4.id(), sm1 = M4.id(), svp0, svp1; float[] sh = new float[27]; float[] pl;
+    float s1x = 1e9f, s1z; int s1age; int frame; int draws, tris;
+
+    // ---- terrain grid
+    int gridM; int terVao, terVbo, terIbo; int[] blkOff, blkCnt; int[][] blkBox;
+    // ---- scattered things
+    static final int KINDS = 9; int treeVbo, treeBillVao, nearVbo; FloatBuffer nearBuf, rockBuf; int[] nearCount = new int[KINDS + 1], nearStart = new int[KINDS + 1];
+    int rockVbo; int[] rockN = new int[4]; int partVao, partVbo; FloatBuffer partBuf; int ropeVao, ropeVbo; FloatBuffer ropeBuf; int quadVbo, flakeVao;
+    static final float[][] BOX = {{3.3f, -.3f, 13f}, {2.8f, -.3f, 15f}, {3.2f, -.3f, 11.6f}, {1.3f, -.3f, 5.7f}, {1.9f, -.3f, 4.5f}, {3.3f, -.3f, 12.6f}, {3.4f, -.3f, 11.8f}, {1.15f, -.1f, 1.5f}, {3.6f, -.3f, 8.4f}};
+
+    Renderer(World w) { this.w = w; g = Gdx.gl30; GLX.g = g; }
+
+    // =================================================================== set-up, in steps so a loading bar can move
+    int steps() { return 9; } boolean safe; Platform log;
+    /** an effect the game can do without: if the phone refuses it, it is left out */
+    private Prog opt(String n, String v, String f, boolean c, String... d) { if (safe && (n.equals("vol") || n.equals("ao") || n.equals("motion"))) return null; try { if (("," + System.getProperty("offroad.fail", "") + ",").contains("," + n + ",")) throw new RuntimeException("test"); return new Prog(n, v, f, c, d); } catch (RuntimeException e) { while (g.glGetError() != 0) { } if (log != null) log.log("left out " + n + ": " + e.getMessage()); return null; } }
+    void setup(int step) throws java.io.IOException {
+        switch (step) {
+            case 0: {
+                while (g.glGetError() != 0) { /* errors from before us */ }
+                hdr = true;
+                Target t = new Target(8, 8, GL30.GL_RGBA16F, GL20.GL_RGBA, GL30.GL_HALF_FLOAT, true, GL30.GL_DEPTH_COMPONENT24, false); hdr = t.ok && !safe; t.free(); while (g.glGetError() != 0) { }
+                pSky = new Prog("sky", "full.vert", "skydraw.frag", true, "+sky.glsl"); pCube = new Prog("cube", "skycube.vert", "skycube.frag", true, "+sky.glsl"); pTer = new Prog("terrain", "terrain.vert", "terrain.frag", true);
+                pModel = new Prog("model", "model.vert", "model.frag", true, "SELF"); pInst = new Prog("props", "model.vert", "model.frag", true); pRock = new Prog("rock", "model.vert", "model.frag", true, "INST", "ROCK"); break; }
+            case 1: pTree = new Prog("tree", "tree.vert", "tree.frag", true); pBake = new Prog("bake", "tree.vert", "tree.frag", true, "BAKE"); pBill = new Prog("bill", "bill.vert", "bill.frag", true); pDep = new Prog("depth", "model.vert", "depth.frag", false); pDepI = new Prog("depthI", "model.vert", "depth.frag", false, "INST"); pDepT = new Prog("depthT", "tree.vert", "depth.frag", false, "TREE");
+                pWater = opt("water", "terrain.vert", "water.frag", true, "WATER"); pPart = opt("part", "part.vert", "part.frag", true); pFlake = opt("flakes", "flakes.vert", "flakes.frag", true); pRope = opt("rope", "rope.vert", "rope.frag", true); break;
+            case 2: pVol = opt("vol", "full.vert", "vol.frag", true); pAO = opt("ao", "full.vert", "ssao.frag", false); pDown = new Prog("down", "full.vert", "down.frag", false); pUp = new Prog("up", "full.vert", "up.frag", false); pMot = opt("motion", "full.vert", "motion.frag", false); pFin = new Prog("final", "full.vert", "final.frag", false); pFxaa = new Prog("fxaa", "full.vert", "fxaa.frag", false); emptyVao = GLX.gen(3); break;
+            case 3: maps(); break;
+            case 4: tNoise = GLX.image("tex/noise.png", GL20.GL_LINEAR_MIPMAP_LINEAR, GL20.GL_REPEAT); tBr = GLX.image("tex/branch.png", GL20.GL_LINEAR_MIPMAP_LINEAR, GL20.GL_CLAMP_TO_EDGE); tGA = array("a"); break;
+            case 5: tGN = array("n"); models = Models.load(Gdx.files.internal("models.bin").read(), false); trees = Models.load(Gdx.files.internal("trees.bin").read(), true); break;
+            case 6: scatter(); impostors(); break;
+            case 7: tFine = GLX.tex2(GL30.GL_RG16F, FS, FS, GL30.GL_RG, GL20.GL_FLOAT, null, GL20.GL_LINEAR, GL20.GL_LINEAR, GL20.GL_REPEAT); tLug = GLX.tex2(GL30.GL_R8, LS, LS, GL30.GL_RED, GL20.GL_UNSIGNED_BYTE, null, GL20.GL_LINEAR, GL20.GL_LINEAR, GL20.GL_REPEAT); w.listener = this; break;
+            case 8: break;
+        }
+        int e = g.glGetError(); if (e != 0) throw new RuntimeException("OpenGL error 0x" + Integer.toHexString(e) + " in set-up step " + step);
+    }
+
+    static final int WN = World.WN, BL = World.BL;
+    /** whole-island pictures, and empty ones for the land around the player */
+    private void maps() {
+        int N = World.NC, P = World.NP; ByteBuffer b = GLX.bytes(N * N * 2); for (short v : w.hc) b.put((byte) v).put((byte) (v >> 8)); b.flip(); tHgtF = GLX.tex2(GL30.GL_RG8, N, N, GL30.GL_RG, GL20.GL_UNSIGNED_BYTE, b, GL20.GL_NEAREST, GL20.GL_NEAREST, GL20.GL_CLAMP_TO_EDGE);
+        b.clear(); for (short v : w.wc) b.put((byte) v).put((byte) (v >> 8)); b.flip(); tWL = GLX.tex2(GL30.GL_RG8, P, P, GL30.GL_RG, GL20.GL_UNSIGNED_BYTE, b, GL20.GL_NEAREST, GL20.GL_NEAREST, GL20.GL_CLAMP_TO_EDGE);
+        tHgt = GLX.tex2(GL30.GL_RG8, WN, WN, GL30.GL_RG, GL20.GL_UNSIGNED_BYTE, null, GL20.GL_NEAREST, GL20.GL_NEAREST, GL20.GL_REPEAT);
+        tWin = arr(WN, 4); g.glTexParameteri(ARR, GL20.GL_TEXTURE_MIN_FILTER, GL20.GL_LINEAR); g.glTexParameteri(ARR, GL20.GL_TEXTURE_MAG_FILTER, GL20.GL_LINEAR); g.glTexParameteri(ARR, GL20.GL_TEXTURE_WRAP_S, GL20.GL_REPEAT); g.glTexParameteri(ARR, GL20.GL_TEXTURE_WRAP_T, GL20.GL_REPEAT);
+        tFar = arr(N, 4); final byte[] L = new byte[N * N * 4]; ByteBuffer c = GLX.bytes(L.length);
+        // roads as seen from far away
+        byte[] road = new byte[N * N * 2]; for (int i = 0; i < w.roads.length; i++) { float[] p = w.roads[i]; int kd = w.roadKind[i]; for (int k = 0; k + 5 < p.length; k += 3) for (int t = 0; t < 4; t++) { float x = (p[k] + (p[k + 3] - p[k]) * t / 4f) / World.C, z = (p[k + 1] + (p[k + 4] - p[k + 1]) * t / 4f) / World.C; int ix = (int) x, iz = (int) z; for (int dz = 0; dz < 2; dz++) for (int dx = 0; dx < 2; dx++) { float q = (dx == 0 ? 1 - (x - ix) : x - ix) * (dz == 0 ? 1 - (z - iz) : z - iz) * (kd == 2 ? 1.1f : 1.9f); int o = ((iz + dz) * N + ix + dx) * 2 + (kd == 0 ? 0 : 1); if (o < 0 || o >= road.length) continue; road[o] = (byte) Math.max(road[o] & 255, Math.min(255, (int) (q * 255))); } } }
+        for (int layer = 0; layer < 4; layer++) {
+            for (int z = 0, o = 0; z < N; z++) for (int x = 0; x < N; x++, o += 4) {
+                int i = z * N + x, r = i * 2;
+                if (layer == 0) { int x0 = Math.max(0, x - 1), x1 = Math.min(N - 1, x + 1), z0 = Math.max(0, z - 1), z1 = Math.min(N - 1, z + 1); float k = w.hRange / 65535f / (2 * World.C); L[o] = World.nrm(((w.hc[z * N + x0] & 0xffff) - (w.hc[z * N + x1] & 0xffff)) * k); L[o + 1] = World.nrm(((w.hc[z0 * N + x] & 0xffff) - (w.hc[z1 * N + x] & 0xffff)) * k); L[o + 2] = up(World.P_AO, x, z); L[o + 3] = up(World.P_SUN, x, z); }
+                else if (layer == 1) { int ta = road[r] & 255, gv = road[r + 1] & 255, on = Math.max(ta, gv); L[o] = mul(up(World.P_SNOW, x, z), 255 - on * 7 / 10); L[o + 1] = mul(up(World.P_MUD, x, z), 255 - ta); L[o + 2] = mul(up(World.P_ROCK, x, z), 255 - on); L[o + 3] = (byte) gv; }
+                else if (layer == 2) { int on = Math.max(road[r] & 255, road[r + 1] & 255); L[o] = up(World.P_ICE, x, z); L[o + 1] = up(World.P_WET, x, z); L[o + 2] = mul(up(World.P_SAND, x, z), 255 - (road[r] & 255)); L[o + 3] = mul(up(World.P_GRASS, x, z), 255 - on); }
+                else { L[o] = road[r]; L[o + 1] = (byte) 255; L[o + 2] = up(World.P_DENS, x, z); L[o + 3] = (byte) 255; }
+            }
+            c.clear(); c.put(L).flip(); g.glBindTexture(ARR, tFar); g.glTexSubImage3D(ARR, 0, 0, 0, layer, N, N, 1, GL20.GL_RGBA, GL20.GL_UNSIGNED_BYTE, c);
+        }
+        g.glGenerateMipmap(ARR); g.glTexParameteri(ARR, GL20.GL_TEXTURE_MIN_FILTER, GL20.GL_LINEAR_MIPMAP_LINEAR); g.glTexParameteri(ARR, GL20.GL_TEXTURE_MAG_FILTER, GL20.GL_LINEAR); g.glTexParameteri(ARR, GL20.GL_TEXTURE_WRAP_S, GL20.GL_CLAMP_TO_EDGE); g.glTexParameteri(ARR, GL20.GL_TEXTURE_WRAP_T, GL20.GL_CLAMP_TO_EDGE); hMin = w.hMin; hRange = w.hRange;
+    }
+    private int arr(int n, int layers) { int t = GLX.gen(0); g.glActiveTexture(GL20.GL_TEXTURE0); g.glBindTexture(ARR, t); g.glTexImage3D(ARR, 0, GL30.GL_RGBA8, n, n, layers, 0, GL20.GL_RGBA, GL20.GL_UNSIGNED_BYTE, null); return t; }
+    private byte up(int p, int x, int z) { int P = World.NP; byte[] a = w.cp[p]; int ix = Math.max(0, x - 1) >> 1, iz = Math.max(0, z - 1) >> 1, jx = Math.min(P - 1, ix + 1), jz = Math.min(P - 1, iz + 1); int fx = (x & 1) == 1 ? 1 : 3, fz = (z & 1) == 1 ? 1 : 3; return (byte) ((((a[iz * P + ix] & 255) * (4 - fx) + (a[iz * P + jx] & 255) * fx) * (4 - fz) + ((a[jz * P + ix] & 255) * (4 - fx) + (a[jz * P + jx] & 255) * fx) * fz) >> 4); }
+    private static byte mul(byte a, int k) { return (byte) ((a & 255) * Math.max(0, k) / 255); }
+    private final ByteBuffer bUp = GLX.bytes(BL * BL * 4); private final ArrayList<World.Block> waitB = new ArrayList<World.Block>();
+    /** a finished piece of land goes to the graphics memory */
+    public void block(World.Block k) {
+        int ox = k.bx * BL & WN - 1, oz = k.bz * BL & WN - 1; g.glActiveTexture(GL20.GL_TEXTURE0); g.glPixelStorei(GL20.GL_UNPACK_ALIGNMENT, 1); bUp.clear(); for (float v : k.h) { int q = Math.max(0, Math.min(65535, Math.round((v - hMin) / hRange * 65535f))); bUp.put((byte) q).put((byte) (q >> 8)); } bUp.flip(); g.glBindTexture(TEX, tHgt); g.glTexSubImage2D(TEX, 0, ox, oz, BL, BL, GL30.GL_RG, GL20.GL_UNSIGNED_BYTE, bUp);
+        g.glBindTexture(ARR, tWin); for (int l = 0; l < 4; l++) { bUp.clear(); byte[] G = k.g; for (int i = l * 4; i < G.length; i += 16) bUp.put(G, i, 4); bUp.flip(); g.glTexSubImage3D(ARR, 0, ox, oz, l, BL, BL, 1, GL20.GL_RGBA, GL20.GL_UNSIGNED_BYTE, bUp); }
+        int x0 = k.bx * BL * 8, z0 = k.bz * BL * 8; for (int z = z0; z < z0 + BL * 8; z += 32) for (int x = x0; x < x0 + BL * 8; x += 32) changed(x, z); s1x = 1e9f;
+    }
+    private final FloatBuffer sUp = BufferUtils.newFloatBuffer(World.TCAP * 6);
+    public void scatter(int slot) { int n = w.treeN[slot]; if (n == 0 || treeVbo == 0) return; sUp.clear(); float[] t = w.trees; int b = slot * World.TCAP * 6; for (int i = b; i < b + n * 6; i += 6) sUp.put(t[i]).put(t[i + 5]).put(t[i + 1]).put(t[i + 2]).put(t[i + 3]).put(t[i + 4]); sUp.flip(); g.glBindBuffer(GL20.GL_ARRAY_BUFFER, treeVbo); g.glBufferSubData(GL20.GL_ARRAY_BUFFER, slot * World.TCAP * 24, n * 24, sUp); }
+    float hMin, hRange;
+
+    private int array(String kind) {
+        int t = GLX.gen(0); g.glActiveTexture(GL20.GL_TEXTURE0); g.glBindTexture(ARR, t); g.glTexImage3D(ARR, 0, GL30.GL_RGBA8, 512, 512, 9, 0, GL20.GL_RGBA, GL20.GL_UNSIGNED_BYTE, null);
+        for (int i = 0; i < 9; i++) { Pixmap p = GLX.pix("tex/g" + i + kind + ".png"); ByteBuffer b = p.getPixels(); b.position(0); g.glTexSubImage3D(ARR, 0, 0, 0, i, 512, 512, 1, GL20.GL_RGBA, GL20.GL_UNSIGNED_BYTE, b); p.dispose(); }
+        g.glGenerateMipmap(ARR); g.glTexParameteri(ARR, GL20.GL_TEXTURE_MIN_FILTER, GL20.GL_LINEAR_MIPMAP_LINEAR); g.glTexParameteri(ARR, GL20.GL_TEXTURE_MAG_FILTER, GL20.GL_LINEAR); g.glTexParameteri(ARR, GL20.GL_TEXTURE_WRAP_S, GL20.GL_REPEAT); g.glTexParameteri(ARR, GL20.GL_TEXTURE_WRAP_T, GL20.GL_REPEAT);
+        if (Gdx.graphics.supportsExtension("GL_EXT_texture_filter_anisotropic")) g.glTexParameterf(ARR, GL20.GL_TEXTURE_MAX_ANISOTROPY_EXT, 4); return t;
+    }
+
+    private void vattr(int i, int n, int stride, int off, int div) { g.glEnableVertexAttribArray(i); g.glVertexAttribPointer(i, n, GL20.GL_FLOAT, false, stride, off); g.glVertexAttribDivisor(i, div); }
+    private FloatBuffer fb(float[] a) { FloatBuffer f = BufferUtils.newFloatBuffer(a.length); f.put(a); f.flip(); return f; }
+
+    private void scatter() {
+        quadVbo = GLX.gen(1); g.glBindBuffer(GL20.GL_ARRAY_BUFFER, quadVbo); g.glBufferData(GL20.GL_ARRAY_BUFFER, 32, fb(new float[]{-1, 0, 1, 0, -1, 1, 1, 1}), GL20.GL_STATIC_DRAW);
+        treeVbo = GLX.gen(1); g.glBindBuffer(GL20.GL_ARRAY_BUFFER, treeVbo); g.glBufferData(GL20.GL_ARRAY_BUFFER, World.TB * World.TB * World.TCAP * 24, null, GL20.GL_DYNAMIC_DRAW);
+        treeBillVao = GLX.gen(3); g.glBindVertexArray(treeBillVao); g.glBindBuffer(GL20.GL_ARRAY_BUFFER, quadVbo); vattr(0, 2, 8, 0, 0); g.glBindBuffer(GL20.GL_ARRAY_BUFFER, treeVbo); vattr(4, 4, 24, 0, 1); vattr(5, 2, 24, 16, 1);
+        // near trees and grass, refilled every frame
+        nearBuf = BufferUtils.newFloatBuffer(6 * 6000); nearVbo = GLX.gen(1); g.glBindBuffer(GL20.GL_ARRAY_BUFFER, nearVbo); g.glBufferData(GL20.GL_ARRAY_BUFFER, nearBuf.capacity() * 4, null, GL20.GL_DYNAMIC_DRAW); 
+        rockBuf = BufferUtils.newFloatBuffer(6 * 900); rockVbo = GLX.gen(1); g.glBindBuffer(GL20.GL_ARRAY_BUFFER, rockVbo); g.glBufferData(GL20.GL_ARRAY_BUFFER, rockBuf.capacity() * 4, null, GL20.GL_DYNAMIC_DRAW);
+        partBuf = BufferUtils.newFloatBuffer(Particles.MAX * 12); partVbo = GLX.gen(1); g.glBindBuffer(GL20.GL_ARRAY_BUFFER, partVbo); g.glBufferData(GL20.GL_ARRAY_BUFFER, partBuf.capacity() * 4, null, GL20.GL_DYNAMIC_DRAW);
+        partVao = GLX.gen(3); g.glBindVertexArray(partVao); g.glBindBuffer(GL20.GL_ARRAY_BUFFER, quadVbo); vattr(0, 2, 8, 0, 0); g.glBindBuffer(GL20.GL_ARRAY_BUFFER, partVbo); vattr(4, 4, 48, 0, 1); vattr(5, 4, 48, 16, 1); vattr(6, 4, 48, 32, 1);
+        flakeVao = GLX.gen(3); g.glBindVertexArray(flakeVao); g.glBindBuffer(GL20.GL_ARRAY_BUFFER, quadVbo); vattr(0, 2, 8, 0, 0);
+        ropeBuf = BufferUtils.newFloatBuffer(3 * 6 * 25 * 3); ropeVbo = GLX.gen(1); ropeVao = GLX.gen(3); g.glBindVertexArray(ropeVao); g.glBindBuffer(GL20.GL_ARRAY_BUFFER, ropeVbo); g.glBufferData(GL20.GL_ARRAY_BUFFER, ropeBuf.capacity() * 4, null, GL20.GL_DYNAMIC_DRAW); vattr(0, 3, 12, 0, 0);
+        g.glBindVertexArray(0);
+    }
+    private void nearAttr(Geo m, int start) { g.glBindVertexArray(m.vao); g.glBindBuffer(GL20.GL_ARRAY_BUFFER, nearVbo); vattr(4, 4, 24, start * 24, 1); vattr(5, 2, 24, start * 24 + 16, 1); }
+
+    /** photograph each tree once, for the ones far away */
+    private void impostors() {
+        tImp = new Target(2304, 512, GL30.GL_RGBA8, GL20.GL_RGBA, GL20.GL_UNSIGNED_BYTE, true, GL30.GL_DEPTH_COMPONENT24, true); tImp.bind(); g.glDisable(GL20.GL_BLEND); g.glDisable(GL20.GL_CULL_FACE); g.glEnable(GL20.GL_DEPTH_TEST); g.glDepthMask(true); g.glClearColor(0, 0, 0, 0); g.glClear(GL20.GL_COLOR_BUFFER_BIT | GL20.GL_DEPTH_BUFFER_BIT); pBake.use(); pBake.tex("uBr", 1, tBr); pBake.f("uClip", 0, 0, 0, 0); pBake.f("uFade", 1e6f, 2e6f);
+        for (int i = 0; i < KINDS; i++) { nearBuf.clear(); nearBuf.put(new float[]{0, 0, 0, 1, 0, i}).flip(); g.glBindBuffer(GL20.GL_ARRAY_BUFFER, nearVbo); g.glBufferSubData(GL20.GL_ARRAY_BUFFER, 0, 24, nearBuf); Geo m = trees.get("tree" + i); nearAttr(m, 0); g.glViewport(i * 256, 0, 256, 512); pBake.m("uVP", M4.mul(M4.ortho(-BOX[i][0], BOX[i][0], BOX[i][1], BOX[i][2], -20, 20), M4.look(0, 0, 0, 0, 0, -1, 0, 1, 0))); g.glDrawElementsInstanced(GL20.GL_TRIANGLES, m.count, GL20.GL_UNSIGNED_INT, 0, 1); }
+        g.glBindTexture(TEX, tImp.color); g.glGenerateMipmap(TEX); g.glBindVertexArray(0);
+    }
+
+    // =================================================================== settings
+    void quality(Quality nq) {
+        q = nq; if (sh0 != null) { sh0.free(); sh1.free(); } sh0 = new Target(q.shadow, q.shadow, 0, 0, 0, true, GL30.GL_DEPTH_COMPONENT24, false); sh1 = new Target(q.shadow, q.shadow, 0, 0, 0, true, GL30.GL_DEPTH_COMPONENT24, false); s1x = 1e9f;
+        buildGrid(q.grid); W = 0;
+    }
+    void time(Env e) {
+        env = e; if (tCube == 0) { tCube = GLX.gen(0); g.glActiveTexture(GL20.GL_TEXTURE0); g.glBindTexture(CUBE, tCube); for (int f = 0; f < 6; f++) g.glTexImage2D(GL20.GL_TEXTURE_CUBE_MAP_POSITIVE_X + f, 0, hdr ? GL30.GL_RGBA16F : GL30.GL_RGBA8, 128, 128, 0, GL20.GL_RGBA, hdr ? GL30.GL_HALF_FLOAT : GL20.GL_UNSIGNED_BYTE, null); g.glTexParameteri(CUBE, GL20.GL_TEXTURE_MIN_FILTER, GL20.GL_LINEAR_MIPMAP_LINEAR); g.glTexParameteri(CUBE, GL20.GL_TEXTURE_MAG_FILTER, GL20.GL_LINEAR); g.glTexParameteri(CUBE, GL20.GL_TEXTURE_WRAP_S, GL20.GL_CLAMP_TO_EDGE); g.glTexParameteri(CUBE, GL20.GL_TEXTURE_WRAP_T, GL20.GL_CLAMP_TO_EDGE); }
+        float[][] F = {{1, 0, 0, 0, 0, -1, 0, -1, 0}, {-1, 0, 0, 0, 0, 1, 0, -1, 0}, {0, 1, 0, 1, 0, 0, 0, 0, 1}, {0, -1, 0, 1, 0, 0, 0, 0, -1}, {0, 0, 1, 1, 0, 0, 0, -1, 0}, {0, 0, -1, -1, 0, 0, 0, -1, 0}};
+        int fbo = GLX.gen(2); g.glDisable(GL20.GL_DEPTH_TEST); g.glDisable(GL20.GL_BLEND); g.glDisable(GL20.GL_CULL_FACE); g.glBindFramebuffer(GL20.GL_FRAMEBUFFER, fbo); g.glViewport(0, 0, 128, 128); pCube.use(); skyU(pCube); pCube.tex("uNoise", 0, tNoise); g.glBindVertexArray(emptyVao); FloatBuffer px = BufferUtils.newFloatBuffer(128 * 128 * 4); Arrays.fill(sh, 0); double wsum = 0; boolean read = hdr;
+        for (int f = 0; f < 6; f++) {
+            g.glFramebufferTexture2D(GL20.GL_FRAMEBUFFER, GL20.GL_COLOR_ATTACHMENT0, GL20.GL_TEXTURE_CUBE_MAP_POSITIVE_X + f, tCube, 0); float[] a = F[f]; pCube.f("uF", a[0], a[1], a[2]); pCube.f("uR", a[3], a[4], a[5]); pCube.f("uU", a[6], a[7], a[8]); g.glDrawArrays(GL20.GL_TRIANGLES, 0, 3);
+            if (read) { px.clear(); g.glReadPixels(0, 0, 128, 128, GL20.GL_RGBA, GL20.GL_FLOAT, px); if (g.glGetError() != 0) { read = false; break; }
+                for (int y = 2; y < 128; y += 4) for (int x = 2; x < 128; x += 4) { float u = (x + .5f) / 64 - 1, v = (y + .5f) / 64 - 1; float dx = a[0] + a[3] * u + a[6] * v, dy = a[1] + a[4] * u + a[7] * v, dz = a[2] + a[5] * u + a[8] * v, l = (float) Math.sqrt(dx * dx + dy * dy + dz * dz); float wt = 1 / (l * l * l); int k = (y * 128 + x) * 4; addSH(dx / l, dy / l, dz / l, px.get(k), px.get(k + 1), px.get(k + 2), wt); wsum += wt; } }
+        }
+        if (!read) { Arrays.fill(sh, 0); wsum = 0; Random r = new Random(1); for (int i = 0; i < 600; i++) { float y = r.nextFloat() * 2 - 1, an = r.nextFloat() * 6.283f, s = (float) Math.sqrt(1 - y * y); float t = (float) Math.exp(-Math.abs(y) * 4.2), k = y < 0 ? .5f : 1; addSH(s * (float) Math.cos(an), y, s * (float) Math.sin(an), k * (env.zen[0] * (1 - t) + env.hor[0] * t), k * (env.zen[1] * (1 - t) + env.hor[1] * t), k * (env.zen[2] * (1 - t) + env.hor[2] * t), 1); wsum++; } }
+        float n = (float) (4 * Math.PI / wsum); float[] band = {1, .6667f, .6667f, .6667f, .25f, .25f, .25f, .25f, .25f}; for (int i = 0; i < 9; i++) for (int c = 0; c < 3; c++) sh[i * 3 + c] *= n * band[i]; 
+        g.glDeleteFramebuffer(fbo); g.glBindTexture(CUBE, tCube); g.glGenerateMipmap(CUBE); s1x = 1e9f; g.glGetError();
+    }
+    private void addSH(float x, float y, float z, float r, float gg, float b, float wt) { float[] B = {.282095f, .488603f * y, .488603f * z, .488603f * x, 1.092548f * x * y, 1.092548f * y * z, .315392f * (3 * z * z - 1), 1.092548f * x * z, .546274f * (x * x - y * y)}; for (int i = 0; i < 9; i++) { sh[i * 3] += r * B[i] * wt; sh[i * 3 + 1] += gg * B[i] * wt; sh[i * 3 + 2] += b * B[i] * wt; } }
+    private void skyU(Prog p) { p.f("uZen", env.zen[0], env.zen[1], env.zen[2]); p.f("uHor", env.hor[0], env.hor[1], env.hor[2]); p.f("uGlow", env.glow[0], env.glow[1], env.glow[2]); p.f("uSkyP", env.cloud, env.stars, env.disc, 0); p.f("uTimeS", time); p.f("uSunDir", env.sun[0], env.sun[1], env.sun[2]); p.f("uSunCol", env.sunCol[0], env.sunCol[1], env.sunCol[2]); }
+
+    private void buildGrid(int M) {
+        if (gridM == M) return; if (terVao != 0) { g.glDeleteBuffer(terVbo); g.glDeleteBuffer(terIbo); I1v(terVao); } gridM = M; int n = 2 * M + 1; FloatBuffer v = BufferUtils.newFloatBuffer(n * n * 2); for (int z = -M; z <= M; z++) for (int x = -M; x <= M; x++) v.put(x).put(z); v.flip();
+        int B = 8, bs = 2 * M / B; IntBuffer ix = BufferUtils.newIntBuffer(4 * M * M * 6 * 2 + 64); blkOff = new int[128]; blkCnt = new int[128]; blkBox = new int[128][];
+        // first the full grid by blocks, then the same blocks with the middle cut out
+        int hole = M / 2 - 2; for (int pass = 0; pass < 2; pass++) for (int b = 0; b < 64; b++) { int x0 = -M + (b % B) * bs, z0 = -M + (b / B) * bs; int k = pass * 64 + b; blkOff[k] = ix.position(); blkBox[k] = new int[]{x0, z0, x0 + bs, z0 + bs};
+            for (int z = z0; z < z0 + bs; z++) for (int x = x0; x < x0 + bs; x++) { if (pass == 1 && x >= -hole && x < hole && z >= -hole && z < hole) continue; int a = (z + M) * n + x + M; if (((x + z) & 1) == 0) ix.put(a).put(a + n).put(a + n + 1).put(a).put(a + n + 1).put(a + 1); else ix.put(a).put(a + n).put(a + 1).put(a + 1).put(a + n).put(a + n + 1); } blkCnt[k] = ix.position() - blkOff[k]; }
+        ix.flip(); terVao = GLX.gen(3); g.glBindVertexArray(terVao); terVbo = GLX.gen(1); g.glBindBuffer(GL20.GL_ARRAY_BUFFER, terVbo); g.glBufferData(GL20.GL_ARRAY_BUFFER, v.remaining() * 4, v, GL20.GL_STATIC_DRAW); vattr(0, 2, 8, 0, 0); terIbo = GLX.gen(1); g.glBindBuffer(GL20.GL_ELEMENT_ARRAY_BUFFER, terIbo); g.glBufferData(GL20.GL_ELEMENT_ARRAY_BUFFER, ix.remaining() * 4, ix, GL20.GL_STATIC_DRAW); g.glBindVertexArray(0);
+    }
+    private void I1v(int vao) { GLX.I1.clear(); GLX.I1.put(vao).flip(); g.glDeleteVertexArrays(1, GLX.I1); }
+
+    private void targets() {
+        int ow = Gdx.graphics.getBackBufferWidth(), oh = Gdx.graphics.getBackBufferHeight(); float s = Math.min(1, q.scale / Math.min(ow, oh)) * dynScale; int nw = Math.round(ow * s / 2) * 2, nh = Math.round(oh * s / 2) * 2; outW = ow; outH = oh; if (nw == W && nh == H) return; W = nw; H = nh;
+        for (Target t : new Target[]{scene, mot, fin, vol, ao, refl}) if (t != null) t.free(); if (bl != null) for (Target t : bl) t.free();
+        int cf = hdr ? GL30.GL_RGBA16F : GL30.GL_RGBA8, ty = hdr ? GL30.GL_HALF_FLOAT : GL20.GL_UNSIGNED_BYTE, R = GL20.GL_RGBA; scene = new Target(W, H, cf, R, ty, true, GL30.GL_DEPTH_COMPONENT24, false); mot = q.motion > 0 && pMot != null ? new Target(W, H, cf, R, ty, true, 0, false) : null; fin = new Target(W, H, GL30.GL_RGBA8, R, GL20.GL_UNSIGNED_BYTE, true, 0, false); vol = new Target(W / 4, H / 4, cf, R, ty, true, 0, false); ao = q.ao > 0 && pAO != null ? new Target(W / 2, H / 2, GL30.GL_RGBA8, R, GL20.GL_UNSIGNED_BYTE, true, 0, false) : null; refl = q.reflect > 0 ? new Target(W / q.reflect, H / q.reflect, cf, R, ty, true, GL30.GL_DEPTH_COMPONENT24, true) : null;
+        bl = new Target[5]; for (int i = 0; i < 5; i++) bl[i] = new Target(W >> (i + 1), H >> (i + 1), cf, R, ty, true, 0, false); pvp = null;
+        int e = g.glGetError(); if (e != 0 || !scene.ok || !fin.ok) throw new RuntimeException("picture buffers " + W + "x" + H + " error 0x" + Integer.toHexString(e) + " scene " + scene.ok + " final " + fin.ok);
+    }
+
+    // =================================================================== ruts and tread, copied to the graphics side
+    static final int FS = 1024, LS = 1024; int fcx = 1 << 28, fcz; private final java.util.BitSet fDirty = new java.util.BitSet(1024); final FloatBuffer fUp = BufferUtils.newFloatBuffer(FS * 32 * 2); final byte[] lug = new byte[LS * LS]; int lcx = 1 << 28, lcz; private final java.util.BitSet lDirty = new java.util.BitSet(1024); final ByteBuffer lUp = GLX.bytes(32 * LS);
+    public void changed(int ix, int iz) { if (Math.abs(ix - fcx) < FS / 2 && Math.abs(iz - fcz) < FS / 2) fDirty.set(((iz & FS - 1) >> 5) * 32 + ((ix & FS - 1) >> 5)); }
+    void fineCentre(float x, float z) {
+        int cx = (int) Math.floor(x * 8 / 32) * 32, cz = (int) Math.floor(z * 8 / 32) * 32; if (cx == fcx && cz == fcz) return; int H2 = FS / 2;
+        for (int bz = cz - H2; bz < cz + H2; bz += 32) for (int bx = cx - H2; bx < cx + H2; bx += 32) if (!(bx >= fcx - H2 && bx < fcx + H2 && bz >= fcz - H2 && bz < fcz + H2)) fDirty.set(((bz & FS - 1) >> 5) * 32 + ((bx & FS - 1) >> 5));
+        fcx = cx; fcz = cz;
+    }
+    void flushFine(int max) {
+        if (fDirty.isEmpty()) return; g.glActiveTexture(GL20.GL_TEXTURE0); g.glBindTexture(TEX, tFine); int H2 = FS / 2;
+        for (int b = fDirty.nextSetBit(0); b >= 0 && max-- > 0; b = fDirty.nextSetBit(b + 1)) {
+            fDirty.clear(b); int tx = (b & 31) * 32, tz = (b >> 5) * 32; int gx = fcx - H2 + ((tx - (fcx - H2)) & FS - 1), gz = fcz - H2 + ((tz - (fcz - H2)) & FS - 1); fUp.clear(); World.Tile t = w.tile(gx >> 7, gz >> 7);
+            for (int z = 0; z < 32; z++) for (int x = 0; x < 32; x++) { if (t == null) { fUp.put(0).put(0); continue; } int k = ((gz + z) & 127) * World.TS + ((gx + x) & 127); fUp.put((t.det[k] - t.comp[k]) * World.Q).put((t.churn[k] & 255) / 255f); }
+            fUp.flip(); g.glTexSubImage2D(TEX, 0, tx, tz, 32, 32, GL30.GL_RG, GL20.GL_FLOAT, fUp);
+        }
+    }
+    void lugCentre(float x, float z) {
+        int cx = (int) Math.floor(x) * 32, cz = (int) Math.floor(z) * 32; if (cx == lcx && cz == lcz) return; int H2 = LS / 2;
+        for (int bz = cz - H2; bz < cz + H2; bz += 32) for (int bx = cx - H2; bx < cx + H2; bx += 32) if (!(bx >= lcx - H2 && bx < lcx + H2 && bz >= lcz - H2 && bz < lcz + H2)) { int tx = bx & LS - 1, tz = bz & LS - 1; for (int r = 0; r < 32; r++) Arrays.fill(lug, (tz + r) * LS + tx, (tz + r) * LS + tx + 32, (byte) 0); lDirty.set((tz >> 5) * 32 + (tx >> 5)); }
+        lcx = cx; lcz = cz;
+    }
+    private final float[] lx = new float[4], lz = new float[4], lr = new float[4]; private boolean lugInit;
+    /** press the tyre blocks into the ground along the path each wheel has taken */
+    void stampTread(Vehicle v) {
+        for (int i = 0; i < 4; i++) {
+            float x = v.cx[i], z = v.cz[i], d = (float) Math.hypot(x - lx[i], z - lz[i]); if (!v.touch[i] || d > 3 || !lugInit) { lx[i] = x; lz[i] = z; lr[i] = v.roll[i]; continue; } if (d < .012f) continue;
+            float ang = i < 2 ? v.steer : 0, c = (float) Math.cos(ang), s = (float) Math.sin(ang), fx = v.m[6] * c + v.m[0] * s, fz = v.m[8] * c + v.m[2] * s, l = (float) Math.sqrt(fx * fx + fz * fz); fx /= l; fz /= l; float ax = fz, az = -fx; float W2 = v.s.W * .5f; int n = (int) (d / .020f) + 1; float clean = Math.max(.25f, 1 - Math.abs(v.slip[i]) * .22f - Math.abs(v.latSlip[i]) * .5f) * (v.wheelIce[i] > .5f && v.wheelSnow[i] < .3f ? .15f : 1); float r0 = lr[i], r1 = v.roll[i]; if (Math.abs(r1 - r0) > 3) r0 = r1;
+            for (int k = 0; k < n; k++) { float t = (k + 1f) / n, px = lx[i] + (x - lx[i]) * t, pz = lz[i] + (z - lz[i]) * t, a = (r0 + (r1 - r0) * t) * 26 / 6.2831853f;
+                for (float o = -W2; o <= W2; o += .022f) { float e = Math.abs(o) / W2, u = a + (o > 0 ? .5f : 0) + e * .85f; u -= Math.floor(u); float h = e < .1f ? .25f : e > .72f ? (u < .55f ? 1 : .15f) : (u < .60f ? 1 : .2f); int val = (int) (h * 255 * clean); int gx = Math.round((px + ax * o) * 32), gz = Math.round((pz + az * o) * 32); if (Math.abs(gx - lcx) >= LS / 2 - 2 || Math.abs(gz - lcz) >= LS / 2 - 2) continue; int tx = gx & LS - 1, tz = gz & LS - 1; lug[tz * LS + tx] = (byte) val; lDirty.set((tz >> 5) * 32 + (tx >> 5)); } }
+            lx[i] = x; lz[i] = z; lr[i] = r1;
+        }
+        lugInit = true;
+    }
+    private void flushLug() {
+        if (lDirty.isEmpty()) return; g.glActiveTexture(GL20.GL_TEXTURE0); g.glBindTexture(TEX, tLug); g.glPixelStorei(GL20.GL_UNPACK_ALIGNMENT, 1);
+        for (int b = lDirty.nextSetBit(0); b >= 0; b = lDirty.nextSetBit(b + 1)) { int tx = (b & 31) * 32, tz = (b >> 5) * 32; lUp.clear(); for (int z = 0; z < 32; z++) lUp.put(lug, (tz + z) * LS + tx, 32); lUp.flip(); g.glTexSubImage2D(TEX, 0, tx, tz, 32, 32, GL30.GL_RED, GL20.GL_UNSIGNED_BYTE, lUp); } lDirty.clear();
+    }
+
+    // =================================================================== one frame
+    private void common(Prog p) {
+        p.use(); p.f("uCam", rc[0], rc[1], rc[2]); p.f("uSunDir", env.sun[0], env.sun[1], env.sun[2]); p.f("uSunCol", env.sunCol[0], env.sunCol[1], env.sunCol[2]); p.v("uSH", sh, 3); p.f("uFog", env.fogD, env.fogH, fogY, env.haze); p.tex("uSky", 0, CUBE, tCube); p.tex("uShadow0", 1, sh0.depth); p.tex("uShadow1", 2, sh1.depth); p.m("uSM0", sm0); p.m("uSM1", sm1); p.f("uShadowP", 1f / q.shadow, 2.1f, env.baked, q.taps); p.tex("uNoise", 3, tNoise); p.tex("uWin", 4, ARR, tWin); p.tex("uFar", 13, ARR, tFar); p.f("uWinP", wcx, wcz, 440, 0);
+        p.v("uHP", lampPos, 3); p.f("uHD", lampDir[0], lampDir[1], lampDir[2]); float l = lampsOn && veh != null ? env.lampMul * (barOn ? 85 : 42) : 0; p.f("uHC", l, l * .93f, l * .80f); p.f("uTail", tail[0], tail[1], tail[2], lampsOn ? (braking ? 1.6f : .35f) * env.lampMul : braking ? 1.4f : 0); p.f("uTime", time); p.m("uVP", rvp); p.f("uClip", clip[0], clip[1], clip[2], 0);
+    }
+    private final float[] lampPos = new float[6], lampDir = new float[3], tail = new float[3], clip = new float[4]; private float[] rc = cam, rvp = vp; float wcx, wcz, fogY = 20;
+
+    void render() {
+        frame++; draws = tris = 0; targets(); g.glDisable(GL20.GL_SCISSOR_TEST);
+        float asp = (float) W / H; vp = M4.mul(M4.persp((float) Math.toRadians(fov), asp, .28f, 7000), M4.look(cam[0], cam[1], cam[2], camDir[0], camDir[1], camDir[2], camUp[0], camUp[1], camUp[2])); ivp = M4.inv(vp); pl = M4.planes(vp);
+        if (veh != null) { Spec s = veh.s; float hz = s.zBack + s.length + .02f, hx = s.width * .33f, hy = .16f; for (int i = 0; i < 2; i++) { float x = i == 0 ? hx : -hx; for (int k = 0; k < 3; k++) lampPos[i * 3 + k] = body[12 + k] + body[k] * x + body[4 + k] * hy + body[8 + k] * hz; } float dn = -.035f; float l = 0; for (int k = 0; k < 3; k++) { lampDir[k] = body[8 + k] + body[4 + k] * dn; l += lampDir[k] * lampDir[k]; tail[k] = body[12 + k] + body[4 + k] * .18f + body[8 + k] * (s.zBack - .12f); } l = (float) Math.sqrt(l); for (int k = 0; k < 3; k++) lampDir[k] /= l; }
+        wcx = Math.round(w.cx / BL) * BL; wcz = Math.round(w.cz / BL) * BL; fogY += (w.coarse(cam[0], cam[2]) - fogY) * (frame < 3 ? 1 : .02f); float fx = veh != null ? body[12] : cam[0], fz = veh != null ? body[14] : cam[2]; fineCentre(fx, fz); flushFine(frame < 3 ? 1024 : 96); lugCentre(fx, fz); flushLug();
+        gatherNear(); shadows(); g.glDisable(GL20.GL_BLEND); g.glEnable(GL20.GL_DEPTH_TEST);
+        reflOn = false; if (refl != null) mirror();
+        // ---- the scene
+        rc = cam; rvp = vp; clip[1] = 0; scene.bind(); g.glDepthMask(true); g.glClear(GL20.GL_DEPTH_BUFFER_BIT | GL20.GL_COLOR_BUFFER_BIT);
+        vehicles(); props(); treesNear(); treesFar(); terrain(0, 10, false); sky(); water(); rope(); particles(); flakes();
+        // ---- light in the air
+        g.glDisable(GL20.GL_DEPTH_TEST); g.glDepthMask(false); g.glDisable(GL20.GL_BLEND); g.glDisable(GL20.GL_CULL_FACE); g.glBindVertexArray(emptyVao);
+        vol.bind(); if (pVol == null || q.vol == 0) { g.glClearColor(0, 0, 0, 0); g.glClear(GL20.GL_COLOR_BUFFER_BIT); } else { common(pVol); pVol.tex("uDepth", 5, scene.depth); pVol.m("uIVP", ivp); pVol.f("uVolP", q.vol, env.volSun, lampsOn && veh != null ? env.volLamp : 0, frame % 16); tri(); }
+        if (ao != null) { ao.bind(); pAO.use(); pAO.tex("uDepth", 5, scene.depth); pAO.m("uIVP", ivp); pAO.f("uCam", cam[0], cam[1], cam[2]); pAO.f("uP", 1f / W, 1f / H, 1 / (float) Math.tan(Math.toRadians(fov / 2)) / 2, (float) H / W); tri(); }
+        int src = scene.color; if (mot != null) { mot.bind(); pMot.use(); pMot.tex("uT", 0, src); pMot.tex("uDepth", 5, scene.depth); pMot.m("uIVP", ivp); pMot.m("uPVP", pvp == null ? vp : pvp); pMot.f("uP", pvp == null || noMotion ? 0 : Math.min(1.2f, .0105f / Math.max(.004f, dt)), q.motion, .045f, 0); tri(); src = mot.color; }
+        // ---- bloom
+        pDown.use(); int in = src; int pw = W, ph = H; for (int i = 0; i < bl.length; i++) { bl[i].bind(); pDown.tex("uT", 0, in); pDown.f("uP", 1f / pw, 1f / ph, 1.15f / env.exposure, i == 0 ? 1 : 0); tri(); in = bl[i].color; pw = bl[i].w; ph = bl[i].h; }
+        pUp.use(); g.glEnable(GL20.GL_BLEND); g.glBlendFunc(GL20.GL_ONE, GL20.GL_ONE); for (int i = bl.length - 1; i > 0; i--) { bl[i - 1].bind(); pUp.tex("uT", 0, bl[i].color); pUp.f("uP", 1f / bl[i].w, 1f / bl[i].h, .82f, 0); tri(); } g.glDisable(GL20.GL_BLEND);
+        fin.bind(); pFin.use(); pFin.tex("uT", 0, src); pFin.tex("uBloom", 1, bl[0].color); pFin.tex("uVol", 2, vol.color); if (ao != null) pFin.tex("uAO", 3, ao.color); else pFin.tex("uAO", 3, bl[0].color); pFin.f("uP", env.exposure, .16f, .42f, time); pFin.f("uG", env.sat, env.contrast, env.warm, .022f); pFin.f("uS", noMotion ? 0 : Math.max(0, Math.min(1, (speed - 8) / 16f)), ao != null ? 1 : 0, 1f / vol.w, 1f / vol.h); tri();
+        g.glBindFramebuffer(GL20.GL_FRAMEBUFFER, 0); g.glViewport(0, 0, outW, outH); pFxaa.use(); pFxaa.tex("uT", 0, fin.color); pFxaa.f("uP", 1f / W, 1f / H, 0, 0); tri(); pvp = vp; g.glBindVertexArray(0); g.glActiveTexture(GL20.GL_TEXTURE0);
+    }
+    private void tri() { g.glDrawArrays(GL20.GL_TRIANGLES, 0, 3); }
+    private void draw(Geo m) { g.glBindVertexArray(m.vao); g.glDrawElements(GL20.GL_TRIANGLES, m.count, GL20.GL_UNSIGNED_INT, 0); draws++; tris += m.count / 3; }
+
+    // ---- shadows
+    private static final float[] BIAS = {.5f, 0, 0, 0, 0, .5f, 0, 0, 0, 0, .5f, 0, .5f, .5f, .5f, 1};
+    private float[] lightView(float cx, float cy, float cz, float r, float depth) {
+        float[] v = M4.look(0, 0, 0, -env.sun[0], -env.sun[1], -env.sun[2], 0, 1, 0); float x = v[0] * cx + v[4] * cy + v[8] * cz, y = v[1] * cx + v[5] * cy + v[9] * cz, z = v[2] * cx + v[6] * cy + v[10] * cz; float px = 2 * r / q.shadow; x = Math.round(x / px) * px; y = Math.round(y / px) * px;
+        return M4.mul(M4.ortho(x - r, x + r, y - r, y + r, -z - depth, -z + depth), v);
+    }
+    private void shadows() {
+        g.glEnable(GL20.GL_DEPTH_TEST); g.glDepthMask(true); g.glDisable(GL20.GL_CULL_FACE); g.glEnable(GL20.GL_POLYGON_OFFSET_FILL); g.glPolygonOffset(1.6f, 2.5f);
+        float cx = veh != null ? body[12] : cam[0] + camDir[0] * 8, cy = veh != null ? body[13] : cam[1], cz = veh != null ? body[14] : cam[2] + camDir[2] * 8; float r0 = 17;
+        cx += camDir[0] * 5; cz += camDir[2] * 5; svp0 = lightView(cx, cy, cz, r0, 90); sm0 = M4.mul(BIAS, svp0); sh0.bind(); g.glClear(GL20.GL_DEPTH_BUFFER_BIT);
+        pDep.use(); pDep.m("uVP", svp0); drawAll(pDep); sites(pDep, svp0); rocks(pDepI, svp0, true); treeDepth(svp0, cx, cz, r0 + 4);
+        float dx = cam[0] + camDir[0] * 48, dz = cam[2] + camDir[2] * 48; if (Math.hypot(dx - s1x, dz - s1z) > 9 || s1age++ > 90) { s1x = dx; s1z = dz; s1age = 0; svp1 = lightView(dx, w.coarse(dx, dz) + 4, dz, 78, 190); sm1 = M4.mul(BIAS, svp1); sh1.bind(); g.glClear(GL20.GL_DEPTH_BUFFER_BIT); sites(pDep, svp1); rocks(pDepI, svp1, true); treeDepth(svp1, dx, dz, 82); }
+        g.glDisable(GL20.GL_POLYGON_OFFSET_FILL);
+    }
+    /** trees that can throw a shadow into a round area, whichever way the camera looks */
+    private void treeDepth(float[] m, float cx, float cz, float r) {
+        float[] p = M4.planes(m); nearBuf.clear(); int[] cnt = new int[KINDS]; int total = 0; float reach = Math.min(90, 14 / Math.max(.1f, env.sun[1])) + r;
+        int[] sl = slots(p, cx, cz, reach); for (int t = 0; t < KINDS; t++) for (int q : sl) { int b = q * World.TCAP * 6; for (int k = b, e = b + w.treeN[q] * 6; k < e; k += 6) { if (T[k + 4] != t || total >= 5900) continue; float a = T[k], y = T[k + 5], d = T[k + 1]; if (Math.abs(a - cx) > reach || Math.abs(d - cz) > reach || !M4.sees(p, a - 3, y, d - 3, a + 3, y + 16, d + 3)) continue; nearBuf.put(a).put(y).put(d).put(T[k + 2]).put(T[k + 3]).put(t); cnt[t]++; total++; } }
+        if (total == 0) return; nearBuf.flip(); g.glBindBuffer(GL20.GL_ARRAY_BUFFER, nearVbo); g.glBufferData(GL20.GL_ARRAY_BUFFER, nearBuf.capacity() * 4, null, GL20.GL_DYNAMIC_DRAW); g.glBufferSubData(GL20.GL_ARRAY_BUFFER, 0, nearBuf.remaining() * 4, nearBuf); pDepT.use(); pDepT.m("uVP", m); pDepT.tex("uBr", 0, tBr); pDepT.f("uTime", time); pDepT.f("uFade", 1e6f, 2e6f); pDepT.f("uCam", cam[0], cam[1], cam[2]); int s = 0; for (int t = 0; t < KINDS; t++) { if (cnt[t] > 0) { Geo e = trees.get("tree" + t); nearAttr(e, s); g.glDrawElementsInstanced(GL20.GL_TRIANGLES, e.count, GL20.GL_UNSIGNED_INT, 0, cnt[t]); draws++; tris += e.count / 3 * cnt[t]; } s += cnt[t]; } nearReady = false;
+    }
+
+    // ---- trees and grass
+    private float[] T; { T = null; }
+    /** blocks of trees that a camera or lamp can see */
+    private int[] slots(float[] p, float cx, float cz, float r) { T = w.trees; int[] o = new int[World.TB * World.TB]; int n = 0; int c = Math.round(w.cx / BL), d = Math.round(w.cz / BL), h = World.TB / 2; for (int bz = d - h; bz < d + h; bz++) for (int bx = c - h; bx < c + h; bx++) { int q = (bz & World.TB - 1) * World.TB + (bx & World.TB - 1); if (w.treeN[q] == 0 || w.tHave[q] != key(bx, bz)) continue; float x0 = bx * BL, z0 = bz * BL; if (x0 > cx + r || x0 + BL < cx - r || z0 > cz + r || z0 + BL < cz - r) continue; if (!M4.sees(p, x0 - 3, w.tLo[q], z0 - 3, x0 + BL + 3, w.tHi[q], z0 + BL + 3)) continue; o[n++] = q; } return Arrays.copyOf(o, n); }
+    private static int key(int bx, int bz) { return (bz + 64) * 1024 + bx + 64; }
+    private boolean nearReady; private final float[] nearData = new float[6 * 6000]; private int nearTotal;
+    private void gatherNear() {
+        float R = q.trees * 1.25f; int o = 0; int[] sl = slots(pl, cam[0], cam[2], R);
+        for (int t = 0; t < KINDS; t++) { nearStart[t] = o; for (int c : sl) { int b = c * World.TCAP * 6; for (int k = b, e = b + w.treeN[c] * 6; k < e && o < 3000; k += 6) { if (T[k + 4] != t) continue; float a = T[k], d = T[k + 1], dx = a - cam[0], dz = d - cam[2]; if (dx * dx + dz * dz > R * R || !M4.sees(pl, a - 3, T[k + 5], d - 3, a + 3, T[k + 5] + 16, d + 3)) continue; int j = o++ * 6; nearData[j] = a; nearData[j + 1] = T[k + 5]; nearData[j + 2] = d; nearData[j + 3] = T[k + 2]; nearData[j + 4] = T[k + 3]; nearData[j + 5] = t; } } nearCount[t] = o - nearStart[t]; }
+        nearStart[KINDS] = o; if (q.grass > 0) { float gr = 26; int gx = (int) Math.floor((cam[0] - gr) / .9f), gz = (int) Math.floor((cam[2] - gr) / .9f), n = (int) (2 * gr / .9f); int lim = o + q.grass; for (int a = gz; a < gz + n && o < lim; a++) for (int b = gx; b < gx + n && o < lim; b++) { int h = (a * 73856093) ^ (b * 19349663); h ^= h >>> 13; h *= 0x5bd1e995; h ^= h >>> 15; if ((h & 15) > 7) continue; float x = (b + ((h >> 4 & 255) / 255f)) * .9f, z = (a + ((h >> 12 & 255) / 255f)) * .9f; float dx = x - cam[0], dz = z - cam[2]; if (dx * dx + dz * dz > gr * gr || dx * camDir[0] + dz * camDir[2] < -1) continue; float patch = World.b(w.snow, x, z) * .75f, mud = World.b(w.mud, x, z); if (!w.ready(x, z) || World.b(w.packed, x, z) > .2f || World.b(w.tar, x, z) > .02f || World.b(w.ice, x, z) > .1f || World.b(w.rock, x, z) > .4f || World.b(w.sand, x, z) > .35f) continue; float gg = World.b(w.grass, x, z), wt = World.b(w.thaw, x, z); float dn = w.detNoise[((int) (z * 2) & 511) * 512 + ((int) (x * 2) & 511)]; if (dn < .05f + (mud > .3f ? -.2f : patch * .8f) - gg * .75f - wt * .5f) continue; float y = w.ground(x, z); float pr = w.pressed(x, z); if (pr > .04f) continue; if (y < w.waterAt(x, z) - .25f) continue; int k = o * 6; nearData[k] = x; nearData[k + 1] = y; nearData[k + 2] = z; nearData[k + 3] = .5f + (h >> 20 & 255) / 255f * .7f; nearData[k + 4] = (h & 1023) * .01f; nearData[k + 5] = KINDS; o++; } } nearCount[KINDS] = o - nearStart[KINDS]; nearTotal = o; nearReady = false;
+    }
+    private void upNear() { if (nearReady) return; nearBuf.clear(); nearBuf.put(nearData, 0, nearTotal * 6).flip(); g.glBindBuffer(GL20.GL_ARRAY_BUFFER, nearVbo); g.glBufferData(GL20.GL_ARRAY_BUFFER, nearBuf.capacity() * 4, null, GL20.GL_DYNAMIC_DRAW); if (nearTotal > 0) g.glBufferSubData(GL20.GL_ARRAY_BUFFER, 0, nearTotal * 24, nearBuf); nearReady = true; }
+    private void treesNear() {
+        upNear(); g.glDisable(GL20.GL_CULL_FACE); common(pTree); pTree.tex("uBr", 5, tBr); pTree.f("uFade", q.trees, q.trees * 1.2f);
+        for (int t = 0; t <= KINDS; t++) if (nearCount[t] > 0) { if (t == KINDS) pTree.f("uFade", 18, 26); Geo m = trees.get(t == KINDS ? "tuft" : "tree" + t); nearAttr(m, nearStart[t]); g.glDrawElementsInstanced(GL20.GL_TRIANGLES, m.count, GL20.GL_UNSIGNED_INT, 0, nearCount[t]); draws++; tris += m.count / 3 * nearCount[t]; }
+    }
+    private void treesFar() {
+        g.glDisable(GL20.GL_CULL_FACE); common(pBill); pBill.tex("uImp", 5, tImp.color); pBill.f("uFade", q.trees, q.trees * 1.2f); float[] b = new float[KINDS * 4]; for (int i = 0; i < KINDS; i++) { b[i * 4] = BOX[i][0]; b[i * 4 + 1] = BOX[i][1]; b[i * 4 + 2] = BOX[i][2]; } pBill.v("uBox", b, 4); g.glBindVertexArray(treeBillVao); g.glBindBuffer(GL20.GL_ARRAY_BUFFER, treeVbo); float far = q.name.equals("Low") ? 500 : 1000;
+        for (int c : slots(pl, rc[0], rc[2], far)) { int off = c * World.TCAP * 24; g.glVertexAttribPointer(4, 4, GL20.GL_FLOAT, false, 24, off); g.glVertexAttribPointer(5, 2, GL20.GL_FLOAT, false, 24, off + 16); g.glDrawArraysInstanced(GL20.GL_TRIANGLE_STRIP, 0, 4, w.treeN[c]); draws++; tris += 2 * w.treeN[c]; }
+    }
+
+    // ---- ground
+    private void terrain(int from, int to, boolean cheap) {
+        g.glEnable(GL20.GL_CULL_FACE); g.glCullFace(cheap ? GL20.GL_FRONT : GL20.GL_BACK); common(pTer); landU(pTer); pTer.tex("uFine", 6, tFine); pTer.f("uFineP", fcx / 8f, fcz / 8f, 58, 1f / FS); pTer.tex("uLug", 9, tLug); pTer.f("uLugP", lcx / 32f, lcz / 32f, 14, 1f / LS); pTer.tex("uGA", 10, ARR, tGA); pTer.tex("uGN", 11, ARR, tGN); pTer.tex("uRefl", 12, !cheap && reflOn ? refl.color : tNoise); pTer.f("uView", 1f / W, 1f / H, !cheap && reflOn ? 1 : 0); pTer.i("uQ", 1);
+        if (veh != null && !cheap) { pTer.f("uBlob", body[12], body[14], veh.s.length * .5f, veh.s.width * .5f); float l = (float) Math.hypot(body[8], body[10]); float gap = Math.max(0, body[13] - w.base(body[12], body[14]) - 1.3f); pTer.f("uBlobD", body[8] / l, body[10] / l, .62f / (1 + gap * 3), 0); } else { pTer.f("uBlob", 0, 0, 1, 1); pTer.f("uBlobD", 0, 1, 0, 0); }
+        gridDraw(pTer, from, to);
+        g.glDisable(GL20.GL_CULL_FACE); g.glCullFace(GL20.GL_BACK);
+    }
+    private void landU(Prog p) { p.tex("uHgt", 5, tHgt); p.tex("uHgtF", 7, tHgtF); p.f("uHgtP", hMin, hRange, 0, 0); p.f("uWinQ", wcx, wcz, 440, 0); }
+    private void gridDraw(Prog pTer, int from, int to) {
+        g.glBindVertexArray(terVao); float fx = veh != null ? cam[0] * .35f + body[12] * .65f : cam[0], fz = veh != null ? cam[2] * .35f + body[14] * .65f : cam[2]; int M = gridM; float base = 16f / M / 1f * .75f; base = M >= 80 ? .125f : M >= 64 ? .166667f : .25f; if (veh == null) { fx = cam[0] + camDir[0] * 6; fz = cam[2] + camDir[2] * 6; }
+        for (int l = from; l < to; l++) { float c = base * (1 << l); if (c * M > 6500 && l > from) break; float sx = Math.round(fx / (2 * c)) * 2 * c, sz = Math.round(fz / (2 * c)) * 2 * c; pTer.f("uLevel", sx, sz, c, M); int off = l == from ? 0 : 64;
+            for (int b = 0; b < 64; b++) { int k = off + b; if (blkCnt[k] == 0) continue; int[] q4 = blkBox[k]; float x0 = sx + (q4[0] - 1) * c, x1 = sx + (q4[2] + 1) * c, z0 = sz + (q4[1] - 1) * c, z1 = sz + (q4[3] + 1) * c; boolean near = x1 - x0 < 90; float mid = near ? w.coarse((x0 + x1) / 2, (z0 + z1) / 2) : 0, rg = (x1 - x0) * 1.1f + 6; if (!M4.sees(pl, x0, near ? mid - rg : hMin - 1, z0, x1, near ? mid + rg : hMin + hRange + 1, z1)) continue; g.glDrawElements(GL20.GL_TRIANGLES, blkCnt[k], GL20.GL_UNSIGNED_INT, blkOff[k] * 4); draws++; tris += blkCnt[k] / 3; } }
+    }
+    private void sky() { g.glDepthFunc(GL20.GL_LEQUAL); g.glDepthMask(false); common(pSky); skyU(pSky); pSky.m("uIVP", rvp == vp ? ivp : M4.inv(rvp)); g.glDisable(GL20.GL_CULL_FACE); g.glBindVertexArray(emptyVao); tri(); g.glDepthMask(true); g.glDepthFunc(GL20.GL_LESS); }
+
+    // ---- the lake (or the pond) as a mirror
+    private boolean reflOn;
+    private void mirror() {
+        float lx = w.lakeX - cam[0], lz = w.lakeZ - cam[2]; if (lx * lx / (1000f * 1000) + lz * lz / (800f * 800) > 1 || !M4.sees(pl, w.lakeX - 620, w.lakeY - 1, w.lakeZ - 420, w.lakeX + 620, w.lakeY + 1, w.lakeZ + 420)) return;
+        float y = w.lakeY; if (cam[1] < y + .05f) return; float[] R = M4.id(); R[5] = -1; R[13] = 2 * y; float[] keepPl = pl; rvp = M4.mul(vp, R); rc = new float[]{cam[0], 2 * y - cam[1], cam[2]}; pl = M4.planes(rvp); clip[0] = y - .03f; clip[1] = 1; clip[2] = 1; refl.bind(); g.glDepthMask(true); g.glClear(GL20.GL_DEPTH_BUFFER_BIT | GL20.GL_COLOR_BUFFER_BIT);
+        vehicles(); props(); upNear(); treesNear(); treesFar(); terrain(3, 10, true); sky(); g.glBindTexture(TEX, refl.color); g.glActiveTexture(GL20.GL_TEXTURE0); g.glBindTexture(TEX, refl.color); g.glGenerateMipmap(TEX); pl = keepPl; rvp = vp; rc = cam; clip[1] = 0; reflOn = true;
+    }
+
+    // ---- truck, cabin, rocks
+    private void modelU(Prog p) { common(p); p.tex("uGA", 10, ARR, tGA); p.tex("uGN", 11, ARR, tGN); p.f("uPaint", paint[0], paint[1], paint[2]); p.f("uMask", 1); p.f("uInMap", 1); p.f("uTurn", 0); p.f("uDirt", 0, 0, 0, 0); p.f("uLampOn", 0, 0, 0, 0); p.f("uBar", 0); }
+    /** one vehicle to draw: where it is, its colour and how dirty */
+    static final class Look { Vehicle v; float[] m = M4.id(), paint; float mud, snow, wet; boolean lamps, bar, brake, rev; String load; float ly, lz; }
+    final ArrayList<Look> looks = new ArrayList<Look>();
+    private void vehicles() {
+        g.glEnable(GL20.GL_CULL_FACE); g.glCullFace(rvp == vp ? GL20.GL_BACK : GL20.GL_FRONT);
+        for (Look k : looks) { boolean own = k.v == veh; float dx = k.m[12] - cam[0], dz = k.m[14] - cam[2]; if (dx * dx + dz * dz > 380 * 380 || !M4.sees(pl, k.m[12] - 5, k.m[13] - 3, k.m[14] - 5, k.m[12] + 5, k.m[13] + 4, k.m[14] + 5)) continue; Prog p = own ? pModel : pInst; modelU(p); p.f("uPaint", k.paint[0], k.paint[1], k.paint[2]); p.f("uMask", own || (veh != null && veh.trailer == k.v) ? 0 : 1); p.f("uInMap", .6f); p.f("uLampOn", k.lamps ? 1 : 0, k.brake ? 1 : 0, k.lamps ? 1 : 0, k.rev ? 1 : 0); p.f("uBar", k.lamps && k.bar ? 1 : 0); parts(p, k); }
+        g.glDisable(GL20.GL_CULL_FACE);
+    }
+    private void drawAll(Prog p) { for (Look k : looks) { float dx = k.m[12] - cam[0], dz = k.m[14] - cam[2]; if (dx * dx + dz * dz < 60 * 60) parts(p, k); } }
+    private void parts(Prog p, Look k) {
+        Vehicle v = k.v; Spec s = v.s; float[] body = k.m; p.f("uTurn", 0); p.f("uDirt", k.mud, k.snow, k.wet, 0); p.m("uM", body); draw(models.get(s.id + ".body")); if (k.load != null) { p.m("uM", M4.mul(body, M4.trans(0, k.ly, k.lz))); draw(models.get(k.load)); }
+        p.f("uTurn", .55f); p.f("uDirt", k.mud * 1.1f, k.snow * .9f, k.wet, 0);
+        for (int a = 0; a < 2; a++) { int i = a * 2; float z = a == 0 ? s.zFront : s.zRear(), l = v.sus[i], r = v.sus[i + 1]; float roll = (float) Math.atan2(l - r, s.track); p.m("uM", M4.mul(body, M4.mul(M4.trans(0, s.hubY + (l + r) / 2, z), M4.rz(roll)))); draw(models.get(s.id + (a == 0 ? ".axleF" : ".axleR"))); }
+        for (int i = 0; i < 4; i++) { boolean left = (i & 1) == 0, f = i < 2; float x = left ? s.track / 2 : -s.track / 2, z = f ? s.zFront : s.zRear(); float roll = (float) Math.atan2(v.sus[i & 2] - v.sus[i | 1], s.track); float[] m = M4.mul(M4.trans(x, s.hubY + v.sus[i], z), M4.rz(roll)); if (f) m = M4.mul(m, M4.ry(v.steer)); m = M4.mul(m, M4.rx(v.roll[i])); if (left) m = M4.mul(m, M4.ry((float) Math.PI)); p.m("uM", M4.mul(body, m)); draw(models.get(s.id + ".wheel")); }
+    }
+    /** buildings and other fixed things: model name, x, y, z, turn */
+    static final class Prop { String model; float x, y, z, yaw, far; float[] m; boolean snow; Prop(String n, float x, float y, float z, float yaw, float far, boolean snow) { model = n; this.x = x; this.y = y; this.z = z; this.yaw = yaw; this.far = far; this.snow = snow; m = M4.mul(M4.trans(x, y, z), M4.ry(yaw)); } }
+    final ArrayList<Prop> things = new ArrayList<Prop>();
+    private void sites(Prog p, float[] m) { p.use(); if (m != null) p.m("uVP", m); for (Prop t : things) { float dx = t.x - cam[0], dz = t.z - cam[2]; if (dx * dx + dz * dz > t.far * t.far) continue; if (m == null && !M4.sees(pl, t.x - 8, t.y - 1, t.z - 8, t.x + 8, t.y + 30, t.z + 8)) continue; p.f("uNoSnow", t.snow ? 0 : 1); p.m("uM", t.m); draw(models.get(t.model)); } }
+    private void props() { g.glEnable(GL20.GL_CULL_FACE); g.glCullFace(rvp == vp ? GL20.GL_BACK : GL20.GL_FRONT); modelU(pInst); sites(pInst, null); for (float[] f : flags) { float dx = f[0] - cam[0], dz = f[1] - cam[2]; if (dx * dx + dz * dz > 400 * 400) continue; pInst.f("uNoSnow", 1); pInst.m("uM", M4.mul(M4.trans(f[0], w.wild(f[0], f[1]), f[1]), M4.ry((float) Math.sin(time * 1.3f) * .15f))); draw(models.get("flag")); } modelU(pRock); rocks(pRock, null, false); g.glDisable(GL20.GL_CULL_FACE); }
+    private void rocks(Prog p, float[] m, boolean depth) {
+        float R = depth ? 55 : 190; float[] fr = m != null ? M4.planes(m) : pl; rockBuf.clear(); int n = 0; int[] off = new int[4]; int c = Math.round(w.cx / BL), d = Math.round(w.cz / BL);
+        for (int v = 0; v < 4; v++) { off[v] = n; rockN[v] = 0; for (int bz = d - 3; bz < d + 3; bz++) for (int bx = c - 3; bx < c + 3; bx++) { int q = (bz & World.TB - 1) * World.TB + (bx & World.TB - 1); if (w.tHave[q] != key(bx, bz)) continue; int b = q * World.RCAP; for (int i = b; i < b + w.rockN[q] && n < 890; i++) { int k = i * 5; if ((int) w.rocks[k + 4] != v) continue; float x = w.rocks[k], z = w.rocks[k + 1], s = w.rocks[k + 2], y = w.rockY[i], dx = x - cam[0], dz = z - cam[2]; if (dx * dx + dz * dz > R * R * Math.min(1, s * s) || !M4.sees(fr, x - s, y - s, z - s, x + s, y + s, z + s)) continue; rockBuf.put(x).put(y).put(z).put(s).put(w.rocks[k + 3]).put(i % 7); n++; rockN[v]++; } } }
+        if (n == 0) return; rockBuf.flip(); p.use(); if (m != null) p.m("uVP", m); g.glBindBuffer(GL20.GL_ARRAY_BUFFER, rockVbo); g.glBufferData(GL20.GL_ARRAY_BUFFER, rockBuf.capacity() * 4, null, GL20.GL_DYNAMIC_DRAW); g.glBufferSubData(GL20.GL_ARRAY_BUFFER, 0, n * 24, rockBuf);
+        for (int v = 0; v < 4; v++) { if (rockN[v] == 0) continue; Geo r = models.get("rock" + v); g.glBindVertexArray(r.vao); g.glBindBuffer(GL20.GL_ARRAY_BUFFER, rockVbo); vattr(4, 4, 24, off[v] * 24, 1); vattr(5, 2, 24, off[v] * 24 + 16, 1); g.glDrawElementsInstanced(GL20.GL_TRIANGLES, r.count, GL20.GL_UNSIGNED_INT, 0, rockN[v]); draws++; tris += r.count / 3 * rockN[v]; }
+    }
+
+    // ---- see-through things
+    final float[] wake = new float[16];
+    private void water() {
+        if (pWater == null) return;
+        g.glEnable(GL20.GL_BLEND); g.glBlendFunc(GL20.GL_SRC_ALPHA, GL20.GL_ONE_MINUS_SRC_ALPHA); g.glDepthMask(false); g.glColorMask(true, true, true, false); common(pWater); landU(pWater); pWater.tex("uWL", 8, tWL); pWater.f("uWMax", w.waterMax); pWater.tex("uFine", 6, tFine); pWater.f("uFineP", fcx / 8f, fcz / 8f, 58, 1f / FS); pWater.v("uWake", wake, 4); g.glDisable(GL20.GL_CULL_FACE); gridDraw(pWater, 2, 10); g.glDepthMask(true); g.glDisable(GL20.GL_BLEND); g.glColorMask(true, true, true, true);
+    }
+    private void rope() {
+        if (pRope == null || veh == null || !veh.winchOn) return; float z = veh.ropeZ(), ax = body[12] + body[8] * z - body[4] * .05f, ay = body[13] + body[9] * z - body[5] * .05f, az = body[14] + body[10] * z - body[6] * .05f, bx = veh.ax, by = veh.ay, bz = veh.az, sag = Math.max(0, veh.ropeL - veh.ropeNow) * .5f + .06f / (1 + veh.ropeF / 2000); int n = 24; ropeBuf.clear(); float r = .013f; float lx = bz - az, lz = ax - bx, l = (float) Math.sqrt(lx * lx + lz * lz) + 1e-5f; lx /= l; lz /= l; float[] P = new float[(n + 1) * 3]; for (int i = 0; i <= n; i++) { float t = i / (float) n; P[i * 3] = ax + (bx - ax) * t; P[i * 3 + 1] = Math.max(w.base(ax + (bx - ax) * t, az + (bz - az) * t) + .05f, ay + (by - ay) * t - sag * 4 * t * (1 - t)); P[i * 3 + 2] = az + (bz - az) * t; }
+        for (int i = 0; i < n; i++) for (int s = 0; s < 3; s++) { double a0 = s * 2.0944, a1 = a0 + 2.0944; float c0 = (float) Math.cos(a0) * r, s0 = (float) Math.sin(a0) * r, c1 = (float) Math.cos(a1) * r, s1 = (float) Math.sin(a1) * r; int a = i * 3, b = a + 3; float[] v = {P[a] + lx * c0, P[a + 1] + s0, P[a + 2] + lz * c0, P[b] + lx * c0, P[b + 1] + s0, P[b + 2] + lz * c0, P[a] + lx * c1, P[a + 1] + s1, P[a + 2] + lz * c1, P[b] + lx * c1, P[b + 1] + s1, P[b + 2] + lz * c1}; for (int k : new int[]{0, 1, 2, 2, 1, 3}) ropeBuf.put(v, k * 3, 3); }
+        ropeBuf.flip(); g.glBindVertexArray(ropeVao); g.glBindBuffer(GL20.GL_ARRAY_BUFFER, ropeVbo); g.glBufferSubData(GL20.GL_ARRAY_BUFFER, 0, ropeBuf.remaining() * 4, ropeBuf); common(pRope); pRope.f("uCol", .75f, .30f, .05f, 1); g.glDrawArrays(GL20.GL_TRIANGLES, 0, n * 18); draws++;
+    }
+    private void particles() {
+        if (pPart == null || parts == null || parts.n == 0) return; float[] a = parts.a; partBuf.clear(); for (int i = 0; i < parts.n; i++) { int k = i * 16; float life = a[k + 8] / a[k + 9]; boolean solid = a[k + 14] > .5f; float al = a[k + 13] * (solid ? 1 : Math.min(1, life * 1.6f) * Math.min(1, (1 - life) * 9 + .25f)); float st = solid ? .022f : 0; partBuf.put(a[k]).put(a[k + 1]).put(a[k + 2]).put(a[k + 6]).put(a[k + 3] * st).put(a[k + 4] * st).put(a[k + 5] * st).put(al).put(a[k + 10]).put(a[k + 11]).put(a[k + 12]).put(a[k + 14]); } partBuf.flip();
+        g.glBindBuffer(GL20.GL_ARRAY_BUFFER, partVbo); g.glBufferSubData(GL20.GL_ARRAY_BUFFER, 0, partBuf.remaining() * 4, partBuf); g.glEnable(GL20.GL_BLEND); g.glBlendFunc(GL20.GL_SRC_ALPHA, GL20.GL_ONE_MINUS_SRC_ALPHA); g.glDepthMask(false); g.glColorMask(true, true, true, false); common(pPart); axes(pPart); g.glBindVertexArray(partVao); g.glDrawArraysInstanced(GL20.GL_TRIANGLE_STRIP, 0, 4, parts.n); draws++; g.glDepthMask(true); g.glDisable(GL20.GL_BLEND); g.glColorMask(true, true, true, true);
+    }
+    private void axes(Prog p) { float rx = -camDir[2], rz = camDir[0], l = (float) Math.sqrt(rx * rx + rz * rz) + 1e-5f; rx /= l; rz /= l; p.f("uRt", rx, 0, rz); p.f("uUp", -rz * camDir[1], rz * camDir[0] - rx * camDir[2], rx * camDir[1]); }
+    final float[] camVel = new float[3];
+    private void flakes() { if (pFlake == null || env.flakes * snowHere <= .05f) return; g.glEnable(GL20.GL_BLEND); g.glBlendFunc(GL20.GL_SRC_ALPHA, GL20.GL_ONE_MINUS_SRC_ALPHA); g.glDepthMask(false); g.glColorMask(true, true, true, false); common(pFlake); axes(pFlake); pFlake.f("uVel", noMotion ? 0 : camVel[0], noMotion ? 0 : camVel[1], noMotion ? 0 : camVel[2]); pFlake.f("uAmt", .75f * env.flakes * snowHere); g.glBindVertexArray(flakeVao); g.glDrawArraysInstanced(GL20.GL_TRIANGLE_STRIP, 0, 4, q.flakes); draws++; g.glDepthMask(true); g.glDisable(GL20.GL_BLEND); g.glColorMask(true, true, true, true); }
+}

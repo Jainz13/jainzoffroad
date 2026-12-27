@@ -1,0 +1,163 @@
+"""Makes the country: an invented island of 16 x 16 km, squeezed to half size (SCALE) so it is 8 x 8 km to drive.
+Stores a 4 m height map and 8 m ground maps, plus the road lines; the game adds the finer detail around the player.
+Everything comes from noise and the lists below. Run: python3 tools/bake_world.py [previewdir]"""
+import numpy as np, struct, gzip, sys, os, time
+from scipy import ndimage as ndi, sparse
+from scipy.sparse.csgraph import dijkstra
+from scipy.spatial import cKDTree
+from concurrent.futures import ThreadPoolExecutor
+SCALE=.5                      # 1 km of country = 500 m of game
+REAL_KM=16.384; SIZE=int(round(REAL_KM*1000*SCALE)); N=2048; C=SIZE/N        # C: metres per height cell
+assert C in(2.,4.,8.),"the game expects a power of two"
+ROOT=os.path.dirname(os.path.dirname(os.path.abspath(__file__))); T0=time.time()
+ex=ThreadPoolExecutor(4); a1=(np.arange(N,dtype=np.float32)+.0)*C; x=a1[None,:]; z=a1[:,None]
+def ss(a,b,v): t=np.clip((v-a)/(b-a),0,1); return t*t*(3-2*t)
+def vnoise(wave,seed):
+    freq=C/wave; r=np.random.default_rng(seed); n=int(np.ceil(N*freq))+5; c=ndi.spline_filter(r.standard_normal((n,n)),order=3,mode='nearest').astype(np.float32)
+    def basis(off):
+        t=np.arange(N)*freq+off; i=np.floor(t).astype(int); f=t-i; B=np.zeros((N,n),np.float32)
+        for k,wt in enumerate(((1-f)**3/6,(3*f**3-6*f**2+4)/6,(-3*f**3+3*f**2+3*f+1)/6,f**3/6)): np.add.at(B,(np.arange(N),np.clip(i-1+k,0,n-1)),wt)
+        return B
+    return basis(1.7)@c@basis(1.3).T
+def fbm(wave,octs,seed,gain=.5):
+    a=1;s=0;t=0
+    for o in range(octs): s=s+a*vnoise(wave/2**o,seed+o); t+=a; a*=gain
+    return s/t
+def blob(cx,cz,rx,rz,w=0,k=1.): return np.exp(-((((x-cx+w)/rx)**2+((z-cz+w*.6)/rz)**2)**k))
+jobs=dict(w1=(900,3,1),w2=(420,3,20),a=(1500,5,30),b=(260,4,40),c=(700,5,50),d=(90,3,60),e=(330,4,70),f=(150,3,80),g=(60,2,90),h=(1100,3,100),i=(200,3,110),j=(46,2,120),k=(520,3,130))
+F=dict(zip(jobs,ex.map(lambda q:fbm(*q),jobs.values()))); print('noise',round(time.time()-T0,1))
+w1,w2=F['w1']*170,F['w2']*70
+# ---- outline of the island: sea all round
+cx=cz=SIZE/2; ang=np.arctan2(z-cz,x-cx); rad=np.hypot((x-cx)*1.0,(z-cz)*1.03)/(SIZE*.462)*(1+.05*np.sin(ang*3+1)+.035*np.sin(ang*5+.4))+F['a']*.05+F['e']*.012
+land=1-ss(.90,1.02,rad)
+# ---- regions, 0..1
+MOUNT=np.clip(blob(2300,1500,1150,800,w1,1.3)+blob(3550,1050,900,560,w1,1.3)+.5*blob(1500,2500,520,560,w1),0,1)
+SNOWF=ss(3350,2500,z+w1*2.6-.12*(x-4200)+w2*3.2+150*F["i"])                               # the north
+MARSH=blob(2150,6080,950,760,w1*1.2,1.7)
+DESERT=np.clip(blob(6050,6150,1350,1050,w1,2.0)+blob(6900,5150,800,700,w1,1.7),0,1)
+CANYON=blob(7050,4950,560,520,w1,1.8)
+# ---- land shape
+ridge=1-np.abs(F['c']); ridge2=1-np.abs(F['e'])
+h=26+26*F['a']+13*F['b']+2.6*F['d']
+h+=SNOWF*(62+20*F['k']+8*F['i'])
+h+=MOUNT*(135+150*np.clip(ridge,-.2,1)**2+58*ridge2+22*F['f'])*1.02+MOUNT*7*F['g']
+h=h*(1-MARSH)+MARSH*(2.05+.75*F['i']+.55*F['g']+.25*F['j'])
+dune=(1-np.abs(np.sin((x*.55+z*.83)/118+F['k']*2.1+F['i']*.55)))**1.35; dune2=(1-np.abs(np.sin((x*.7+z*.7)/41+F['e']*1.7)))**1.4
+sandy=DESERT*(1-CANYON); h=h*(1-sandy)+sandy*(15+7*F['k']+26*dune*ss(-.8,.7,F['h'])+4.6*dune2)
+mesa=np.clip(F['e']*1.2+F['k']*.7,-2,2); step=lambda v:np.floor(v)+ss(.62,.95,v-np.floor(v)); h=h*(1-CANYON)+CANYON*(16+24*step(mesa*1.25+1.2)+1.5*F['g'])
+# plain in the middle for the long road
+plain=blob(4000,4150,3100,480,w1*.6,2)*(1-MOUNT); h=h*(1-.72*plain)+.72*plain*(24+6*F['h']+2*F['b'])
+h=np.maximum(h,3.2+1.5*F['i'])*(1-MARSH*.98)+h*MARSH*.98
+h=h*land+(-16)*(1-land); h=np.where((land>.02)&(land<.98)&(h<4),h*1.0,h)
+# ---- frozen lake
+LX,LZ=5750.,1720.; LAKE_Y=96.; ld=np.sqrt(((x-LX)/520)**2+((z-LZ)/330)**2)+.13*F['e']+.05*F['f']; lk=1-ss(1.,1.9,ld); shore=LAKE_Y+1.6+13*np.clip(ld-1,0,1)+1.6*F['f']
+h=h*(1-lk)+shore*lk; h=np.where(ld<1.05,LAKE_Y+1.6*ss(.985,1.05,ld)-7*ss(1.0,.7,ld),h); icem=(ld<1.02).astype(np.float32)
+print('shape',round(time.time()-T0,1))
+# ---- river: falls from the range, through the plain, into the marsh
+def spline(P,step):
+    P=np.array(P,float); P=np.vstack([2*P[0]-P[1],P,2*P[-1]-P[-2]]); o=[]
+    for i in range(1,len(P)-2):
+        p0,p1,p2,p3=P[i-1:i+3]; n=max(2,int(np.linalg.norm(p2-p1)/step))
+        for t in np.linspace(0,1,n,endpoint=False): o.append(.5*((2*p1)+(-p0+p2)*t+(2*p0-5*p1+4*p2-p3)*t*t+(-p0+3*p1-3*p2+p3)*t**3))
+    o.append(P[-2]); return np.array(o)
+samp=lambda f,p:ndi.map_coordinates(f,[p[:,1]/C,p[:,0]/C],order=1,mode='nearest')
+def near(pts,maxd):
+    """distance to a line and the nearest point on it, for cells within maxd"""
+    lo=np.maximum(((pts.min(0)-maxd)/C).astype(int),0); hi=np.minimum(((pts.max(0)+maxd)/C).astype(int)+2,N); sl=(slice(lo[1],hi[1]),slice(lo[0],hi[0])); X,Z=np.meshgrid(a1[sl[1]],a1[sl[0]]); d,i=cKDTree(pts).query(np.stack([X.ravel(),Z.ravel()],1),distance_upper_bound=maxd,workers=4)
+    d=np.where(np.isfinite(d),d,1e4); return sl,d.reshape(X.shape).astype(np.float32),np.minimum(i,len(pts)-1).reshape(X.shape)
+RIV=spline([(3080,2050),(3000,2350),(3120,2650),(2960,2950),(2760,3200),(2820,3500),(2700,3850),(2480,4150),(2560,4500),(2420,4850),(2250,5150),(2320,5450),(2200,5750)],6)
+rh=samp(ndi.gaussian_filter(h,8),RIV); rl=np.minimum.accumulate(ndi.gaussian_filter1d(rh,20)-3.0); rl=np.maximum(ndi.gaussian_filter1d(rl,12),2.0); rl=np.minimum.accumulate(rl)
+water=np.zeros((N,N),np.float32); water=np.maximum(water,2.0*(MARSH>.12)); sl,d,i=near(RIV,150); wid=8+5*np.linspace(0,1,len(RIV))[i]; bed=rl[i]-1.1*(1-ss(.2,1.0,d/wid)); bank=1-ss(wid*.9,wid*1.2+26+np.abs(h[sl]-rl[i])*1.3,d); h[sl]=np.where(d<1e3,h[sl]*(1-bank)+(bed+1.6*ss(.85,1.6,d/wid))*bank,h[sl]); water[sl]=np.where(d<70,np.maximum(water[sl],rl[i]),water[sl])
+# ---- places
+SITES=[("Lakeside",5290,1990,1),("Sawmill",4720,2720,2),("Crossroads",4060,4090,1),("Harbour",820,4300,1),("Quarry",3560,2880,3),("High station",2420,1560,4),("Radio mast",3560,1010,5),("Farm",3120,4640,2),("Marsh camp",2080,6060,4),("Fishing pier",1830,6640,2),("Dune camp",6130,6420,1),("Canyon mine",7020,5080,3),("East port",7420,3760,2),("South bay",4320,7010,1),("Hill farm",5650,3330,2)]
+hs=ndi.gaussian_filter(h,5); gz,gx=np.gradient(hs,C); sl0=np.hypot(gx,gz); S=[]
+for n,sx,sz,k in SITES:
+    ix,iz=int(sx/C),int(sz/C); r=45; w=(slice(iz-r,iz+r),slice(ix-r,ix+r)); yy,xx=np.mgrid[-r:r,-r:r]; cost=sl0[w]*8+np.hypot(xx,yy)*.012+(hs[w]<max(water[iz,ix]+1.4,1.8))*9+(ld[w]<1.12)*9+(np.abs(hs[w]-water[w])<1.2)*4; j=np.unravel_index(cost.argmin(),cost.shape); sx,sz=(ix-r+j[1])*C,(iz-r+j[0])*C
+    y=max(float(samp(hs,np.array([[sx,sz]]))[0]),float(water[int(sz/C),int(sx/C)])+1.3); d=np.hypot(x-sx,z-sz); w=1-ss(30,95,d); h=h*(1-w)+y*w; S.append([n,sx,sz,y,k])
+P={s[0]:np.array(s[1:3]) for s in S}
+# ---- roads find their own way: cheapest line that isn't too steep, which makes hairpins in the mountains
+EDGES=[("Harbour","Farm",0),("Farm","Crossroads",0),("Crossroads","Hill farm",0),("Hill farm","East port",0),("Crossroads","South bay",0),("Hill farm","Sawmill",0),("Sawmill","Lakeside",0),
+ ("Crossroads","Quarry",1),("Quarry","High station",1),("Harbour","High station",1),("East port","Canyon mine",1),("Canyon mine","Dune camp",1),("South bay","Dune camp",1),("South bay","Marsh camp",1),("Harbour","Fishing pier",1),("Lakeside","East port",1),
+ ("High station","Radio mast",2),("Radio mast","Lakeside",2),("Harbour","Quarry",2),("Sawmill","East port",2),("Canyon mine","Hill farm",2),("Farm","South bay",2),("Marsh camp","Farm",2),("Marsh camp","Fishing pier",2),("Quarry","Sawmill",2),("Dune camp","Hill farm",2)]
+OWN={("Lakeside","East port"),("Harbour","High station"),("Marsh camp","Farm"),("Dune camp","Hill farm"),("Radio mast","Lakeside"),("Harbour","Quarry"),("Farm","South bay"),("Marsh camp","Fishing pier"),("Quarry","Sawmill"),("Harbour","Fishing pier")}
+HW=[3.7,2.9,2.2]; ROADS=[]; onroad=np.zeros((N,N),bool)
+def route(A,B,kind,own):
+    g=int((32 if kind<2 else 24)/C); H=ndi.gaussian_filter(h,(5,4,3)[kind])[::g,::g]; n=H.shape[0]; W=water[::g,::g]; wet=np.clip(W+1.0-H,0,4); icy=icem[::g,::g]; used=ndi.maximum_filter(onroad,g+1)[::g,::g]
+    id_=np.arange(n*n).reshape(n,n); R=[];Q=[];V=[]; gm=(.085,.115,.17)[kind]
+    for dx,dz in((1,0),(0,1),(1,1),(1,-1),(2,1),(1,2),(2,-1),(1,-2)):
+        a=(slice(max(0,-dz),n-max(0,dz)),slice(0,n-dx)); b=(slice(max(0,dz),n+min(0,dz)),slice(dx,n)); L=np.hypot(dx,dz)*g*C; gr=np.abs(H[b]-H[a])/L; c=L*(1+1.2*(gr/gm)**2+70*np.maximum(gr/gm-1.05,0)+(5 if kind<2 else 1.2)*(wet[a]+wet[b])+(30 if kind<2 else 14)*(icy[a]+icy[b])); c*=np.where(used[a]&used[b],.75 if own else .34,1); c+=1e3*(H[a]<-.5)
+        R+=[id_[a].ravel(),id_[b].ravel()];Q+=[id_[b].ravel(),id_[a].ravel()];V+=[c.ravel(),c.ravel()]
+    G=sparse.csr_matrix((np.concatenate(V),(np.concatenate(R),np.concatenate(Q))),shape=(n*n,n*n)); nd=lambda p:int(round(p[1]/C/g))*n+int(round(p[0]/C/g)); s,t=nd(A),nd(B); dist,pr=dijkstra(G,indices=s,return_predecessors=True); q=[t]
+    while q[-1]!=s: q.append(pr[q[-1]])
+    q=q[::-1]; p=np.array([(k%n*g*C,k//n*g*C) for k in q],float); p[0]=A; p[-1]=B; return p
+def densify(p,step):
+    L=np.r_[0,np.cumsum(np.hypot(*np.diff(p,axis=0).T))]; k=max(2,int(L[-1]/step)); t=np.linspace(0,L[-1],k); return np.stack([np.interp(t,L,p[:,0]),np.interp(t,L,p[:,1])],1)
+def carve(q,ph,hw,kind):
+    global h
+    sl,d,i=near(q,120); dh=np.abs(h[sl]-ph[i]); wb=1-ss(hw+.8,hw+6+dh*(1.15 if kind<2 else .8),d); h[sl]=np.where(d<1e3,h[sl]*(1-wb)+ph[i]*wb,h[sl]); onroad[sl]|=d<14
+for a,b,kind in EDGES:
+    p=route(P[a],P[b],kind,(a,b) in OWN); q=densify(p,4.)
+    for _ in range(2): q[1:-1]=np.stack([ndi.gaussian_filter1d(q[:,k],(5,4.5,3.5)[kind],mode='nearest') for k in(0,1)],1)[1:-1]
+    q=densify(q,6.)
+    if ROADS:                                       # keep only the parts that aren't already road, tied to it at both ends
+        allq=np.vstack([r[0] for r in ROADS]); ally=np.concatenate([r[1] for r in ROADS]); d,i=cKDTree(allq).query(q); new=d>26
+        runs=[];k=0
+        while k<len(q):
+            if new[k]:
+                e=k
+                while e<len(q) and new[e]: e+=1
+                runs.append((k,e)); k=e
+            else: k+=1
+    else: runs=[(0,len(q))];allq=None
+    for s0,e0 in runs:
+        if (e0-s0)*6<(170 if s0>0 and e0<len(q) else 40): continue
+        seg=q[s0:e0]; pin0=pin1=None
+        if allq is not None and s0>0: seg=np.vstack([allq[i[s0-1]],seg]); pin0=ally[i[s0-1]]
+        if allq is not None and e0<len(q): seg=np.vstack([seg,allq[i[e0]]]); pin1=ally[i[e0]]
+        ph=samp(h,seg); wl=samp(water,seg); hh=ndi.gaussian_filter1d(ph,(7,5,2.6)[kind],mode='nearest'); m=min(16,len(seg)//3); r=np.clip(np.arange(len(seg))/m,0,1); r=r*r*(3-2*r)
+        e_a=pin0 if pin0 is not None else S[[s[0] for s in S].index(a)][3]; e_b=pin1 if pin1 is not None else S[[s[0] for s in S].index(b)][3]
+        low=samp(ndi.maximum_filter(water*(h<water+.1),5),seg); hh=np.maximum(hh,np.where(low>0.01,low+(1.3 if kind<2 else -.28),-99)); hh=np.maximum(hh,.9 if kind<2 else .25); 
+        g=(.095,.15,.25)[kind]*6; e=np.arange(len(hh))*g                      # never steeper than the vehicles can use
+        up=np.maximum(np.maximum.accumulate(hh+e)-e,np.maximum.accumulate((hh+e[::-1])[::-1])[::-1]-e[::-1]); lo=np.minimum(np.minimum.accumulate(hh-e)+e,np.minimum.accumulate((hh-e[::-1])[::-1])[::-1]+e[::-1]); hh=(up+lo)/2
+        for v,t in((e_a,e),(e_b,e[::-1])): hh=np.clip(hh,v-t,v+t)
+        hh=ndi.gaussian_filter1d(hh,1.5,mode='nearest'); hh[0]=e_a; hh[-1]=e_b
+        carve(seg,hh,HW[kind],kind); ROADS.append((seg,hh,kind)); L=np.hypot(*np.diff(seg,axis=0).T).sum(); gr=np.abs(np.diff(hh))/6; print(f'{a}-{b} kind {kind}: {L/1000:.2f} km, steepest {gr.max()*100:.0f}%, usual {np.percentile(gr,95)*100:.0f}%')
+for n,sx,sz,y,k in S: d=np.hypot(x-sx,z-sz); w=1-ss(24,46,d); h=h*(1-w)+y*w
+print('roads',round(time.time()-T0,1), 'total km',round(sum(np.hypot(*np.diff(r[0],axis=0).T).sum() for r in ROADS)/1000,1))
+# ---- ground
+solid=np.where(icem>0,np.maximum(h,LAKE_Y),h); gz,gx=np.gradient(solid,C); slope=np.degrees(np.arctan(np.hypot(gx,gz))); dep=np.maximum(0,water-h)
+rd=np.full((N,N),1e3,np.float32); rk=np.zeros((N,N),np.int8)
+for q,hh,kind in ROADS:
+    sl,d,i=near(densify(q,3.),40); t=d<rd[sl]; rd[sl]=np.where(t,d,rd[sl]); rk[sl]=np.where(t,kind,rk[sl])
+yard=np.full((N,N),1e3,np.float32)
+for s in S: yard=np.minimum(yard,np.hypot(x-s[1],z-s[2]))
+cold=np.clip(SNOWF+ss(150,215,h+18*F['i']),0,1)*(1-DESERT); snow=cold*(.42+.12*F['i']+.06*F['j'])*(1-.85*ss(33,48,slope))
+rock=np.clip(ss(33,46,slope)+MOUNT*.6*ss(.5,1.2,F['f'])+CANYON*.55*(.6+.4*F['f']),0,1)*(1-icem); snow*=1-.7*rock
+sand=np.clip(np.maximum(DESERT*1.15*(1-.5*CANYON),(1-ss(2.2,5.5,h))*(1-MARSH*1.6)*(1-cold)),0,1)*(1-rock)
+wet=np.clip(MARSH*1.25,0,1); low=ss(.35,1.0,F['i'])*(1-ss(10,16,slope))*(1-sand)*(1-ss(60,90,h)); mud=np.clip(wet*(.72+.35*F['j'])+low*.55*(1-cold)+cold*low*.0,0,1)*(1-ss(18,28,slope))*(1-rock); bank=ss(1.4,.1,np.where(water>.1,h-water,9))*(1-sand); mud=np.maximum(mud,bank*.8*(1-icem)); wet=np.maximum(wet,bank)
+grass=np.clip(1-snow*4,0,1)*(1-sand)*(1-rock)*(1-.8*np.clip(mud,0,1))
+dens=ss(-.45,.6,F['b']*.7+F['f']*.5)*.9+.06; dens*=1-ss(31,41,slope); dens*=(.92*cold*(1-ss(225,265,h))+(1-cold)*(.50*ss(-.2,.7,F['k'])+.12))
+dens=dens*(1-sand)+sand*.035*DESERT; dens*=1-.72*np.clip(MARSH*1.3,0,1); dens*=(dep<.05)*(ld>1.03)*(h>1.3); dens*=ss(26,42,yard); snow*=np.where(ld<1.02,.0,1); snow=np.where((ld<1.02),.02+.10*ss(0,.9,F['j']),snow)
+# ---- shade: hollows and the long shadows of the fixed evening sun
+sm=ndi.gaussian_filter(solid,1); hb=ndi.gaussian_filter(solid,10)-sm; ao=np.clip(1-.45*np.clip(ndi.gaussian_filter(dens,2)*1.1,0,1)*(1-sand)-np.clip(hb*.012,-.05,.3),.25,1)
+AZ,EL=np.radians(248.),np.radians(9.); sd=(np.cos(AZ),np.sin(AZ)); sh=np.ones((N,N),np.float32)
+def shade(k): m=k*C; s=ndi.shift(solid,(-sd[1]*k,-sd[0]*k),order=1,mode='nearest',prefilter=False); return 1-np.clip((s-(solid+m*np.tan(EL)))/(m*.035+.8)+.5,0,1)
+for r in ex.map(shade,np.unique(np.round(1.5*1.055**np.arange(105)).astype(int))): sh=np.minimum(sh,r)
+print('ground',round(time.time()-T0,1),'height',h.min(),h.max(),'lit',sh.mean())
+# ---- write
+hmin=float(h.min())-1; hr=float(h.max())+1-hmin; enc=lambda v,lo,r:np.clip(np.round((v-lo)/r*65535),0,65535).astype(np.int32)
+def pack16(q): d=q.copy(); d[:,1:]=q[:,1:]-q[:,:-1]; d=(d&0xffff); return (d&255).astype(np.uint8).tobytes()+(d>>8).astype(np.uint8).tobytes()
+half=lambda a:(a[::2,::2]+a[1::2,::2]+a[::2,1::2]+a[1::2,1::2])/4; b8=lambda a:np.clip(half(a.astype(np.float32))*255+.5,0,255).astype(np.uint8).tobytes(); wmax=float(water.max())+1
+B=[struct.pack('<4sIffffffff',b'JOW2',N,C,hmin,hr,LAKE_Y,wmax,LX,LZ,SCALE),pack16(enc(h,hmin,hr)),pack16(enc(water[::2,::2],0,wmax))]
+for a in(snow/.75,mud,rock,icem,wet,sand,grass,dens,ao,sh): B.append(b8(a))
+B.append(struct.pack('<I',len(ROADS))+b''.join(struct.pack('<II',len(q),k)+np.concatenate([q,hh[:,None]],1).astype('<f4').tobytes() for q,hh,k in ROADS))
+B.append(struct.pack('<I',len(S))+b''.join(struct.pack('<16sfffI',n.encode(),sx,sz,y,k) for n,sx,sz,y,k in S))
+open(ROOT+'/assets/world.bin','wb').write(gzip.compress(b''.join(B),6)); print('world.bin',round(os.path.getsize(ROOT+'/assets/world.bin')/1e6,1),'MB',round(time.time()-T0,1),'s')
+if len(sys.argv)>1:
+    from PIL import Image,ImageDraw
+    c=np.ones((N,N,3))*np.array([.42,.44,.24]); m=lambda c,k,w:c*(1-w[...,None])+np.array(k)*w[...,None]
+    c=m(c,[.86,.72,.48],sand);c=m(c,[.36,.27,.17],np.clip(mud,0,1));c=m(c,[.50,.46,.43],rock);c=m(c,[.93,.95,1],np.clip(snow*4,0,1));c=m(c,[.10,.20,.15],np.clip(dens*.75,0,1));c=m(c,[.5,.72,.86],icem.astype(float));c=c*np.clip(.72+(-gx*.8-gz*.8),.35,1.4)[...,None];c=m(c,[.12,.27,.38],np.clip(dep*2,0,1)*(icem<1))
+    for k,col in((2,[.9,.6,.3]),(1,[.98,.86,.6]),(0,[.15,.15,.17])): c=np.where(((rd<5)&(rk==k))[...,None],np.array(col),c)
+    im=Image.fromarray((c.clip(0,1)*255).astype(np.uint8)).resize((1024,1024),Image.LANCZOS); d=ImageDraw.Draw(im)
+    for n,sx,sz,y,k in S: d.ellipse([sx/8-4,sz/8-4,sx/8+4,sz/8+4],fill=(255,60,30)); d.text((sx/8+6,sz/8-6),n,fill=(255,255,255),stroke_width=1,stroke_fill=(0,0,0))
+    im.save(sys.argv[1]+'/map.png')

@@ -1,0 +1,2 @@
+precision highp float; in vec2 vUV; layout(location=0) out vec4 oC; uniform sampler2D uT; uniform vec4 uP; // texel, threshold, first
+void main(){vec2 e=uP.xy;vec3 c=texture(uT,vUV).rgb*.5+(texture(uT,vUV+e).rgb+texture(uT,vUV-e).rgb+texture(uT,vUV+vec2(e.x,-e.y)).rgb+texture(uT,vUV+vec2(-e.x,e.y)).rgb)*.125;if(uP.w>.5){c=min(c,vec3(24.));float l=max(c.r,max(c.g,c.b));c*=smoothstep(uP.z,uP.z*2.2,l);}oC=vec4(c,1.);}

@@ -1,0 +1,6 @@
+signing/
+lib/
+dist/
+result/
+*.keystore
+__pycache__/

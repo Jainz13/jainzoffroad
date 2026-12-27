@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="com.jainz.offroad" android:versionCode="2" android:versionName="0.2" android:installLocation="auto">
+  <uses-sdk android:minSdkVersion="26" android:targetSdkVersion="34"/>
+  <uses-feature android:glEsVersion="0x00030000" android:required="true"/>
+  <uses-permission android:name="android.permission.VIBRATE"/>
+  <application android:name=".App" android:label="Jainz Offroad" android:icon="@drawable/icon" android:allowBackup="true" android:hardwareAccelerated="true" android:largeHeap="true" android:isGame="true" android:appCategory="game" android:extractNativeLibs="true" android:theme="@android:style/Theme.Material.NoActionBar.Fullscreen">
+    <activity android:name=".StartActivity" android:exported="true" android:process=":start" android:taskAffinity="" android:screenOrientation="sensorLandscape" android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|uiMode|density">
+      <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>
+    </activity>
+    <activity android:name=".MainActivity" android:exported="false" android:screenOrientation="sensorLandscape" android:launchMode="singleTask" android:resizeableActivity="false" android:configChanges="keyboard|keyboardHidden|navigation|orientation|screenSize|screenLayout|smallestScreenSize|uiMode|density">
+    </activity>
+  </application>
+</manifest>

@@ -1,0 +1,328 @@
+package com.jainz.offroad;
+
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
+import java.util.ArrayList;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ConcurrentLinkedQueue;
+import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.ThreadPoolExecutor;
+import java.util.concurrent.TimeUnit;
+import java.util.zip.GZIPInputStream;
+
+/**
+ * The country. A coarse map of the whole island stays in memory; the 1 m land around the player is made
+ * from it in 128 m pieces on a second thread, and slides along as the player drives. On top lies a
+ * 12.5 cm layer near the wheels that snow, sand and mud are pressed into.
+ * Pure Java, no graphics, so it can be tested alone.
+ */
+public final class World {
+    public static final int NC = 2048, NP = 1024, C = 4, SIZE = NC * C;   // coarse heights (4 m), ground planes (8 m), metres across
+    public static final int WN = 1024, WM = WN - 1, BL = 128, BW = 8;      // detailed window: metres, mask, block size, blocks across
+    public static final int N = SIZE;
+    public static final int FINE = 8, TS = 128; static final int TN = SIZE / 16; static final float Q = 1f / 8000f;
+
+    // whole island
+    public short[] hc; public float hMin, hRange, waterMax; public short[] wc; public byte[][] cp;   // cp: snow mud rock ice wet sand grass dens ao sun
+    public static final int P_SNOW = 0, P_MUD = 1, P_ROCK = 2, P_ICE = 3, P_WET = 4, P_SAND = 5, P_GRASS = 6, P_DENS = 7, P_AO = 8, P_SUN = 9;
+    public float lakeY, lakeX, lakeZ, scale;
+    public float[][] roads; public int[] roadKind;                         // x,z,y per point; 0 sealed, 1 gravel, 2 trail
+    static final float[] HW = {3.7f, 2.9f, 2.2f};
+    public static final class Site { public String name; public float x, z, y; public int kind; }
+    public Site[] sites;
+    private int[][] segCell; private static final int SC = 64, SN = SIZE / SC;   // road pieces by 64 m square, packed road<<16|index
+
+    // detailed window, addressed with wrap-around
+    public final float[] h = new float[WN * WN];
+    public final byte[] snow = new byte[WN * WN], mud = new byte[WN * WN], rock = new byte[WN * WN], packed = new byte[WN * WN], ice = new byte[WN * WN], ao = new byte[WN * WN], sun = new byte[WN * WN], thaw = new byte[WN * WN], sand = new byte[WN * WN], grass = new byte[WN * WN], tar = new byte[WN * WN];
+    final int[] have = new int[BW * BW]; public volatile float cx = -1e6f, cz = -1e6f;
+    public static final class Block { int bx, bz; final float[] h = new float[BL * BL]; final byte[][] p = new byte[11][BL * BL]; final byte[] g = new byte[BL * BL * 16]; }
+    final ConcurrentLinkedQueue<Block> done = new ConcurrentLinkedQueue<Block>(), spare = new ConcurrentLinkedQueue<Block>(); private final ConcurrentHashMap<Integer, Boolean> asked = new ConcurrentHashMap<Integer, Boolean>(); private ThreadPoolExecutor pool;
+
+    // trees and boulders, 16 x 16 blocks around the player
+    public static final int TB = 16, TCAP = 330, RCAP = 26;
+    public final float[] trees = new float[TB * TB * TCAP * 6]; public final int[] treeN = new int[TB * TB]; final int[] tHave = new int[TB * TB]; public final float[] tLo = new float[TB * TB], tHi = new float[TB * TB]; // x,z,scale,yaw,type,y
+    public final float[] rocks = new float[TB * TB * RCAP * 5]; public final int[] rockN = new int[TB * TB]; public final float[] rockY = new float[TB * TB * RCAP];
+    static final class Scatter { int bx, bz, n, rn; float[] t = new float[TCAP * 6], r = new float[RCAP * 5], ry = new float[RCAP]; }
+    final ConcurrentLinkedQueue<Scatter> tDone = new ConcurrentLinkedQueue<Scatter>();
+    static final int GC = TB * BL / 8; final int[][] treeCell = new int[GC * GC][], rockCell = new int[GC * GC][];
+
+    /** posts and walls of buildings: x, z, radius */
+    public final ArrayList<float[]> solids = new ArrayList<float[]>();
+
+    // ---- fine layer
+    static final class Tile { short[] det = new short[TS * TS]; short[] comp = new short[TS * TS]; byte[] churn = new byte[TS * TS]; boolean used; int stamp; }
+    final Tile[] tiles = new Tile[TN * TN];
+    private int tileCount, clock;
+    static final int DN = 512;
+    final float[] detNoise = new float[DN * DN];
+    public static final int RH = 48; public float[][] rockTop;
+
+    /** Told about every change, so the picture follows the physics. */
+    public interface Listener { void changed(int ix, int iz); void block(Block b); void scatter(int slot); }
+    public Listener listener;
+
+    public static float treeRadius(float[] t, int i) {
+        float s = t[i + 2]; switch ((int) t[i + 4]) { case 2: case 6: return .14f * s; case 3: return .15f * s; case 4: return .07f * s; case 7: return 0; case 8: return .17f * s; default: return .19f * s; }
+    }
+
+    public void load(InputStream in) throws IOException {
+        GZIPInputStream g = new GZIPInputStream(in, 1 << 16); ByteArrayOutputStream bo = new ByteArrayOutputStream(22 << 20); byte[] t = new byte[1 << 16]; int r; while ((r = g.read(t)) > 0) bo.write(t, 0, r); g.close();
+        ByteBuffer b = ByteBuffer.wrap(bo.toByteArray()).order(ByteOrder.LITTLE_ENDIAN); bo = null; b.getInt(); if (b.getInt() != NC || b.getFloat() != C) throw new IOException("map size");
+        hMin = b.getFloat(); hRange = b.getFloat(); lakeY = b.getFloat(); waterMax = b.getFloat(); lakeX = b.getFloat(); lakeZ = b.getFloat(); scale = b.getFloat();
+        hc = grid16(b, NC); wc = grid16(b, NP); cp = new byte[10][NP * NP]; for (byte[] p : cp) b.get(p);
+        int nr = b.getInt(); roads = new float[nr][]; roadKind = new int[nr]; for (int i = 0; i < nr; i++) { int n = b.getInt(); roadKind[i] = b.getInt(); roads[i] = new float[n * 3]; for (int k = 0; k < n * 3; k++) roads[i][k] = b.getFloat(); }
+        int ns = b.getInt(); sites = new Site[ns]; for (int i = 0; i < ns; i++) { Site s = new Site(); byte[] nm = new byte[16]; b.get(nm); s.name = new String(nm, "UTF-8").replace("\0", ""); s.x = b.getFloat(); s.z = b.getFloat(); s.y = b.getFloat(); s.kind = b.getInt(); sites[i] = s; }
+        @SuppressWarnings("unchecked") ArrayList<Integer>[] sc = new ArrayList[SN * SN];
+        for (int i = 0; i < nr; i++) for (int k = 0; k + 5 < roads[i].length; k += 3) { float[] p = roads[i]; int x0 = (int) ((Math.min(p[k], p[k + 3]) - 14) / SC), x1 = (int) ((Math.max(p[k], p[k + 3]) + 14) / SC), z0 = (int) ((Math.min(p[k + 1], p[k + 4]) - 14) / SC), z1 = (int) ((Math.max(p[k + 1], p[k + 4]) + 14) / SC); for (int z = Math.max(0, z0); z <= Math.min(SN - 1, z1); z++) for (int x = Math.max(0, x0); x <= Math.min(SN - 1, x1); x++) { if (sc[z * SN + x] == null) sc[z * SN + x] = new ArrayList<Integer>(); sc[z * SN + x].add(i << 16 | k / 3); } }
+        segCell = new int[SN * SN][]; for (int i = 0; i < sc.length; i++) if (sc[i] != null) { segCell[i] = new int[sc[i].size()]; for (int k = 0; k < segCell[i].length; k++) segCell[i][k] = sc[i].get(k); }
+        java.util.Arrays.fill(have, -1); java.util.Arrays.fill(tHave, -1); makeDetail();
+        pool = new ThreadPoolExecutor(2, 2, 1, TimeUnit.SECONDS, new LinkedBlockingQueue<Runnable>(), new java.util.concurrent.ThreadFactory() { public Thread newThread(Runnable q) { Thread th = new Thread(q, "land"); th.setDaemon(true); th.setPriority(Thread.NORM_PRIORITY - 1); return th; } });
+    }
+    private static short[] grid16(ByteBuffer b, int n) { byte[] lo = new byte[n * n], hi = new byte[n * n]; b.get(lo); b.get(hi); short[] o = new short[n * n]; for (int z = 0, i = 0; z < n; z++) { int v = 0; for (int x = 0; x < n; x++, i++) { v = (v + (lo[i] & 255) + ((hi[i] & 255) << 8)) & 0xffff; o[i] = (short) v; } } return o; }
+    public void setRocks(float[][] top) { rockTop = top; }
+
+    // ------------------------------------------------------------------ the coarse map
+    private float hc(int x, int z) { x = x < 0 ? 0 : x >= NC ? NC - 1 : x; z = z < 0 ? 0 : z >= NC ? NC - 1 : z; return (hc[z * NC + x] & 0xffff); }
+    private static float cub(float a, float b, float c, float d, float t) { return b + .5f * t * (c - a + t * (2 * a - 5 * b + 4 * c - d + t * (3 * (b - c) + d - a))); }
+    /** smooth height of the coarse map */
+    public float coarse(float x, float z) { x /= C; z /= C; int ix = (int) Math.floor(x), iz = (int) Math.floor(z); float fx = x - ix, fz = z - iz; float v = cub(cub(hc(ix - 1, iz - 1), hc(ix, iz - 1), hc(ix + 1, iz - 1), hc(ix + 2, iz - 1), fx), cub(hc(ix - 1, iz), hc(ix, iz), hc(ix + 1, iz), hc(ix + 2, iz), fx), cub(hc(ix - 1, iz + 1), hc(ix, iz + 1), hc(ix + 1, iz + 1), hc(ix + 2, iz + 1), fx), cub(hc(ix - 1, iz + 2), hc(ix, iz + 2), hc(ix + 1, iz + 2), hc(ix + 2, iz + 2), fx), fz); return hMin + v * hRange / 65535f; }
+    /** a ground plane of the coarse map, 0..1 */
+    public float plane(int p, float x, float z) { x = (x - 2) / 8; z = (z - 2) / 8; if (x < 0) x = 0; if (z < 0) z = 0; if (x > NP - 1.001f) x = NP - 1.001f; if (z > NP - 1.001f) z = NP - 1.001f; int ix = (int) x, iz = (int) z, i = iz * NP + ix; float fx = x - ix, fz = z - iz; byte[] a = cp[p]; return (((a[i] & 255) * (1 - fx) + (a[i + 1] & 255) * fx) * (1 - fz) + ((a[i + NP] & 255) * (1 - fx) + (a[i + NP + 1] & 255) * fx) * fz) / 255f; }
+    /** level of any water here; the ground may well be above it */
+    public float waterAt(float x, float z) { x /= 8; z /= 8; if (x < 0) x = 0; if (z < 0) z = 0; if (x > NP - 1.001f) x = NP - 1.001f; if (z > NP - 1.001f) z = NP - 1.001f; int ix = (int) x, iz = (int) z, i = iz * NP + ix; float fx = x - ix, fz = z - iz; return (((wc[i] & 0xffff) * (1 - fx) + (wc[i + 1] & 0xffff) * fx) * (1 - fz) + ((wc[i + NP] & 0xffff) * (1 - fx) + (wc[i + NP + 1] & 0xffff) * fx) * fz) * waterMax / 65535f; }
+
+    private static float hash(int x, int z, int s) { int v = x * 374761393 + z * 668265263 + s * 1274126177; v = (v ^ (v >>> 13)) * 1274126177; return ((v ^ (v >>> 16)) & 0xffffff) / 16777215f; }
+    /** smooth noise -1..1 */
+    static float vn(float x, float z, float wave, int s) { x /= wave; z /= wave; int ix = (int) Math.floor(x), iz = (int) Math.floor(z); float fx = x - ix, fz = z - iz; fx = fx * fx * (3 - 2 * fx); fz = fz * fz * (3 - 2 * fz); return ((hash(ix, iz, s) * (1 - fx) + hash(ix + 1, iz, s) * fx) * (1 - fz) + (hash(ix, iz + 1, s) * (1 - fx) + hash(ix + 1, iz + 1, s) * fx) * fz) * 2 - 1; }
+    private static float ss(float a, float b, float v) { float t = (v - a) / (b - a); t = t < 0 ? 0 : t > 1 ? 1 : t; return t * t * (3 - 2 * t); }
+
+    /** small shapes the coarse map is too rough for */
+    private static float relief(float x, float z, float rk, float sn, float sa, float we) { float a = vn(x, z, 13, 1), b = vn(x, z, 5.2f, 2); float v = .16f * a + .06f * b; v += rk * (1.5f * (1 - Math.abs(vn(x, z, 19, 3)) * 1.6f) + .55f * (1 - Math.abs(b) * 1.5f)); v += sn * .14f * vn(x, z, 8.5f, 4); v += sa * (.16f * (float) Math.sin((x * .5f + z * .86f) / 1.45f + a * 2.4f) + .10f * b); return v * (1 - we * .55f); }
+    /** height at any place on the island, without roads */
+    public float wild(float x, float z) { float v = coarse(x, z) + relief(x, z, plane(P_ROCK, x, z), plane(P_SNOW, x, z), plane(P_SAND, x, z), plane(P_WET, x, z)) * ss(0, 1.5f, coarse(x, z) - waterAt(x, z) + .6f); return plane(P_ICE, x, z) > .02f ? Math.max(v, lakeY) : v; }
+    /** distance to the nearest road edge line and what it is: out = distance, height, kind, side; false when none is near */
+    public boolean road(float x, float z, float[] out) {
+        int cx = (int) (x / SC), cz = (int) (z / SC); if (cx < 0 || cz < 0 || cx >= SN || cz >= SN || segCell[cz * SN + cx] == null) return false; float best = 1e9f;
+        for (int s : segCell[cz * SN + cx]) { float[] p = roads[s >> 16]; int k = (s & 0xffff) * 3; float ax = p[k], az = p[k + 1], bx = p[k + 3] - ax, bz = p[k + 4] - az, l2 = bx * bx + bz * bz, t = l2 > 0 ? ((x - ax) * bx + (z - az) * bz) / l2 : 0; t = t < 0 ? 0 : t > 1 ? 1 : t; float dx = x - ax - bx * t, dz = z - az - bz * t, d = dx * dx + dz * dz; if (d < best) { best = d; out[1] = p[k + 2] + (p[k + 5] - p[k + 2]) * t; out[2] = roadKind[s >> 16]; out[3] = bx * dz - bz * dx > 0 ? 1 : -1; } }
+        out[0] = (float) Math.sqrt(best); return best < 400;
+    }
+
+    // ------------------------------------------------------------------ making one block of 1 m land
+    private Block make(int bx, int bz) {
+        Block k = spare.poll(); if (k == null) k = new Block(); k.bx = bx; k.bz = bz; int M = BL + 2; float[] H = new float[M * M], D = new float[M * M], PH = new float[M * M]; byte[] K = new byte[M * M]; float[] SD = new float[M * M]; java.util.Arrays.fill(D, 1e6f); float ox = bx * BL - 1, oz = bz * BL - 1;
+        // roads first: distance to the middle line
+        int c0 = (int) Math.floor(ox / SC), c1 = (int) Math.floor((ox + M) / SC), d0 = (int) Math.floor(oz / SC), d1 = (int) Math.floor((oz + M) / SC); boolean any = false; final float R = 10.5f;
+        for (int cz = Math.max(0, d0); cz <= Math.min(SN - 1, d1); cz++) for (int cx = Math.max(0, c0); cx <= Math.min(SN - 1, c1); cx++) { int[] L = segCell[cz * SN + cx]; if (L == null) continue; for (int s : L) { int kd = roadKind[s >> 16]; float[] p = roads[s >> 16]; int q = (s & 0xffff) * 3; float ax = p[q], az = p[q + 1], ux = p[q + 3] - ax, uz = p[q + 4] - az, l2 = Math.max(.01f, ux * ux + uz * uz); int x0 = Math.max(0, (int) (Math.min(ax, ax + ux) - R - ox)), x1 = Math.min(M - 1, (int) (Math.max(ax, ax + ux) + R - ox) + 1), z0 = Math.max(0, (int) (Math.min(az, az + uz) - R - oz)), z1 = Math.min(M - 1, (int) (Math.max(az, az + uz) + R - oz) + 1); float bias = kd * .8f; for (int z = z0; z <= z1; z++) for (int x = x0; x <= x1; x++) { float px = ox + x - ax, pz = oz + z - az, t = (px * ux + pz * uz) / l2; t = t < 0 ? 0 : t > 1 ? 1 : t; float dx = px - ux * t, dz = pz - uz * t, d = (float) Math.sqrt(dx * dx + dz * dz) + bias; int i = z * M + x; if (d < D[i]) { D[i] = d; PH[i] = p[q + 2] + (p[q + 5] - p[q + 2]) * t; K[i] = (byte) kd; SD[i] = ux * dz - uz * dx > 0 ? d - bias : bias - d; any = true; } } } }
+        Site near = null; for (Site s : sites) if (Math.abs(s.x - ox - 64) < 120 && Math.abs(s.z - oz - 64) < 120) near = s;
+        for (int z = 0; z < M; z++) for (int x = 0; x < M; x++) {
+            int i = z * M + x; float wx = ox + x, wz = oz + z; float rk = plane(P_ROCK, wx, wz), sn = plane(P_SNOW, wx, wz), sa = plane(P_SAND, wx, wz), we = plane(P_WET, wx, wz), mu = plane(P_MUD, wx, wz), gr = plane(P_GRASS, wx, wz), ic = plane(P_ICE, wx, wz), pk = 0, ta = 0; float cy = coarse(wx, wz), wl = waterAt(wx, wz); float dry = ss(0, 1.5f, cy - wl + .6f);
+            float n1 = vn(wx, wz, 23, 11), n2 = vn(wx, wz, 7, 12); float y = cy + relief(wx, wz, rk, sn, sa, we) * dry; float ry = 0; if (near != null) { float d = (float) Math.hypot(wx - near.x, wz - near.z); float w = 1 - ss(24, 40, d); y = y * (1 - w) + near.y * w; pk = (1 - ss(19, 25, d + n2 * 2)) * .85f; ry = pk; }
+            if (any && D[i] < 1e5f) {
+                int kd = K[i]; float hw = HW[kd], d = D[i] - kd * .8f, core = 1 - ss(hw + .5f, hw + 5, d); float ph = PH[i]; if (kd == 0) ph += .05f - .015f * d; else { float a = Math.abs(d - .82f); ph += (1 - ss(.15f, .55f, a)) * -(kd == 2 ? .10f : .035f) + (kd == 2 ? .10f * n2 + .07f * vn(wx, wz, 3.1f, 13) : .025f * n2); } y = y * (1 - core) + ph * core;
+                float on = 1 - ss(hw - .3f, hw + .5f, d + (kd == 0 ? 0 : n2 * .4f)); 
+                if (kd == 0) { ta = on; sn *= 1 - .90f * on; mu *= 1 - .95f * on; sa *= 1 - .93f * on + .0f; pk = Math.max(pk * (1 - on), (1 - ss(hw + .2f, hw + 1.5f, d)) * (1 - on) * .8f); }
+                else if (kd == 1) { pk = Math.max(pk, on); sn *= 1 - .84f * on; mu *= 1 - (we > .4f ? .5f : .75f) * on; sa *= 1 - .88f * on; mu = Math.max(mu, on * (1 - sn * 3) * (1 - sa) * ss(.35f, .9f, n1) * .65f); }
+                else { pk = Math.max(pk, on * .35f); sn *= 1 - .62f * on; sa *= 1 - .30f * on; mu = Math.max(mu, on * (1 - Math.min(1, sn * 3)) * (1 - sa) * (.35f + .65f * ss(-.35f, .5f, n1))); }
+                rk *= 1 - on * (kd == 2 ? .6f : 1); gr *= 1 - on * (kd == 2 ? .75f : 1); ry = Math.max(ry, on);
+            }
+            sn *= 1 - .75f * pk * (near != null ? 1 : 0); if (near != null) { gr *= 1 - pk; mu *= 1 - .6f * pk; rk *= 1 - pk; sa *= 1 - .6f * pk; }
+            if (ic > .02f && y < lakeY + .02f) { y = lakeY; ic = 1; pk = mu = 0; sn = Math.max(0, .012f + .16f * ss(.1f, .9f, n1) + .03f * n2); } else ic = 0;
+            H[i] = y; if (x == 0 || z == 0 || x == M - 1 || z == M - 1) continue; int o = (z - 1) * BL + x - 1; k.h[o] = y; byte[][] P = k.p; P[0][o] = b(sn); P[1][o] = b(mu); P[2][o] = b(rk); P[3][o] = b(pk); P[4][o] = b(ic); P[5][o] = b(we); P[6][o] = b(sa); P[7][o] = b(gr); P[8][o] = b(ta); P[9][o] = b(plane(P_AO, wx, wz)); P[10][o] = b(plane(P_SUN, wx, wz));
+            int g = o * 16; byte[] G = k.g; G[g + 2] = P[9][o]; G[g + 3] = P[10][o]; G[g + 4] = P[0][o]; G[g + 5] = P[1][o]; G[g + 6] = P[2][o]; G[g + 7] = P[3][o]; G[g + 8] = P[4][o]; G[g + 9] = P[5][o]; G[g + 10] = P[6][o]; G[g + 11] = P[7][o]; G[g + 12] = P[8][o]; float sd = any && D[i] < 1e5f && K[i] == 0 ? SD[i] : 8; G[g + 13] = b(sd / 16 + .5f); G[g + 14] = 0; G[g + 15] = (byte) 255;
+        }
+        for (int z = 1; z <= BL; z++) for (int x = 1; x <= BL; x++) { int i = z * M + x, g = ((z - 1) * BL + x - 1) * 16; k.g[g] = nrm((H[i - 1] - H[i + 1]) / 2); k.g[g + 1] = nrm((H[i - M] - H[i + M]) / 2); }
+        return k;
+    }
+    static byte b(float v) { return (byte) (v <= 0 ? 0 : v >= 1 ? 255 : (int) (v * 255 + .5f)); } static byte nrm(float v) { return (byte) Math.max(0, Math.min(255, Math.round((v / 1.5f * .5f + .5f) * 255))); }
+
+    /** trees and boulders of one block; the same every time it is visited */
+    private Scatter grow(int bx, int bz) {
+        Scatter s = new Scatter(); s.bx = bx; s.bz = bz; if (bx < 0 || bz < 0 || bx >= SIZE / BL || bz >= SIZE / BL) return s; java.util.Random r = new java.util.Random(bx * 7919L + bz * 104729L + 5); float[] q = new float[4]; float ox = bx * BL, oz = bz * BL; int G = 26; float gs = BL / (float) G;
+        for (int a = 0; a < G; a++) for (int b = 0; b < G; b++) {
+            float x = ox + (b + .1f + .8f * r.nextFloat()) * gs, z = oz + (a + .1f + .8f * r.nextFloat()) * gs, pr = r.nextFloat(), sz = .75f + .6f * r.nextFloat(), yaw = r.nextFloat() * 6.2832f, kd = r.nextFloat(), kd2 = r.nextFloat(); float d = plane(P_DENS, x, z); if (pr > d * .46f || s.n >= TCAP) continue; if (road(x, z, q) && q[0] < HW[(int) q[2]] + 2.4f) continue;
+            float sn = plane(P_SNOW, x, z), we = plane(P_WET, x, z), sa = plane(P_SAND, x, z), y = wild(x, z); if (y < waterAt(x, z) + .1f) continue; int t;
+            if (sa > .45f) t = y < 7 && kd < .6f ? 8 : 7; else if (we > .4f) t = kd < .45f ? 3 : kd < .8f ? 6 : 7; else if (sn > .10f) t = kd < .52f ? 0 : kd < .74f ? 1 : kd < .84f ? 2 : 4; else if (sn > .02f) t = kd < .5f ? 5 : 0; else t = kd < .46f ? 5 : kd < .80f ? 6 : 7; if (y > 190) sz *= .8f; if (t == 7) sz *= .8f + kd2;
+            int i = s.n++ * 6; s.t[i] = x; s.t[i + 1] = z; s.t[i + 2] = sz; s.t[i + 3] = yaw; s.t[i + 4] = t; s.t[i + 5] = y;
+        }
+        for (int i = 0; i < 60 && s.rn < RCAP; i++) { float x = ox + r.nextFloat() * BL, z = oz + r.nextFloat() * BL, pr = r.nextFloat(), sz = r.nextFloat(), yaw = r.nextFloat() * 6.2832f; int v = r.nextInt(4); float rk = plane(P_ROCK, x, z); if (pr > .035f + rk * .75f) continue; float size = .45f + 1.7f * sz * sz * sz + rk * .5f * sz; boolean rd = road(x, z, q); if (rd && q[0] < HW[(int) q[2]] + size + .4f) { if (q[2] < 2 || rk < .15f) continue; size = .28f + .22f * sz; } float y = wild(x, z); if (plane(P_ICE, x, z) > .01f || y < waterAt(x, z) - .5f) continue; if (rd && q[0] < 5) y = q[1]; int o = s.rn++; s.r[o * 5] = x; s.r[o * 5 + 1] = z; s.r[o * 5 + 2] = size; s.r[o * 5 + 3] = yaw; s.r[o * 5 + 4] = v; s.ry[o] = y - .26f * size; }
+        for (Site t : sites) if (Math.abs(t.x - ox - 64) < 110 && Math.abs(t.z - oz - 64) < 110) for (int i = 0; i < s.rn; i++) if (Math.hypot(s.r[i * 5] - t.x, s.r[i * 5 + 1] - t.z) < 34) { s.rn--; System.arraycopy(s.r, s.rn * 5, s.r, i * 5, 5); s.ry[i] = s.ry[s.rn]; i--; }
+        return s;
+    }
+
+    // ------------------------------------------------------------------ sliding along with the player
+    private static int key(int bx, int bz) { return (bz + 64) * 1024 + bx + 64; }
+    /** Ask for whatever is missing around a place. With wait it returns only when the land is there. */
+    public void centre(float x, float z, boolean wait) {
+        cx = x; cz = z; int c = Math.round(x / BL), d = Math.round(z / BL); ArrayList<int[]> need = new ArrayList<int[]>();
+        for (int bz = d - BW / 2; bz < d + BW / 2; bz++) for (int bx = c - BW / 2; bx < c + BW / 2; bx++) if (have[(bz & BW - 1) * BW + (bx & BW - 1)] != key(bx, bz) && !asked.containsKey(key(bx, bz))) need.add(new int[]{bx, bz, 0, (bx - c) * (bx - c) + (bz - d) * (bz - d)});
+        for (int bz = d - TB / 2; bz < d + TB / 2; bz++) for (int bx = c - TB / 2; bx < c + TB / 2; bx++) if (tHave[(bz & TB - 1) * TB + (bx & TB - 1)] != key(bx, bz) && !asked.containsKey(-key(bx, bz))) need.add(new int[]{bx, bz, 1, (bx - c) * (bx - c) + (bz - d) * (bz - d) + 3});
+        java.util.Collections.sort(need, new java.util.Comparator<int[]>() { public int compare(int[] a, int[] b) { return a[3] - b[3]; } });
+        for (final int[] n : need) { asked.put(n[2] == 0 ? key(n[0], n[1]) : -key(n[0], n[1]), true); pool.execute(new Runnable() { public void run() { try { if (n[2] == 0) done.add(make(n[0], n[1])); else tDone.add(grow(n[0], n[1])); } catch (Throwable e) { broken = e; } } }); }
+        if (wait) while (busy()) { install(1000); try { Thread.sleep(2); } catch (InterruptedException e) { return; } if (broken != null) throw new RuntimeException(broken); }
+    }
+    public volatile Throwable broken; public boolean busy() { return !asked.isEmpty(); } public int waiting() { return asked.size(); }
+    /** the picture memory was lost: hand everything out again */
+    public void forget() { java.util.Arrays.fill(have, -1); java.util.Arrays.fill(tHave, -1); }
+    /** is the detailed land here yet? */
+    public boolean ready(float x, float z) { int bx = (int) Math.floor(x / BL), bz = (int) Math.floor(z / BL); return have[(bz & BW - 1) * BW + (bx & BW - 1)] == key(bx, bz); }
+    /** put finished pieces in place; call from the main thread */
+    public void install(int max) {
+        int c = Math.round(cx / BL), d = Math.round(cz / BL);
+        for (Block k; max > 0 && (k = done.poll()) != null; max--) { asked.remove(key(k.bx, k.bz)); if (k.bx < c - BW / 2 || k.bx >= c + BW / 2 || k.bz < d - BW / 2 || k.bz >= d + BW / 2) { spare.add(k); continue; } byte[][] P = {snow, mud, rock, packed, ice, thaw, sand, grass, tar, ao, sun}; int ox = k.bx * BL & WM, oz = k.bz * BL & WM; for (int z = 0; z < BL; z++) { int o = (oz + z) * WN + ox; System.arraycopy(k.h, z * BL, h, o, BL); for (int i = 0; i < 11; i++) System.arraycopy(k.p[i], z * BL, P[i], o, BL); } have[(k.bz & BW - 1) * BW + (k.bx & BW - 1)] = key(k.bx, k.bz);
+            for (int z = k.bz * 8; z < k.bz * 8 + 8; z++) for (int x = k.bx * 8; x < k.bx * 8 + 8; x++) if (x >= 0 && z >= 0 && x < TN && z < TN) { Tile t = tiles[z * TN + x]; if (t != null && !t.used) { tiles[z * TN + x] = null; tileCount--; } } if (listener != null) listener.block(k); spare.add(k); }
+        for (Scatter s; max > 0 && (s = tDone.poll()) != null; max--) { asked.remove(-key(s.bx, s.bz)); if (s.bx < c - TB / 2 || s.bx >= c + TB / 2 || s.bz < d - TB / 2 || s.bz >= d + TB / 2) continue; int slot = (s.bz & TB - 1) * TB + (s.bx & TB - 1); tHave[slot] = key(s.bx, s.bz); treeN[slot] = s.n; rockN[slot] = s.rn; System.arraycopy(s.t, 0, trees, slot * TCAP * 6, s.n * 6); System.arraycopy(s.r, 0, rocks, slot * RCAP * 5, s.rn * 5); System.arraycopy(s.ry, 0, rockY, slot * RCAP, s.rn); tLo[slot] = 1e9f; tHi[slot] = -1e9f; for (int i = 0; i < s.n; i++) { tLo[slot] = Math.min(tLo[slot], s.t[i * 6 + 5] - 1); tHi[slot] = Math.max(tHi[slot], s.t[i * 6 + 5] + 17); }
+            for (int z = 0; z < 16; z++) for (int x = 0; x < 16; x++) { int g = ((s.bz * 16 + z) & GC - 1) * GC + ((s.bx * 16 + x) & GC - 1); treeCell[g] = null; rockCell[g] = null; } for (int i = 0; i < s.n; i++) add(treeCell, s.t[i * 6], s.t[i * 6 + 1], slot * TCAP * 6 + i * 6); for (int i = 0; i < s.rn; i++) { float x = s.r[i * 5], z = s.r[i * 5 + 1], q = s.r[i * 5 + 2] * 1.2f; for (int gz = (int) Math.floor((z - q) / 8); gz <= (int) Math.floor((z + q) / 8); gz++) for (int gx = (int) Math.floor((x - q) / 8); gx <= (int) Math.floor((x + q) / 8); gx++) add(rockCell, gx * 8 + 1, gz * 8 + 1, slot * RCAP * 5 + i * 5); } if (listener != null) listener.scatter(slot); }
+    }
+    private static void add(int[][] cells, float x, float z, int v) { int g = ((int) Math.floor(z / 8) & GC - 1) * GC + ((int) Math.floor(x / 8) & GC - 1); int[] o = cells[g]; if (o == null) cells[g] = new int[]{v}; else { int[] n = java.util.Arrays.copyOf(o, o.length + 1); n[o.length] = v; cells[g] = n; } }
+
+    // ---- small scale bumps, a repeating 64 m table
+    private void makeDetail() {
+        java.util.Random rnd = new java.util.Random(5);
+        int[] per = {16, 40, 96}; float[] amp = {1f, .55f, .3f};
+        for (int o = 0; o < 3; o++) {
+            int p = per[o]; float[] g = new float[p * p]; for (int i = 0; i < g.length; i++) g[i] = rnd.nextFloat() * 2 - 1;
+            for (int z = 0; z < DN; z++) for (int x = 0; x < DN; x++) {
+                float fx = x * (float) p / DN, fz = z * (float) p / DN; int ix = (int) fx, iz = (int) fz; fx -= ix; fz -= iz;
+                fx = fx * fx * (3 - 2 * fx); fz = fz * fz * (3 - 2 * fz);
+                int x1 = (ix + 1) % p, z1 = (iz + 1) % p;
+                float a = g[iz * p + ix] * (1 - fx) + g[iz * p + x1] * fx, c = g[z1 * p + ix] * (1 - fx) + g[z1 * p + x1] * fx;
+                detNoise[z * DN + x] += amp[o] * (a * (1 - fz) + c * fz);
+            }
+        }
+    }
+
+    private Tile makeTile(int tx, int tz) {
+        Tile t = new Tile();
+        for (int z = 0; z < TS; z++) {
+            float wz = tz * 16 + z / (float) FINE;
+            for (int x = 0; x < TS; x++) {
+                float wx = tx * 16 + x / (float) FINE;
+                int gx = tx * TS + x, gz = tz * TS + z;
+                float s = b(snow, wx, wz) * .75f, m = b(mud, wx, wz), p = Math.max(b(packed, wx, wz), b(tar, wx, wz) * 1.3f), ic = b(ice, wx, wz), rk = b(rock, wx, wz), sa = b(sand, wx, wz);
+                float n = detNoise[(gz & DN - 1) * DN + (gx & DN - 1)];
+                float n2 = detNoise[(gz * 3 & DN - 1) * DN + (gx * 3 + 77 & DN - 1)];
+                float a = n * (.022f + .07f * s + .02f * sa) * (1 - .75f * p) * (1 - ic) + n * .06f * m + n2 * .05f * rk + ic * (Math.max(0, n) * s * .12f);
+                t.det[z * TS + x] = (short) (a / Q);
+            }
+        }
+        return t;
+    }
+
+    Tile tile(int tx, int tz) {
+        if (tx < 0 || tz < 0 || tx >= TN || tz >= TN) return null;
+        int k = tz * TN + tx; Tile t = tiles[k];
+        if (t == null) {
+            if (tileCount > 1600) evict();
+            t = makeTile(tx, tz); tiles[k] = t; tileCount++;
+        }
+        t.stamp = ++clock;
+        return t;
+    }
+    /** Keep memory in check: drop the oldest tiles, untouched ones first. */
+    private void evict() {
+        for (int pass = 0; pass < 2 && tileCount > 1300; pass++) {
+            int lim = clock - (pass == 0 ? 400 : 2000);
+            for (int i = 0; i < tiles.length && tileCount > 1300; i++) { Tile t = tiles[i]; if (t != null && t.stamp < lim && (pass == 1 || !t.used)) { tiles[i] = null; tileCount--; } }
+        }
+    }
+
+    /** forget every rut */
+    public void wipe() { for (int i = 0; i < tiles.length; i++) tiles[i] = null; tileCount = 0; }
+
+    /** bilinear lookup in a 1 m byte plane, 0..1 */
+    public static float b(byte[] p, float x, float z) {
+        int ix = (int) Math.floor(x), iz = (int) Math.floor(z); float fx = x - ix, fz = z - iz; int a = (iz & WM) * WN, c = (iz + 1 & WM) * WN, i = ix & WM, j = ix + 1 & WM;
+        return (((p[a + i] & 255) * (1 - fx) + (p[a + j] & 255) * fx) * (1 - fz) + ((p[c + i] & 255) * (1 - fx) + (p[c + j] & 255) * fx) * fz) * (1 / 255f);
+    }
+    /** height of the coarse land */
+    public float base(float x, float z) {
+        int ix = (int) Math.floor(x), iz = (int) Math.floor(z); float fx = x - ix, fz = z - iz; int a = (iz & WM) * WN, c = (iz + 1 & WM) * WN, i = ix & WM, j = ix + 1 & WM;
+        return (h[a + i] * (1 - fx) + h[a + j] * fx) * (1 - fz) + (h[c + i] * (1 - fx) + h[c + j] * fx) * fz;
+    }
+    private int fine(int ix, int iz) {
+        Tile t = tile(ix >> 7, iz >> 7); if (t == null) return 0;
+        int k = (iz & 127) * TS + (ix & 127); return t.det[k] - t.comp[k];
+    }
+    /** height of the surface you touch (land, bumps and ruts), without rocks */
+    public float ground(float x, float z) {
+        float fx = x * FINE, fz = z * FINE; int ix = (int) Math.floor(fx), iz = (int) Math.floor(fz); fx -= ix; fz -= iz;
+        float f;
+        int lx = ix & 127, lz = iz & 127;
+        if (lx < 127 && lz < 127) {
+            Tile t = tile(ix >> 7, iz >> 7); if (t == null) return base(x, z);
+            int k = lz * TS + lx; short[] d = t.det, c = t.comp;
+            f = ((d[k] - c[k]) * (1 - fx) + (d[k + 1] - c[k + 1]) * fx) * (1 - fz) + ((d[k + TS] - c[k + TS]) * (1 - fx) + (d[k + TS + 1] - c[k + TS + 1]) * fx) * fz;
+        } else f = (fine(ix, iz) * (1 - fx) + fine(ix + 1, iz) * fx) * (1 - fz) + (fine(ix, iz + 1) * (1 - fx) + fine(ix + 1, iz + 1) * fx) * fz;
+        return base(x, z) + f * Q;
+    }
+    /** how far the soft layer has been pressed down here, metres */
+    public float pressed(float x, float z) {
+        int ix = Math.round(x * FINE), iz = Math.round(z * FINE); Tile t = tile(ix >> 7, iz >> 7);
+        return t == null ? 0 : t.comp[(iz & 127) * TS + (ix & 127)] * Q;
+    }
+    /** press (or with a negative amount, raise) the ground around a point */
+    public void press(float x, float z, float amount, float churn) {
+        float fx = x * FINE, fz = z * FINE; int ix = (int) Math.floor(fx), iz = (int) Math.floor(fz); fx -= ix; fz -= iz;
+        cell(ix, iz, amount * (1 - fx) * (1 - fz), churn); cell(ix + 1, iz, amount * fx * (1 - fz), churn);
+        cell(ix, iz + 1, amount * (1 - fx) * fz, churn); cell(ix + 1, iz + 1, amount * fx * fz, churn);
+    }
+    private final float[] carry = new float[1];
+    private void cell(int ix, int iz, float a, float churn) {
+        Tile t = tile(ix >> 7, iz >> 7); if (t == null) return;
+        int k = (iz & 127) * TS + (ix & 127);
+        float v = a / Q; int iv = (int) Math.floor(v + Math.random());          // dither, so slow sinking isn't lost to rounding
+        int c = t.comp[k] + iv; if (c < -2000) c = Math.min(-2000, t.comp[k]); if (c > 9000) c = 9000;
+        int ch = (t.churn[k] & 255) + (int) (churn * 255 + Math.random()); if (ch > 255) ch = 255;
+        if (c == t.comp[k] && ch == (t.churn[k] & 255)) return;
+        t.comp[k] = (short) c; t.churn[k] = (byte) ch; t.used = true;
+        if (listener != null) listener.changed(ix, iz);
+    }
+
+    // ---- what the ground is like
+    public static final class Soil {
+        public float T;            // soft thickness, m
+        public float p0, p1, eta;  // strength at the top, gain with depth (Pa), flow resistance (Pa s/m)
+        public float mu, slipGain; // grip, and how much a spinning tyre digs for more
+        public float mud, snow, ice, rock, packed, water, waterY, sand;
+    }
+    public void soil(float x, float z, Soil s) {
+        float sd = b(snow, x, z) * .75f, m = b(mud, x, z), p = Math.max(b(packed, x, z), b(tar, x, z)), ic = b(ice, x, z), rk = b(rock, x, z), th = b(thaw, x, z), sa = b(sand, x, z), ta = b(tar, x, z);
+        s.mud = m; s.snow = Math.min(1, sd / .12f) * (1 - m); s.ice = ic; s.rock = rk; s.packed = p; s.sand = sa * (1 - m);
+        s.waterY = waterAt(x, z); s.water = Math.max(0, s.waterY - base(x, z)); if (ic > .3f) s.water = 0;
+        float md = m * (.13f + .31f * th) + Math.min(s.water, .5f) * .12f * (1 - rk), sn = sd * .8f * (1 - .45f * p), sg = sa * .24f * (1 - .8f * p), gd = .025f * (1 - p);
+        s.T = Math.max(Math.max(md, sn), Math.max(sg, gd)) * (1 - .97f * ta);
+        float wm = md / (md + sn + sg + .01f), wg = sg / (md + sn + sg + .01f); float soak = 1 - .3f * Math.min(1, s.water * 2);
+        s.p0 = lerp(lerp(7e3f + 50e3f * p, 16e3f, wg), 10e3f * soak, wm);
+        s.p1 = lerp(lerp(190e3f + 150e3f * p, 175e3f, wg), 125e3f * soak, wm);
+        s.eta = lerp(lerp(1.0e4f, 1.6e4f, wg), 2.4e4f, wm);
+        float hard = lerp(lerp(.66f, .62f, p), .76f, rk); hard = lerp(hard, .84f, ta);
+        float g = lerp(hard, lerp(.63f, .54f, p), Math.min(1, sd / .05f)); g = lerp(g, .60f, sa * (1 - .6f * p));
+        s.mu = lerp(g, .50f * soak + .02f, m);
+        s.mu = lerp(s.mu, .14f + .9f * Math.min(.13f, sd), ic);
+        s.slipGain = .26f * m + (.05f * s.snow + .13f * s.sand) * (1 - ic);
+    }
+    static float lerp(float a, float b, float t) { return a + (b - a) * t; }
+
+    public float waterDepth(float x, float z) { return b(ice, x, z) > .3f ? 0 : Math.max(0, waterAt(x, z) - ground(x, z)); }
+
+    /** top of one rock at a point, or -1e9 when it isn't there */
+    public float rockAt(int i, float x, float z) {
+        float s = rocks[i + 2], dx = (x - rocks[i]) / s, dz = (z - rocks[i + 1]) / s;
+        if (dx * dx + dz * dz > 1.4f) return -1e9f;
+        float a = rocks[i + 3], c = (float) Math.cos(a), sn = (float) Math.sin(a);
+        float lx = dx * c - dz * sn, lz = dx * sn + dz * c;                    // inverse of the drawing rotation
+        float u = (lx / 1.2f * .5f + .5f) * (RH - 1), v = (lz / 1.2f * .5f + .5f) * (RH - 1);
+        if (u < 0 || v < 0 || u >= RH - 1 || v >= RH - 1) return -1e9f;
+        int iu = (int) u, iv = (int) v; u -= iu; v -= iv; float[] t = rockTop[(int) rocks[i + 4]];
+        int k = iv * RH + iu; float a0 = t[k], a1 = t[k + 1], b0 = t[k + RH], b1 = t[k + RH + 1];
+        if (a0 < -5 || a1 < -5 || b0 < -5 || b1 < -5) return -1e9f;
+        return rockY[i / 5] + s * ((a0 * (1 - u) + a1 * u) * (1 - v) + (b0 * (1 - u) + b1 * u) * v);
+    }
+    private static final int[] NONE = new int[0];
+    public int[] rocksNear(float x, float z) { int[] c = rockCell[((int) Math.floor(z / 8) & GC - 1) * GC + ((int) Math.floor(x / 8) & GC - 1)]; return c == null || rockTop == null ? NONE : c; }
+    public int[] treesIn(int cx, int cz) { int[] c = treeCell[(cz & GC - 1) * GC + (cx & GC - 1)]; return c == null ? NONE : c; }
+}

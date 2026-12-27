@@ -1,0 +1,7 @@
+layout(location=0) in vec2 aP; layout(location=4) in vec4 iA; layout(location=5) in vec2 iB; // iB.y type
+uniform mat4 uVP; uniform highp vec3 uCam; uniform vec2 uFade; uniform vec4 uBox[9];
+out vec3 vP,vR; out vec2 vT; out float vF,vU;
+void main(){int k=int(iB.y+.5);vec3 d=iA.xyz-uCam;float l=length(d);vF=smoothstep(uFade.x,uFade.y,l);
+  if(vF<=0.){gl_Position=vec4(2.,2.,2.,1.);return;}
+  vec2 h=normalize(d.xz);vec3 r=vec3(-h.y,0.,h.x);vec4 b=uBox[k];vec3 w=iA.xyz+r*(aP.x*b.x*iA.w)+vec3(0.,(b.y+(b.z-b.y)*aP.y)*iA.w,0.);
+  float fl=fract(iB.x*3.)>.5?-1.:1.;vT=vec2((float(k)+.5+aP.x*.5*fl*.985)/9.,aP.y);vR=r;vU=aP.x;vP=w;gl_Position=uVP*vec4(w,1.);}

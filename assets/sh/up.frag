@@ -1,0 +1,2 @@
+precision highp float; in vec2 vUV; layout(location=0) out vec4 oC; uniform sampler2D uT; uniform vec4 uP;
+void main(){vec2 e=uP.xy;vec3 c=texture(uT,vUV).rgb*4.+(texture(uT,vUV+vec2(e.x,0.)).rgb+texture(uT,vUV-vec2(e.x,0.)).rgb+texture(uT,vUV+vec2(0.,e.y)).rgb+texture(uT,vUV-vec2(0.,e.y)).rgb)*2.+texture(uT,vUV+e).rgb+texture(uT,vUV-e).rgb+texture(uT,vUV+vec2(e.x,-e.y)).rgb+texture(uT,vUV+vec2(-e.x,e.y)).rgb;oC=vec4(c/16.*uP.z,1.);}
