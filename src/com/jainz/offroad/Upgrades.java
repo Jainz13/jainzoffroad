@@ -39,6 +39,7 @@ public final class Upgrades {
     /** a fresh set of numbers with the parts on; the shared ones stay as they were */
     public static Spec fit(String id, int[] l) {
         Spec s = null; for (Spec a : Spec.all()) if (a.id.equals(id)) s = a; if (s == null) return Spec.suv();
+        s.mudTyres = l[TYRES] > 1; s.snorkel = l[SNORKEL] > 0; s.bigWinch = l[WINCH] > 0; s.plate = l[GUARD] > 0;
         if (l[TYRES] > 0) { boolean mud = l[TYRES] > 1; s.gripMud += mud ? .38f : .18f; s.gripSnow += mud ? .28f : .16f; s.gripSand += mud ? .20f : .12f; s.W *= mud ? 1.10f : 1.05f; s.drag *= mud ? 1.08f : 1.03f; }
         if (l[LIFT] > 0) { float up = l[LIFT] > 1 ? .09f : .05f; s.hubY -= up; s.droop += up * .6f; s.bump += up * .3f; s.cF *= 1 + up * 2; s.cR *= 1 + up * 2; }
         if (l[WINCH] > 0) { s.winchN *= l[WINCH] > 1 ? 1.8f : 1.35f; s.rope = l[WINCH] > 1 ? 45 : 38; s.winchV *= l[WINCH] > 1 ? 2 : 1.45f; }
