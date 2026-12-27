@@ -265,7 +265,7 @@ public final class Vehicle {
                 for (int r : rk) { float t = w.rockAt(r, px, pz); if (t > g) { g = t; onRock = true; } }
                 float pen = g - py; if (pen <= 0) { if (kk == 0 && pen < -.14f && rk.length == 0) break; continue; }      // the middle is well clear: so are the edges
                 float pr = Math.min(.16f, pen * -dy);
-                float vn = hvx * dx + hvy * dy + hvz * dz;                       // closing speed
+                float vn = (hvx * dx + hvz * dz) * s.rollLoss + hvy * dy;                       // closing speed
                 float f = K * pr * (1 + pr * 9) + Math.max(-.6f * K * pr, Math.min(900, vn * s.mass * (passive ? .11f : .055f)));
                 if (f <= 0) continue;
                 if (!onRock && soil.T > .012f) {

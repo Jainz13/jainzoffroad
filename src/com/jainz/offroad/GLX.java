@@ -89,6 +89,7 @@ final class GLX {
 
     /** geometry in graphics memory */
     static final class Geo { int vao, vbo, ibo, count; int inst; }
+    static void drop(Geo m) { int[] b = {m.vbo, m.ibo}; for (int i : b) if (i != 0) g.glDeleteBuffer(i); IntBuffer v = bytes(4).asIntBuffer(); v.put(m.vao).flip(); g.glDeleteVertexArrays(1, v); }
     static Geo geo(ByteBuffer v, IntBuffer ix, int count, int stride, int[][] attr) {
         Geo m = new Geo(); m.vao = gen(3); g.glBindVertexArray(m.vao); m.vbo = gen(1); g.glBindBuffer(GL20.GL_ARRAY_BUFFER, m.vbo); g.glBufferData(GL20.GL_ARRAY_BUFFER, v.remaining(), v, GL20.GL_STATIC_DRAW);
         m.ibo = gen(1); g.glBindBuffer(GL20.GL_ELEMENT_ARRAY_BUFFER, m.ibo); g.glBufferData(GL20.GL_ELEMENT_ARRAY_BUFFER, ix.remaining() * 4, ix, GL20.GL_STATIC_DRAW); m.count = count;
