@@ -119,6 +119,7 @@ public final class Vehicle {
 
         bodyUpAcc = (F[0] * m[3] + F[1] * m[4] + F[2] * m[5]) / mt; float kx = cargo * (cargoY * cargoY + cargoZ * cargoZ + .3f), ky = cargo * (cargoZ * cargoZ + .4f), kz = cargo * (cargoY * cargoY + .3f), IX = s.ix + kx, IY = s.iy + ky, IZ = s.iz + kz;
         for (int k = 0; k < 3; k++) v[k] += F[k] / mt * dt;
+        if ((handbrake || brake > .5f) && sp < .08f) { float g = 1 - 6 * dt; for (int k = 0; k < 3; k++) { v[k] *= g; om[k] *= g; } }       // parked: no trembling
         // spin in body axes
         float tx = M[0] * m[0] + M[1] * m[1] + M[2] * m[2], ty = M[0] * m[3] + M[1] * m[4] + M[2] * m[5], tz = M[0] * m[6] + M[1] * m[7] + M[2] * m[8];
         float ox = om[0] * m[0] + om[1] * m[1] + om[2] * m[2], oy = om[0] * m[3] + om[1] * m[4] + om[2] * m[5], oz = om[0] * m[6] + om[1] * m[7] + om[2] * m[8];
@@ -409,7 +410,7 @@ public final class Vehicle {
     public void couple(Vehicle t) { trailer = t; join = gap(t); t.handbrake = false; }
     private void hitch() {
         Vehicle t = trailer; if (t == null) return; float ax = wx(0, HY, hitchZ()), ay = wy(0, HY, hitchZ()), az = wz(0, HY, hitchZ()), bx = t.wx(0, HY + .16f, t.tongueZ()), by = t.wy(0, HY + .16f, t.tongueZ()), bz = t.wz(0, HY + .16f, t.tongueZ());
-        velAt(ax, ay, az, va); t.velAt(bx, by, bz, vb); join = Math.max(0, join - 1.2f * DT); float dx = bx - ax, dy = by - ay, dz = bz - az, d = (float) Math.sqrt(dx * dx + dy * dy + dz * dz) + 1e-6f, e = Math.max(0, d - join) / d; float k = 4.2e5f, c = 9500; float fx = dx * e * k + (vb[0] - va[0]) * c, fy = dy * e * k + (vb[1] - va[1]) * c * .5f, fz = dz * e * k + (vb[2] - va[2]) * c; float f = (float) Math.sqrt(fx * fx + fy * fy + fz * fz), mx = 9e4f; if (join > .02f) mx = 2.2e4f; if (f > mx) { f = mx / f; fx *= f; fy *= f; fz *= f; }
+        velAt(ax, ay, az, va); t.velAt(bx, by, bz, vb); join = Math.max(0, join - 1.2f * DT); float dx = bx - ax, dy = by - ay, dz = bz - az, d = (float) Math.sqrt(dx * dx + dy * dy + dz * dz) + 1e-6f, e = Math.max(0, d - join) / d; float so = Math.min(1, s.mass / 2000), k = 4.2e5f * so, c = 9500 * so; float fx = dx * e * k + (vb[0] - va[0]) * c, fy = dy * e * k + (vb[1] - va[1]) * c * .5f, fz = dz * e * k + (vb[2] - va[2]) * c; float f = (float) Math.sqrt(fx * fx + fy * fy + fz * fz), mx = 9e4f; if (join > .02f) mx = 2.2e4f; if (f > mx) { f = mx / f; fx *= f; fy *= f; fz *= f; }
         t.brake = handbrake ? 1 : brake * .8f;                              // the trailer brakes along, so it doesn't push the car round
         t.tug = .3f; force(fx, fy, fz, ax, ay, az); t.ext(-fx, -fy, -fz, bx, by, bz);
     }
