@@ -40,7 +40,7 @@ final class PadPlay {
         if (pad.did(Pad.DIFFS)) { v.lockers = !v.lockers; g.say(v.lockers ? "Front and rear diffs locked" : "Diffs open", 1.8f); } if (pad.did(Pad.LAMPS)) { if (!g.lamps) { g.lamps = true; g.bar = false; } else if (!g.bar) g.bar = true; else g.lamps = g.bar = false; }
         if (g.ai != null) { if (pad.did(Pad.CRUISE)) g.ai.tapCruise(v, g.hand); if (pad.did(Pad.AUTO)) g.ai.tapAuto(v, g.jobs, g.hand, g.steerT); if (g.ai.say != null) { g.say(g.ai.say, g.ai.sayT); g.ai.say = null; } }
         // the winch: press to hook, then hold to pull and tap to release
-        if (v.winchOn) { if (pad.let(Pad.WINCH) && !tab && pad.held(pad.buttonOf(Pad.WINCH)) <= .22f) { v.unhook(); g.pull = g.letOut = false; } if (pad.let(Pad.WINCH)) tab = false; } else if (pad.did(Pad.WINCH)) { if (v.hook(false)) { tab = pad.does(Pad.WINCH); g.say("Hooked " + Math.round(v.ropeNow) + " m away", 3); } else g.say("No tree or rock within " + Math.round(v.s.rope) + " m of either end", 3); }
+        if (v.winchOn) { if (pad.let(Pad.WINCH) && !tab && pad.held(pad.buttonOf(Pad.WINCH)) <= .22f) { v.unhook(); g.pull = g.letOut = false; g.say("Rope off", 1.5f); } if (pad.let(Pad.WINCH)) tab = false; } else if (pad.did(Pad.WINCH)) { if (v.hook(false)) { tab = pad.does(Pad.WINCH); g.say("Hooked " + Math.round(v.ropeNow) + " m away", 3); } else g.say("No tree or rock within " + Math.round(v.s.rope) + " m of either end", 3); }
     }
     private void unhitch() { g.v.trailer.handbrake = true; g.v.trailer = null; unhitchT = 0; g.say("Trailer off", 2); }
 
@@ -103,7 +103,7 @@ final class PadPlay {
     }
 
     // ------------------------------------------------------------------ the controller page
-    void open() { g.state = PAGE; asked = -1; }
+    void open() { g.state = PAGE; g.msgT = 0; asked = -1; }
     private float rowX(int i) { return g.L() + (i / 10) * 308; } private float rowY(int i) { return 112 + (i % 10) * 57; }
     private float sideX() { return g.L() + 640; } private float sideW() { return g.R() - sideX(); }
     void show() {
