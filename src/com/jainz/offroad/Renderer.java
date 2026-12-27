@@ -38,7 +38,7 @@ final class Renderer implements World.Listener {
     int steps() { return 9; } boolean safe; Platform log;
     /** an effect the game can do without: if the phone refuses it, it is left out */
     private Prog opt(String n, String v, String f, boolean c, String... d) { return safe && (n.equals("vol") || n.equals("ao") || n.equals("motion")) ? null : new Prog(n, v, f, c, d); }
-    private Prog may(Prog p) { if (p == null) return null; try { if (("," + System.getProperty("offroad.fail", "") + ",").contains("," + p.name + ",")) throw new RuntimeException("test"); return p.check(); } catch (RuntimeException e) { while (g.glGetError() != 0) { } if (log != null) log.log("left out " + p.name + ": " + e.getMessage()); return null; } }
+    private Prog may(Prog p) { if (p == null) return null; try { if (("," + System.getProperty("offroad.fail", "") + ",").contains("," + p.name + ",")) throw new RuntimeException("test"); return p.check(); } catch (RuntimeException e) { GLX.calm(); if (log != null) log.log("left out " + p.name + ": " + e.getMessage()); return null; } }
     private java.util.concurrent.ExecutorService prep; private final java.util.HashMap<String, java.util.concurrent.Future<?>> soon = new java.util.HashMap<String, java.util.concurrent.Future<?>>();
     /** work that needs no graphics starts at once on the other cores */
     private void prepare() {
@@ -54,9 +54,9 @@ final class Renderer implements World.Listener {
         switch (step) {
             case 0: {
                 prepare();
-                while (g.glGetError() != 0) { /* errors from before us */ }
+                GLX.calm();
                 hdr = true;
-                Target t = new Target(8, 8, GL30.GL_RGBA16F, GL20.GL_RGBA, GL30.GL_HALF_FLOAT, true, GL30.GL_DEPTH_COMPONENT24, false); hdr = t.ok && !safe; t.free(); if (hdr) { t = new Target(8, 8, GL30.GL_R11F_G11F_B10F, GL20.GL_RGB, GL30.GL_UNSIGNED_INT_10F_11F_11F_REV, true, 0, true); small = t.ok && g.glGetError() == 0; t.free(); } while (g.glGetError() != 0) { }
+                Target t = new Target(8, 8, GL30.GL_RGBA16F, GL20.GL_RGBA, GL30.GL_HALF_FLOAT, true, GL30.GL_DEPTH_COMPONENT24, false); hdr = t.ok && !safe; t.free(); if (hdr) { t = new Target(8, 8, GL30.GL_R11F_G11F_B10F, GL20.GL_RGB, GL30.GL_UNSIGNED_INT_10F_11F_11F_REV, true, 0, true); small = t.ok && g.glGetError() == 0; t.free(); } GLX.calm();
                 pSky = new Prog("sky", "full.vert", "skydraw.frag", true, "+sky.glsl"); pCube = new Prog("cube", "skycube.vert", "skycube.frag", true, "+sky.glsl"); pTer = new Prog("terrain", "terrain.vert", "terrain.frag", true);
                 pModel = new Prog("model", "model.vert", "model.frag", true, "SELF"); pInst = new Prog("props", "model.vert", "model.frag", true); pRock = new Prog("rock", "model.vert", "model.frag", true, "INST", "ROCK"); break; }
             case 1: pTree = new Prog("tree", "tree.vert", "tree.frag", true); pBake = new Prog("bake", "tree.vert", "tree.frag", true, "BAKE"); pBill = new Prog("bill", "bill.vert", "bill.frag", true); pDep = new Prog("depth", "model.vert", "depth.frag", false); pDepI = new Prog("depthI", "model.vert", "depth.frag", false, "INST"); pDepT = new Prog("depthT", "tree.vert", "depth.frag", false, "TREE");
@@ -73,7 +73,7 @@ final class Renderer implements World.Listener {
     }
 
     /** one refused call costs a detail, not the game, so it is only written down */
-    private void check(String at) { int e = g.glGetError(); if (e == GL20.GL_OUT_OF_MEMORY) throw new RuntimeException("Out of graphics memory at " + at); if (e != 0 && log != null) log.log("GL ERROR 0x" + Integer.toHexString(e) + " at " + at); while (g.glGetError() != 0) { } }
+    private void check(String at) { int e = g.glGetError(); if (e == GL20.GL_OUT_OF_MEMORY) throw new RuntimeException("Out of graphics memory at " + at); if (e != 0 && log != null) log.log("GL ERROR 0x" + Integer.toHexString(e) + " at " + at); GLX.calm(); }
     static final int WN = World.WN, BL = World.BL;
     /** whole-island pictures, and empty ones for the land around the player */
     private void maps() {

@@ -11,7 +11,7 @@ final class Pace {
     boolean measures() { return timer; }
     void begin() {
         if (open) end(); if (!timer) return; while (tail < head) { ib.clear(); g.glGetQueryObjectuiv(q[tail & 3], READY, ib); if (ib.get(0) == 0) break; ib.clear(); g.glGetQueryObjectuiv(q[tail & 3], GL30.GL_QUERY_RESULT, ib); float v = (ib.get(0) & 0xffffffffL) / 1e6f; tail++; boolean ok = v > .05f && v < 900; if (es) { ib.clear(); g.glGetIntegerv(BROKEN, ib); if (ib.get(0) != 0) continue; } if (ok) { gpu += (v - gpu) * (gpu == 0 ? 1 : .1f); bad = 0; } else if (++bad > 30) { timer = false; gpu = 0; return; } }
-        if (head - tail >= 4) return; if (head == 0) while (g.glGetError() != 0) { } g.glBeginQuery(TIME, q[head & 3]); if (head == 0 && g.glGetError() != 0) { timer = false; return; } open = true;
+        if (head - tail >= 4) return; if (head == 0) GLX.calm(); g.glBeginQuery(TIME, q[head & 3]); if (head == 0 && g.glGetError() != 0) { timer = false; return; } open = true;
     }
     void end() { if (open) { g.glEndQuery(TIME); head++; open = false; } }
     private void go(Renderer r, int to) { at = Math.max(0, Math.min(STEP.length - 1, to)); r.dynScale = STEP[at]; late = room = since = 0; if (gpu > 0) gpu = 0; }
