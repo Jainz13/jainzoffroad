@@ -44,7 +44,9 @@ final class GLX {
         void f(String n, float a, float b) { int l = loc(n); if (l >= 0) g.glUniform2f(l, a, b); }
         void f(String n, float a, float b, float c) { int l = loc(n); if (l >= 0) g.glUniform3f(l, a, b, c); }
         void f(String n, float a, float b, float c, float d) { int l = loc(n); if (l >= 0) g.glUniform4f(l, a, b, c, d); }
-        void v(String n, float[] a, int per) { int l = loc(n); if (l < 0) return; F16.clear(); F16.put(a).flip(); if (per == 3) g.glUniform3fv(l, a.length / 3, F16); else g.glUniform4fv(l, a.length / 4, F16); }
+        private final HashMap<String, int[]> rows = new HashMap<String, int[]>();
+        /** a row of values, one at a time: a phone may drop the ones a shader never reads, and then refuses the whole row */
+        void v(String n, float[] a, int per) { int[] l = rows.get(n); if (l == null) { l = new int[a.length / per]; for (int i = 0; i < l.length; i++) l[i] = g.glGetUniformLocation(id, n + "[" + i + "]"); rows.put(n, l); } for (int i = 0; i < l.length; i++) { if (l[i] < 0) continue; int k = i * per; if (per == 3) g.glUniform3f(l[i], a[k], a[k + 1], a[k + 2]); else g.glUniform4f(l[i], a[k], a[k + 1], a[k + 2], a[k + 3]); } }
         void m(String n, float[] a) { int l = loc(n); if (l < 0) return; F16.clear(); F16.put(a).flip(); g.glUniformMatrix4fv(l, 1, false, F16); }
         void tex(String n, int unit, int target, int t) { int l = loc(n); if (l < 0) return; g.glActiveTexture(GL20.GL_TEXTURE0 + unit); g.glBindTexture(target, t); g.glUniform1i(l, unit); }
         void tex(String n, int unit, int t) { tex(n, unit, GL20.GL_TEXTURE_2D, t); }
