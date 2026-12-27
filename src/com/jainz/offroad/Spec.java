@@ -17,6 +17,8 @@ public final class Spec {
     public float intakeY;                        // air intake above the centre of mass
     public float[] pts;                          // points of the body that can touch the ground
     public float bonnetY, bonnetZ;
+    public float gripMud, gripSnow, gripSand;    // extra bite of better tyres, 0: the standard ones
+    public float rope = 30, guard = 1;           // winch rope, m; how much of a blow from below does harm
     public int price;                            // what the garage asks for it; 0: it is yours from the start
     public float zRear() { return zFront - wheelbase; }
 
