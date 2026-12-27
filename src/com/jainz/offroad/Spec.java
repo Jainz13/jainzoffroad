@@ -22,6 +22,7 @@ public final class Spec {
     public float bedY, bedZ;                     // where goods lie on an open bed; bedZ 0: it has no bed
     public float gripMud, gripSnow, gripSand;    // extra bite of better tyres, 0: the standard ones
     public float rope = 30, winchV = .75f, guard = 1;   // winch rope, m, and winding speed, m/s; how much of a blow from below does harm
+    public boolean mudTyres, snorkel, bigWinch, plate;   // parts from the workshop that show on the vehicle
     public int price;                            // what the garage asks for it; 0: it is yours from the start
     public float zRear() { return zFront - wheelbase; }
 
@@ -127,6 +128,34 @@ public final class Spec {
         for (int i = 0; i < s.pts.length; i += 3) if (s.pts[i + 1] == 1.16f && s.pts[i + 2] < 0) s.pts[i + 2] = -.80f;
         return s;
     }
+    /** Comfortable five-door: soft, quick and quiet on roads, less room below than the work vehicles. */
+    public static Spec comfy() {
+        Spec s = new Spec(); s.id = "comfy"; s.name = "Hidamari"; s.blurb = "Comfortable five-door, soft and quick on roads, sits a little low"; s.price = 3600;
+        s.mass = 1960; s.ix = 2800; s.iy = 3150; s.iz = 820;
+        s.wheelbase = 2.80f; s.zFront = 1.33f; s.track = 1.60f; s.hubY = -.355f;
+        s.R = .39f; s.W = .260f; s.wheelI = 2.0f; s.unsprung = 46;
+        s.kF = 26e3f; s.kR = 27e3f; s.cF = 2900; s.cR = 3000; s.droop = .14f; s.bump = .13f; s.arbF = 12e3f; s.arbR = 8e3f;
+        s.curve = new float[]{0, 190, 310, 400, 430, 435, 430, 415, 385, 340, 260, 0}; s.redline = 5000; s.idle = 720;
+        s.gears = new float[]{4.1f, 2.35f, 1.52f, 1.10f, .82f, .64f}; s.reverse = 3.8f; s.fin = 3.9f; s.low = 2.35f;
+        s.lock = .61f; s.brakeN = 5400; s.drag = .44f; s.fuelL = 75; s.winchN = 36e3f;
+        s.length = 4.70f; s.width = 1.90f; s.height = 1.77f; s.belly = -.38f; s.zBack = -2.44f; s.intakeY = .28f;
+        s.pts = box(.91f, 2.26f, -2.44f, -.42f, -.22f, 1.00f, s.zFront, s.zRear()); s.bonnetY = .47f; s.bonnetZ = .62f; s.helm = new float[]{.36f, .455f, .22f};
+        return s;
+    }
+    /** Big heavy wagon: wide, tall, three rows of seats, pulls hard and drinks a lot. */
+    public static Spec grand() {
+        Spec s = new Spec(); s.id = "grand"; s.name = "Taiju"; s.blurb = "Big three-row wagon, mighty diesel, wide, heavy and thirsty"; s.price = 8400;
+        s.mass = 2860; s.ix = 4900; s.iy = 5500; s.iz = 1420;
+        s.wheelbase = 3.02f; s.zFront = 1.46f; s.track = 1.70f; s.hubY = -.445f;
+        s.R = .455f; s.W = .300f; s.wheelI = 3.4f; s.unsprung = 74;
+        s.kF = 42e3f; s.kR = 46e3f; s.cF = 4300; s.cR = 4600; s.droop = .17f; s.bump = .14f; s.arbF = 12e3f; s.arbR = 5e3f;
+        s.curve = new float[]{0, 340, 540, 690, 710, 690, 650, 580, 470, 300, 0}; s.redline = 4300; s.idle = 660;
+        s.gears = new float[]{4.0f, 2.30f, 1.48f, 1.0f, .76f}; s.reverse = 3.9f; s.fin = 4.1f; s.low = 2.65f;
+        s.lock = .56f; s.brakeN = 6800; s.drag = .88f; s.fuelL = 110; s.winchN = 54e3f;
+        s.length = 5.36f; s.width = 2.06f; s.height = 2.10f; s.belly = -.42f; s.zBack = -2.76f; s.intakeY = .40f;
+        s.pts = box(.98f, 2.54f, -2.74f, -.46f, -.26f, 1.16f, s.zFront, s.zRear()); s.bonnetY = .50f; s.bonnetZ = .80f; s.helm = new float[]{.40f, .475f, .40f};
+        return s;
+    }
     /** Two-axle flatbed trailer. The coupling is at its front end. */
     public static Spec trailer() {
         Spec s = new Spec(); s.id = "trailer"; s.name = "Trailer"; s.mass = 640; s.ix = 1150; s.iy = 1250; s.iz = 330; s.wheelbase = .92f; s.zFront = .28f; s.track = 1.78f; s.hubY = -.26f; s.R = .36f; s.W = .235f; s.wheelI = 1.3f; s.unsprung = 34;
@@ -139,5 +168,5 @@ public final class Spec {
         s.kF = 105e3f; s.kR = 125e3f; s.cF = 9000; s.cR = 9500; s.droop = .10f; s.bump = .11f; s.arbF = 25e3f; s.arbR = 20e3f; s.curve = new float[]{0, 260, 430, 560, 580, 540, 430, 0}; s.redline = 2900; s.idle = 650; s.gears = new float[]{5.4f, 3.2f, 1.9f, 1.25f, 1f}; s.reverse = 5; s.fin = 4.6f; s.low = 1; s.lock = .62f; s.brakeN = 11000; s.drag = 2.2f; s.fuelL = 100; s.winchN = 1;
         s.length = 6.35f; s.width = 2.12f; s.height = 2.9f; s.belly = -.42f; s.zBack = -3.25f; s.intakeY = .6f; s.pts = box(1.02f, 3.10f, -3.25f, -.45f, -.35f, 1.95f, s.zFront, s.zRear()); s.bonnetY = 1; s.bonnetZ = 2; return s;
     }
-    public static Spec[] all() { return new Spec[]{suv(), pickup(), mini(), shorty(), wagon(), heavy()}; }
+    public static Spec[] all() { return new Spec[]{suv(), pickup(), mini(), shorty(), wagon(), heavy(), comfy(), grand()}; }
 }

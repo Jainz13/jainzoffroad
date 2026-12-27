@@ -87,9 +87,9 @@ def flare(yc,r,top,z0,x,out,mat='black',w=.055):
             v=[(sx*(x-.03),y,z) for y,z in q]+[(sx*(x+out),y,z) for y,z in q[:2]]+[(sx*(x+out*.55),y,z) for y,z in q[2:]]
             add(v,[(0,1,2,3),(4,5,6,7),(0,1,5,4),(1,2,6,5),(2,3,7,6),(3,0,4,7)],mat,.006,1)
 
-def wheel(R,W,rim,style,lugs=26):
+def wheel(R,W,rim,style,lugs=26,deep=0):
     """axle along X, centred, outer face +X"""
-    prof=[(-.38*W,rim),(-.46*W,rim+.01),(-.52*W,rim+.35*(R-rim)),(-.52*W,rim+.62*(R-rim)),(-.47*W,R-.030),(-.38*W,R-.014),(0,R-.010),(.38*W,R-.014),(.47*W,R-.030),(.52*W,rim+.62*(R-rim)),(.52*W,rim+.35*(R-rim)),(.46*W,rim+.01),(.38*W,rim)]
+    prof=[(-.38*W,rim),(-.46*W,rim+.01),(-.52*W,rim+.35*(R-rim)),(-.52*W,rim+.62*(R-rim)),(-.47*W,R-.030-deep),(-.38*W,R-.014-deep),(0,R-.010-deep),(.38*W,R-.014-deep),(.47*W,R-.030-deep),(.52*W,rim+.62*(R-rim)),(.52*W,rim+.35*(R-rim)),(.46*W,rim+.01),(.38*W,rim)]
     n=48; v=[];f=[];k=len(prof)
     for i in range(n):
         t=2*math.pi*i/n
@@ -108,8 +108,8 @@ def wheel(R,W,rim,style,lugs=26):
     st=2*math.pi/lugs
     for i in range(lugs):
         t=i*st
-        lug(t,st*.30,.06*W,.33*W,st*.42,R-.016,R+.004); lug(t+st*.5,st*.30,-.06*W,-.33*W,st*.42,R-.016,R+.004)
-        lug(t+st*.62,st*.29,.35*W,.53*W,st*.05,R-.05,R-.002); lug(t+st*.12,st*.29,-.35*W,-.53*W,st*.05,R-.05,R-.002)
+        lug(t,st*.30,.06*W,.33*W,st*.42,R-.016-deep,R+.004); lug(t+st*.5,st*.30,-.06*W,-.33*W,st*.42,R-.016-deep,R+.004)
+        lug(t+st*.62,st*.29,.35*W,.53*W,st*.05,R-.05-deep,R-.002); lug(t+st*.12,st*.29,-.35*W,-.53*W,st*.05,R-.05-deep,R-.002)
     # rim
     m={'steel':'rimd','holes':'rimw','work':'rimd'}.get(style,'rim')
     prof=[(.40*W,rim+.012),(.44*W,rim-.004),(.40*W,rim-.022),(.18*W,rim-.034),(-.36*W,rim-.03),(-.44*W,rim)]
@@ -535,6 +535,109 @@ def heavy():
     mirror(1.075,.80,1.60,(.17,.10,.30)); under(F,B,.70,-1,(-.60,-2.7),.46)
     return dict(R=.48,W=.31,rim=.235,style='work',track=1.66,F=F,B=B,hub=.48,com=.95,spare=((-.40,-1.33,bt+.49),'y'))
 
+def crown(tz,w,k=.10,h=.09,c=.45): return lambda x,y,z:(x*(1-k*max(0,(z-tz)/h)),y,tz+(z-tz)*(1-c*(x/w)**2) if z>tz else z)
+def comfy():
+    """comfortable five-door SUV: round shoulders, a slim dark band with three-cell lamps, sloping tail, no spare outside"""
+    z0=.55; F=1.33; B=-1.47; top=.95; r=.535; hw=.925
+    low=[(2.13,.62),(2.21,.80),(2.20,.96),(2.12,1.055),(1.96,1.10),(1.40,1.145),(.70,1.175),(-2.16,1.165),(-2.29,1.10),(-2.36,.98),(-2.38,.72),(-2.30,z0)]+rarch(B,r,top,z0)[::-1]+[(B+r+.05,.46),(F-r-.05,.46)]+rarch(F,r,top,z0)[::-1]+[(2.06,z0)]
+    sh=lambda x,y,z:(x*(1-.055*max(0,(.80-z)/.3)-.060*max(0,(z-.99)/.18)**1.4-.15*max(0,(y-1.62)/.58)**1.6-.11*max(0,(-y-1.72)/.64)**1.6),y,z)
+    o=hull(low,hw,.055,sh,(.70,.85,.99,1.08),(-2.2,-2.05,-1.85,-.62,-.10,.50,.62,1.72,1.88,2.02,2.12),3); tub(o,.785,.62,-2.18,.60,B+r+.05,top+.05); box((0,1.32,.70),(1.34,1.22,.40),'dark',.02); box((0,B,.70),(1.34,1.10,.40),'dark',.02)
+    lip(F,r,top,z0,hw-.030,.045,'black',.050,.35); lip(B,r,top,z0,hw-.030,.045,'black',.050,.35)
+    both((.905,-.07,.53),(.045,1.64,.13),'black',.025); both((.922,-.07,.615),(.018,1.60,.022),'silver',.006)
+    # bonnet: one smooth crown with a crease on each side
+    prism([(2.03,1.075),(1.92,1.125),(1.60,1.165),(1.10,1.200),(.70,1.215),(.66,1.16)],-.66,.66,'paint',.035,lambda x,y,z:(x*(1-.10*max(0,(y-.7)/1.3)),y,z-.030*(x/.66)**2),3,xs=6)
+    both((.42,1.28,1.186),(.022,1.10,.022),'paint',.010,(-.048,0,.03))
+    LAY[0]='fine'; gaps(.921,(.60,-.30,-.94),.62,1.10,[(.60,-.30),(-.30,-.94)]); handle(.915,-.14,1.045,'paint'); handle(.915,-.80,1.045,'paint'); LAY[0]='body'
+    bz,tz=1.165,1.690; f0,f1=.72,.02; b0,b1=-2.18,-1.90; w0,w1=.862,.700
+    house(bz,tz,f0,f1,b0,b1,w0,w1,[(0,1,-.03,.06),(0,1,.93,1.02),(0,.10,0,1),(.285,.325,0,1,.018,'black'),(.585,.625,0,1,.018,'black'),(.955,1.0,0,1),(.10,.955,.055,.085,.014,'silver')],[(0,.09,0,1),(.91,1,0,1),(0,1,.90,1.02),(0,1,-.02,.10)],a=.05,ft=.94)
+    inside('comfy',.785,f0,b0,.60,1.165,w1,tz,f1,b1,'leather2',[(-.14,2),(-.70,'bench')],[(.52,-.28),(-.34,-.88)],rear=(-.96,b0+.08,top+.05))
+    prism([(f1+.03,tz-.004),(f1-.05,tz+.032),(-.35,tz+.066),(-.95,tz+.076),(-1.55,tz+.058),(b1+.02,tz+.022),(b1-.04,tz-.006)],-w1-.016,w1+.016,'paint',.030,crown(tz,w1,.10,.08),3,xs=8)
+    for s in(-1,1): tube([(s*.63,-.20,tz+.025),(s*.63,-.30,tz+.085),(s*.63,-1.55,tz+.085),(s*.63,-1.68,tz+.020)],.014,'silver',7)
+    box((0,b1-.085,tz+.012),(1.22,.22,.030),'paint',.013,(-.10,0,0)); box((0,b1-.190,tz-.004),(.34,.014,.018),'tail',.005); box((0,-1.62,tz+.09),(.045,.13,.055),'black',.02,seg=1)
+    # face: slim band with three-cell lamps, wide mouth below
+    box((0,2.195,.955),(1.42,.055,.105),'black',.025)
+    for s in(-1,1):
+        for i in range(3): box((s*(.445+i*.105),2.222-.010*i,.957),(.088,.022,.066),'lamp',.014,(0,0,-s*.10))
+        box((s*.765,2.130,.955),(.055,.13,.075),'amber',.018,(0,0,-s*.55))
+    box((0,2.226,.957),(.70,.010,.014),'silver',.004,seg=1)
+    prism([(2.04,.44),(2.21,.48),(2.265,.60),(2.265,.76),(2.225,.85),(2.04,.86)],-.905,.905,'paint',.035,lambda x,y,z:(x,y-.26*max(0,(abs(x)-.44)/.46)**1.7,z),3,xs=10)
+    prism([(2.20,.545),(2.275,.565),(2.275,.735),(2.20,.755)],-.46,.46,'black',.018)
+    LAY[0]='fine'
+    for z in(.600,.650,.700): box((0,2.280,z),(.84,.012,.012),'steel',.003,seg=1)
+    LAY[0]='body'; both((.655,2.215,.655),(.17,.06,.12),'dark',.03,(0,0,-.30)); both((.655,2.238,.655),(.10,.03,.045),'lamp',.015,(0,0,-.30)); prism([(2.02,.40),(2.20,.445),(2.18,.50),(1.88,.47)],-.62,.62,'silver',.012)
+    # tail: one thin lamp across, dark lower part
+    box((0,-2.372,.985),(1.36,.030,.070),'dark',.012); box((0,-2.386,.990),(1.30,.014,.030),'tail',.006); both((.745,-2.318,.975),(.17,.05,.100),'tail',.020,(0,0,.36)); both((.62,-2.386,.925),(.14,.016,.032),'amber',.006); both((.45,-2.386,.925),(.12,.016,.032),'rev',.006)
+    prism([(-2.26,.46),(-2.42,.50),(-2.44,.66),(-2.40,.75),(-2.26,.76)],-.89,.89,'black',.030,lambda x,y,z:(x,y+.16*max(0,(abs(x)-.50)/.40)**1.6,z),3,xs=8); box((0,-2.432,.53),(.84,.03,.05),'silver',.010)
+    LAY[0]='fine'; box((0,-2.390,.84),(.36,.012,.11),'steel',.005,seg=1); both((.700,-2.374,.86),(.010,.012,.20),'dark',0); hook(.46,2.23,.44); hook(.46,-2.42,.47,'red',-1)
+    LAY[0]='body'; mirror(1.005,.52,1.250,(.18,.11,.14)); box((-.912,-1.72,1.03),(.012,.15,.13),'dark',.004,seg=1)
+    both((.38,0,.47),(.08,3.9,.10),'dark',.01); under(F,B,.56,-1,(.60,-2.46),.38)
+    return dict(R=.39,W=.260,rim=.245,style='five',track=1.60,F=F,B=B,hub=.39,com=.745,spare=None)
+
+def grand():
+    """heavy-duty family wagon: very wide and tall, stepped roof, three rows, upright face with stacked lamps"""
+    z0=.68; F=1.46; B=-1.56; top=1.13; r=.60; hw=.985
+    low=[(2.38,.80),(2.42,1.10),(2.38,1.235),(2.18,1.290),(.90,1.350),(-2.56,1.335),(-2.63,1.25),(-2.63,.80),(-2.56,z0)]+rarch(B,r,top,z0)[::-1]+[(B+r+.06,.56),(F-r-.06,.56)]+rarch(F,r,top,z0)[::-1]+[(2.32,z0)]
+    sh=lambda x,y,z:(x*(1-.045*max(0,(.88-z)/.3)-.030*max(0,(z-1.18)/.17)-.060*max(0,(y-1.85)/.55)**1.4-.030*max(0,(-y-2.2)/.4)),y,z)
+    o=hull(low,hw,.036,sh,(.86,1.02,1.18),(-2.3,-.88,-.42,.12,.62,.86,1.95,2.18)); tub(o,.875,.84,-2.54,.72,B+r+.05,top+.05); box((0,1.55,.84),(1.48,1.36,.46),'dark',.02); box((0,B-.02,.84),(1.48,1.26,.46),'dark',.02)
+    lip(F,r,top,z0,hw-.014,.095,'black',.080,.45); lip(B,r,top,z0,hw-.014,.095,'black',.080,.45)
+    both((.975,-.05,.665),(.045,1.62,.17),'black',.020); both((.992,-.05,1.125),(.016,4.55,.055),'silver',.008)
+    both((1.02,-.05,.515),(.20,1.66,.055),'black',.020)
+    # bonnet with a wide raised middle and two intakes
+    prism([(2.28,1.255),(2.12,1.320),(.98,1.395),(.93,1.34)],-.52,.52,'paint',.030); both((.30,1.45,1.372),(.20,.42,.040),'paint',.016,(-.065,0,0)); both((.30,1.245,1.380),(.17,.012,.024),'dark',.004)
+    LAY[0]='fine'; both((1.02,.38,.546),(.13,.44,.010),'steel',.003,seg=1); both((1.02,-.48,.546),(.13,.44,.010),'steel',.003,seg=1)
+    gaps(.990,(.80,-.10,-.94),.76,1.30,[(.80,-.10),(-.10,-.90)]); handle(.990,.06,1.215,'chrome'); handle(.990,-.78,1.215,'chrome'); both((.700,1.58,1.300),(.008,1.40,.012),'dark',0,(-.048,0,0)); LAY[0]='body'
+    bz,tz=1.340,1.950; f0,f1=.90,.42; b0,b1=-2.58,-2.48; w0,w1=.950,.840
+    house(bz,tz,f0,f1,b0,b1,w0,w1,[(0,1,-.02,.07),(0,1,.93,1.02),(0,.045,0,1),(.300,.360,0,1),(.555,.590,0,1,.020,'black'),(.795,.812,.07,.93,.014,'black'),(.96,1.0,0,1),(.045,.96,.07,.10,.012,'silver')],[(0,.07,0,1),(.93,1,0,1),(0,1,.90,1.02),(0,1,-.02,.12)],a=.05,wip=(.14,.54))
+    inside('grand',.875,f0,b0,.72,1.34,w1,tz,f1,b1,'leather',[(.12,2),(-.56,'bench')],[(.76,-.06),(-.14,-.86)],dx=.40,rear=(-.88,b0+.08,top+.05))
+    LAY[0]='fine'; [seat(x,-1.42,top+.24,.72,'leather',.44,False) for x in(-.40,.40)]; LAY[0]='body'
+    prism([(f1+.03,tz),(f1-.06,tz+.060),(-.70,tz+.085),(-.82,tz+.085),(-.98,tz+.150),(b1+.12,tz+.140),(b1+.02,tz+.100),(b1-.03,tz+.005)],-w1-.014,w1+.014,'paint',.032,lambda x,y,z:(x*(1-.09*max(0,(z-tz)/.10)),y,z),3)
+    both((w1+.018,(f1+b1)/2,tz+.001),(.030,f1-b1+.05,.020),'paint',.006,seg=1); box((0,-.872,tz+.120),(1.10,.030,.040),'glass',.008,(.95,0,0),seg=1)
+    for s in(-1,1): box((s*.70,-1.70,tz+.185),(.040,1.30,.035),'silver',.012,seg=1); [box((s*.70,y,tz+.158),(.035,.06,.045),'black',.006,seg=1) for y in(-1.15,-2.25)]
+    # face: body-colour frame, six short upright bars, a pair of tall stacked lamps
+    box((0,2.405,1.055),(1.70,.055,.300),'black',.030,seg=1); box((0,2.430,1.180),(.92,.050,.050),'silver',.016); box((0,2.430,.930),(.92,.050,.050),'silver',.016)
+    for x in np.linspace(-.375,.375,6): box((x,2.430,1.055),(.055,.040,.205),'silver',.014,seg=1)
+    LAY[0]='fine'; [box((x,2.434,1.055),(.008,.012,.20),'steel',0) for x in np.linspace(-.30,.30,5)]; LAY[0]='body'
+    for s in(-1,1):
+        box((s*.640,2.415,1.055),(.290,.060,.290),'dark',.030,seg=1)
+        for z,h in((1.122,.115),(.985,.105)): cyl((s*.580,2.440,z),(s*.580,2.455,z),h*.5,'lamp',18,h*.42); cyl((s*.710,2.436,z),(s*.710,2.450,z),h*.5,'lamp',18,h*.42)
+        box((s*.850,2.360,1.055),(.075,.13,.27),'amber',.022,(0,0,-s*.25))
+    prism([(2.32,.56),(2.56,.61),(2.60,.82),(2.52,.89),(2.32,.90)],-1.0,1.0,'black',.024,lambda x,y,z:(x,y-.20*max(0,(abs(x)-.56)/.44),z+.06*max(0,(abs(x)-.56)/.44)*(1 if z<.65 else 0)),xs=8)
+    prism([(2.50,.655),(2.612,.665),(2.612,.800),(2.50,.810)],-.40,.40,'steel',.012); box((0,2.618,.732),(.60,.012,.070),'dark',.006,seg=1); both((.74,2.500,.745),(.16,.07,.10),'dark',.016,(0,0,-.32)); both((.745,2.535,.745),(.12,.025,.065),'lamp',.018,(0,0,-.32)); prism([(2.30,.47),(2.50,.56),(2.28,.60),(1.95,.50)],-.62,.62,'steel',.01)
+    # tail: split doors, tall lamps on the corners, spare on the right door
+    prism([(-2.58,.60),(-2.76,.62),(-2.76,.82),(-2.58,.85)],-.98,.98,'black',.022,lambda x,y,z:(x,y+.07*max(0,(abs(x)-.62)/.36),z),xs=6); box((0,-2.764,.72),(1.00,.012,.07),'dark',.004,seg=1)
+    both((.885,-2.638,1.05),(.125,.035,.40),'dark',.016,seg=1); both((.885,-2.658,1.165),(.095,.020,.140),'tail',.012); both((.885,-2.658,1.035),(.095,.020,.075),'amber',.010); both((.885,-2.658,.935),(.095,.020,.070),'rev',.010)
+    LAY[0]='fine'; box((-.10,-2.637,1.05),(.012,.012,.54),'dark',0); both((.79,-2.637,1.05),(.010,.012,.54),'dark',0); box((-.22,-2.650,1.16),(.12,.035,.035),'chrome',.008,seg=1); box((-.46,-2.645,.90),(.34,.012,.11),'steel',.005,seg=1); hook(.52,2.58,.62); hook(.52,-2.75,.62,'red',-1)
+    for s in(-1,1): box((s*.86,B-r-.06,.60),(.24,.018,.28),'rubber',.004,seg=1); box((s*.86,F-r-.04,.60),(.24,.018,.22),'rubber',.004,seg=1)
+    LAY[0]='body'; mirror(1.130,.76,1.500,(.19,.11,.27)); box((-.992,-2.12,1.03),(.012,.16,.14),'dark',.004,seg=1)
+    both((.43,0,.58),(.10,4.6,.14),'dark',.01); under(F,B,.68,-1,(-.64,-2.80),.44)
+    return dict(R=.455,W=.300,rim=.250,style='alloy',track=1.70,F=F,B=B,hub=.455,com=.90,spare=((.30,-2.80,1.13),'y'))
+
+# parts from the workshop, each a model of its own that is drawn over the vehicle
+def snork(hw,y,z,bz,tz,f0,f1,w0,w1):
+    """air intake up the pillar on the right"""
+    e=.045; P=lambda t:(w0+(w1-w0)*t+e,f0+(f1-f0)*t+.015,bz+(tz-bz)*t)
+    box((hw+.004,y,z),(.05,.26,.13),'black',.022); tube([(hw+.022,y-.06,z+.01),(hw+.030,(y+f0)/2-.02,bz-.03),P(.06),P(1.0),(w1+e-.004,f1-.01,tz+.13)],.034,'black',9)
+    for t in(.35,.80): p=P(t); box(p,(.085,.085,.035),'steel',.008,seg=1)
+    box((w1+e-.004,f1+.005,tz+.17),(.100,.150,.130),'black',.028); box((w1+e-.004,f1+.083,tz+.17),(.075,.010,.095),'dark',.004,seg=1); [box((w1+e-.004,f1+.089,tz+.17+k*.028),(.075,.006,.010),'steel',0) for k in(-1,0,1)]
+def winchset(y,z,w=.56):
+    """drum, motor and gear housings, rope guide and hook; y: front of the bumper, z: its top"""
+    box((0,y-.10,z+.012),(w+.10,.24,.024),'steel',.006,seg=1)
+    cyl((-w*.24,y-.10,z+.105),(w*.24,y-.10,z+.105),.058,'yellow',18)
+    for k in range(9): x=-w*.22+w*.44*k/8; cyl((x-.008,y-.10,z+.105),(x+.008,y-.10,z+.105),.064,'yellow',14)
+    for s in(-1,1): cyl((s*w*.24,y-.10,z+.105),(s*w*.27,y-.10,z+.105),.088,'dark',18); box((s*w*.38,y-.10,z+.105),(w*.22,.17,.165),'black',.030)
+    box((0,y-.10,z+.205),(w*.62,.10,.040),'black',.014,seg=1); box((0,y+.012,z+.085),(w*.62,.022,.110),'steel',.010); box((0,y+.026,z+.085),(w*.42,.010,.045),'dark',.012,seg=1)
+    cyl((0,y+.01,z+.085),(0,y+.07,z+.072),.011,'yellow',6); tube([(0,y+.065,z+.075),(.030,y+.095,z+.050),(.022,y+.105,z+.010),(-.020,y+.095,z+.005)],.013,'red',7)
+def plate(y0,z0,F,z,hw):
+    """steel under the engine and gearbox"""
+    prism([(y0,z0),(y0-.02,z0+.03),(F+.42,z+.03),(F-1.0,z+.03),(F-1.0,z),(F+.40,z)],-hw,hw,'silver',.006); both((hw*.55,(y0+F+.4)/2,(z0+z)/2+.012),(.06,abs(y0-F-.4)*.8,.012),'steel',.003,(math.atan2(z0-z,y0-F-.4),0,0),seg=1)
+    for y in(F+.1,F-.35,F-.8): both((hw*.8,y,z-.004),(.035,.035,.012),'dark',.003,seg=1)
+#      snorkel: wing x, y, z, belt, roof, screen foot and top y, pillar foot and top x | winch y, z | guard: front y, z, height below the middle, half width
+FRONT=dict(suv=1.32,pickup=1.34,mini=1.06,short=1.15,wagon=1.30,heavy=1.62,comfy=1.33,grand=1.46)
+TYRE=dict(suv=(.415,.285,.225,'alloy'),pickup=(.43,.275,.215,'steel'),mini=(.37,.215,.200,'steel'),short=(.40,.285,.225,'five'),wagon=(.42,.235,.215,'holes'),heavy=(.48,.31,.235,'work'),comfy=(.39,.260,.245,'five'),grand=(.455,.300,.250,'alloy'))
+KIT=dict(suv=((.88,1.18,1.09,1.19,1.80,.62,.14,.875,.755),(2.42,.80),(2.36,.50,.40,.42)), pickup=(None,(2.36,.79),(2.30,.52,.42,.42)), mini=((.735,.98,.99,1.055,1.60,.50,.26,.725,.665),(1.68,.70),(1.64,.47,.36,.34)),
+ short=((.825,1.12,1.07,1.17,1.755,.60,.02,.81,.685),(2.10,.76),(2.04,.45,.38,.38)), wagon=(None,(2.25,.745),(2.20,.52,.42,.38)), heavy=((.905,1.62,1.28,1.41,2.03,.95,.42,.895,.775),(2.76,.93),(2.66,.58,.50,.48)),
+ comfy=((.880,1.20,1.06,1.165,1.690,.72,.02,.862,.700),(2.30,.86),(2.22,.42,.35,.40)), grand=((.955,1.50,1.22,1.34,1.95,.90,.42,.950,.840),(2.60,.89),(2.52,.54,.44,.48)))
+
 def cabin():
     """log cabin, origin at its floor middle, door to +X"""
     L,Wd,H=5.6,6.8,2.5
@@ -719,10 +822,10 @@ def rocks():
                 t.append(r[0].z if r[0] is not None and r[0].z>-.3 else -9.)
         tops.append(t); bake(f'rock{v}')
     open(ROOT+'/assets/rocks.bin','wb').write(b''.join(struct.pack(f'<{RH*RH}f',*t) for t in tops))
-ALL=['suv','pickup','mini','short','wagon','heavy','trailer','lorry','props','yard','rocks']
+ALL=['suv','pickup','mini','short','wagon','heavy','comfy','grand','kit','trailer','lorry','props','yard','rocks']
 if __name__=='__main__':
     clear(); which=sys.argv[1:] or ALL
-    for n,fn in(('suv',suv),('pickup',pickup),('mini',mini),('short',short),('wagon',wagon),('heavy',heavy)):
+    for n,fn in(('suv',suv),('pickup',pickup),('mini',mini),('short',short),('wagon',wagon),('heavy',heavy),('comfy',comfy),('grand',grand)):
         if n not in which: continue
         d=fn()
         if d['spare']:
@@ -733,6 +836,12 @@ if __name__=='__main__':
         bake(n+'.body',(0,0,d['com'])); h=HELM[n]; print('  Spec: helm = {%.3ff, %.3ff, %.3ff}'%(-h[0],h[2]-d['com'],h[1]))
         wheel(d['R'],d['W'],d['rim'],d['style']); bake(n+'.wheel'); 
         axle(d['track'],d['R'],.18,False); bake(n+'.axleF',ao=False); axle(d['track'],d['R'],0,True); bake(n+'.axleR',ao=False)
+    if 'kit' in which:
+        com=dict(suv=.775,pickup=.78,mini=.70,short=.74,wagon=.80,heavy=.95,comfy=.745,grand=.90)
+        for n,(sn,wi,gu) in KIT.items():
+            for q,fn,a in(('snork',snork,sn),('winch',winchset,wi),('guard',plate,gu[:2]+(FRONT[n],)+gu[2:])):
+                if a: fn(*a); bake(n+'.'+q,(0,0,com[n]))
+            a=TYRE[n]; wheel(a[0],a[1]*1.08,*a[2:],lugs=15,deep=.014); bake(n+'.mud')
     for n,fn in(('trailer',trailer),('lorry',lorry)):
         if n in which: d=fn(); bake(n+'.body',(0,0,d['com'])); wheel(d['R'],d['W'],d['rim'],d['style'],22); bake(n+'.wheel'); axle(d['track'],d['R'],0,False,False); bake(n+'.axleF',ao=False); axle(d['track'],d['R'],0,True,False); bake(n+'.axleR',ao=False)
     if 'suv' in which: helm(); bake('helm')
@@ -741,10 +850,10 @@ if __name__=='__main__':
     if 'props' in which: cabin(); bake('cabin'); pump(); bake('pump'); flagpole(); bake('flag')
     if 'rocks' in which: rocks()
     if len(which)<len(ALL):      # some only: put them in place of the ones in the file, or at its end
-        b=open(ROOT+'/assets/models.bin','rb').read(); o=8; new={m[0]:m for m in MODELS}; old=[]
+        b=open(ROOT+'/assets/models.bin','rb').read(); o=8; sh=b[:4]==b'JOM2'; new={m[0]:m for m in MODELS}; old=[]
         for _ in range(struct.unpack_from('<I',b,4)[0]):
-            n,nv,ni=struct.unpack_from('<16sII',b,o); o+=24; n=n.rstrip(b'\0').decode(); old.append(new.pop(n) if n in new else (n,[b[o:o+nv*32]],struct.unpack_from(f'<{ni}I',b,o+nv*32))); o+=nv*32+ni*4
+            n,nv,ni=struct.unpack_from('<16sII',b,o); o+=24; n=n.rstrip(b'\0').decode(); w,iw=('H',2) if sh and nv<65536 else ('I',4); old.append(new.pop(n) if n in new else (n,[b[o:o+nv*32]],struct.unpack_from(f'<{ni}{w}',b,o+nv*32))); o+=nv*32+ni*iw
         MODELS[:]=old+list(new.values())
     with open(ROOT+'/assets/models.bin','wb') as f:
-        f.write(struct.pack('<4sI',b'JOM1',len(MODELS)))
-        for n,v,i in MODELS: d=b''.join(v); f.write(struct.pack('<16sII',n.encode(),len(d)//32,len(i))+d+struct.pack(f'<{len(i)}I',*i))
+        f.write(struct.pack('<4sI',b'JOM2',len(MODELS)))
+        for n,v,i in MODELS: d=b''.join(v); f.write(struct.pack('<16sII',n.encode(),len(d)//32,len(i))+d+struct.pack(f'<{len(i)}'+('H' if len(d)//32<65536 else 'I'),*i))      # short numbers where they fit

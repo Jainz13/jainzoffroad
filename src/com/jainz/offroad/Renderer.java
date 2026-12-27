@@ -371,13 +371,13 @@ final class Renderer implements World.Listener {
     }
 
     // ---- truck, cabin, rocks
-    private void modelU(Prog p) { common(p); p.tex("uGA", 10, ARR, tGA); p.tex("uGN", 11, ARR, tGN); p.f("uPaint", paint[0], paint[1], paint[2]); p.f("uMask", 1); p.f("uInMap", 1); p.f("uTurn", 0); p.f("uGlass", 0); p.f("uDirt", 0, 0, 0, 0); p.f("uLampOn", 0, 0, 0, 0); p.f("uBar", 0); }
+    private void modelU(Prog p) { common(p); p.tex("uGA", 10, ARR, tGA); p.tex("uGN", 11, ARR, tGN); coat(p, paint); p.f("uMask", 1); p.f("uInMap", 1); p.f("uTurn", 0); p.f("uGlass", 0); p.f("uDirt", 0, 0, 0, 0); p.f("uLampOn", 0, 0, 0, 0); p.f("uBar", 0); }
     /** one vehicle to draw: where it is, its colour and how dirty */
     static final class Look { Vehicle v; float[] m = M4.id(), paint; float mud, snow, wet; boolean lamps, bar, brake, rev; String load; float ly, lz; }
     final ArrayList<Look> looks = new ArrayList<Look>();
     private void vehicles() {
         g.glEnable(GL20.GL_CULL_FACE); g.glCullFace(rvp == vp ? GL20.GL_BACK : GL20.GL_FRONT);
-        for (Look k : looks) { boolean own = k.v == veh; float dx = k.m[12] - cam[0], dz = k.m[14] - cam[2]; if (dx * dx + dz * dz > 380 * 380 || !M4.sees(pl, k.m[12] - 5, k.m[13] - 3, k.m[14] - 5, k.m[12] + 5, k.m[13] + 4, k.m[14] + 5)) continue; Prog p = own ? pModel : pInst; modelU(p); p.f("uPaint", k.paint[0], k.paint[1], k.paint[2]); p.f("uMask", own || (veh != null && veh.trailer == k.v) ? 0 : 1); p.f("uInMap", .6f); p.f("uLampOn", k.lamps ? 1 : 0, k.brake ? 1 : 0, k.lamps ? 1 : 0, k.rev ? 1 : 0); p.f("uBar", k.lamps && k.bar ? 1 : 0); parts(p, k); }
+        for (Look k : looks) { boolean own = k.v == veh; float dx = k.m[12] - cam[0], dz = k.m[14] - cam[2]; if (dx * dx + dz * dz > 380 * 380 || !M4.sees(pl, k.m[12] - 5, k.m[13] - 3, k.m[14] - 5, k.m[12] + 5, k.m[13] + 4, k.m[14] + 5)) continue; Prog p = own ? pModel : pInst; modelU(p); coat(p, k.paint); p.f("uMask", own || (veh != null && veh.trailer == k.v) ? 0 : 1); p.f("uInMap", .6f); p.f("uLampOn", k.lamps ? 1 : 0, k.brake ? 1 : 0, k.lamps ? 1 : 0, k.rev ? 1 : 0); p.f("uBar", k.lamps && k.bar ? 1 : 0); parts(p, k); }
         g.glDisable(GL20.GL_CULL_FACE);
     }
     /** window panes, after everything behind them; far away they are solid and the cabin is not drawn */
@@ -392,11 +392,14 @@ final class Renderer implements World.Listener {
     private boolean inside(Look k) { float[] m = k.m; float x = cam[0] - m[12], y = cam[1] - m[13], z = cam[2] - m[14]; Spec s = k.v.s; return Math.abs(x * m[0] + y * m[1] + z * m[2]) < s.width * .44f && Math.abs(x * m[4] + y * m[5] + z * m[6]) < 1.05f && Math.abs(x * m[8] + y * m[9] + z * m[10]) < s.length * .4f; }
     private void drawAll(Prog p) { for (Look k : looks) { float dx = k.m[12] - cam[0], dz = k.m[14] - cam[2]; if (dx * dx + dz * dz < 60 * 60) parts(p, k); } }
     private void parts(Prog p, Look k) {
-        Vehicle v = k.v; Spec s = v.s; float[] body = k.m; p.f("uTurn", 0); p.f("uDirt", k.mud, k.snow, k.wet, 0); p.m("uM", body); draw(models.get(s.id + ".body")); if (p != pDep) { Geo pane = models.get(s.id + ".glass"); if (pane != null) { if (rvp == vp && far(k) < FINE) { draw(models.get(s.id + ".fine")); p.m("uM", M4.mul(body, M4.mul(M4.trans(s.helm[0], s.helm[1], s.helm[2]), M4.mul(M4.rx(-1.05f), M4.ry(v.steer * 5))))); draw(models.get("helm")); p.m("uM", body); } else draw(pane); } } if (k.load != null) { p.m("uM", M4.mul(body, M4.trans(0, k.ly, k.lz))); draw(models.get(k.load)); }
+        Vehicle v = k.v; Spec s = v.s; float[] body = k.m; p.f("uTurn", 0); p.f("uDirt", k.mud, k.snow, k.wet, 0); p.m("uM", body); draw(models.get(s.id + ".body")); if (s.snorkel) extra(s, ".snork"); if (s.bigWinch) extra(s, ".winch"); if (s.plate) extra(s, ".guard"); if (p != pDep) { Geo pane = models.get(s.id + ".glass"); if (pane != null) { if (rvp == vp && far(k) < FINE) { draw(models.get(s.id + ".fine")); p.m("uM", M4.mul(body, M4.mul(M4.trans(s.helm[0], s.helm[1], s.helm[2]), M4.mul(M4.rx(-1.05f), M4.ry(v.steer * 5))))); draw(models.get("helm")); p.m("uM", body); } else draw(pane); } } if (k.load != null) { p.m("uM", M4.mul(body, M4.trans(0, k.ly, k.lz))); draw(models.get(k.load)); }
         p.f("uTurn", .55f); p.f("uDirt", k.mud * 1.1f, k.snow * .9f, k.wet, 0);
         for (int a = 0; a < 2; a++) { int i = a * 2; float z = a == 0 ? s.zFront : s.zRear(), l = v.sus[i], r = v.sus[i + 1]; float roll = (float) Math.atan2(l - r, s.track); p.m("uM", M4.mul(body, M4.mul(M4.trans(0, s.hubY + (l + r) / 2, z), M4.rz(roll)))); draw(models.get(s.id + (a == 0 ? ".axleF" : ".axleR"))); }
-        for (int i = 0; i < 4; i++) { boolean left = (i & 1) == 0, f = i < 2; float x = left ? s.track / 2 : -s.track / 2, z = f ? s.zFront : s.zRear(); float roll = (float) Math.atan2(v.sus[i & 2] - v.sus[i | 1], s.track); float[] m = M4.mul(M4.trans(x, s.hubY + v.sus[i], z), M4.rz(roll)); if (f) m = M4.mul(m, M4.ry(v.steer)); m = M4.mul(m, M4.rx(v.roll[i])); if (left) m = M4.mul(m, M4.ry((float) Math.PI)); p.m("uM", M4.mul(body, m)); draw(models.get(s.id + ".wheel")); }
+        for (int i = 0; i < 4; i++) { boolean left = (i & 1) == 0, f = i < 2; float x = left ? s.track / 2 : -s.track / 2, z = f ? s.zFront : s.zRear(); float roll = (float) Math.atan2(v.sus[i & 2] - v.sus[i | 1], s.track); float[] m = M4.mul(M4.trans(x, s.hubY + v.sus[i], z), M4.rz(roll)); if (f) m = M4.mul(m, M4.ry(v.steer)); m = M4.mul(m, M4.rx(v.roll[i])); if (left) m = M4.mul(m, M4.ry((float) Math.PI)); p.m("uM", M4.mul(body, m)); Geo mt = s.mudTyres ? models.get(s.id + ".mud") : null; draw(mt != null ? mt : models.get(s.id + ".wheel")); }
     }
+    /** a part from the workshop that shows on the vehicle */
+    private void extra(Spec s, String part) { Geo e = models.get(s.id + part); if (e != null) draw(e); }
+    private static void coat(Prog p, float[] c) { p.f("uPaint", c[0], c[1], c[2], c.length > 3 ? c[3] : 0); }   // the fourth number: 1 metallic, 2 white roof
     /** buildings and other fixed things: model name, x, y, z, turn */
     static final class Prop { String model; float x, y, z, yaw, far; float[] m; boolean snow; Prop(String n, float x, float y, float z, float yaw, float far, boolean snow) { model = n; this.x = x; this.y = y; this.z = z; this.yaw = yaw; this.far = far; this.snow = snow; m = M4.mul(M4.trans(x, y, z), M4.ry(yaw)); } }
     final ArrayList<Prop> things = new ArrayList<Prop>();

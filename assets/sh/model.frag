@@ -1,5 +1,5 @@
 in vec3 vP,vN,vO; in vec4 vC,vX; layout(location=0) out vec4 oC;
-uniform vec3 uPaint; uniform vec4 uDirt; // mud, snow, wet, frost
+uniform vec4 uPaint; uniform vec4 uDirt; // mud, snow, wet, frost
 uniform vec4 uLampOn; // headlamps, brake, tail, reverse
 uniform float uNoSnow,uBar,uMask,uInMap,uTurn,uGlass; uniform vec4 uClip; uniform sampler2DArray uGA,uGN;
 void main(){
@@ -11,7 +11,8 @@ void main(){
   N=normalize(N+vec3(tn.x-.5,0.,tn.y-.5)*.7);float sn=smoothstep(.52,.72,N.y+(texture(uNoise,vP.xz*.25).r-.5)*.5);vec4 s0=texture(uGA,vec3(vP.xz*.25,0.));alb=mix(alb,s0.rgb*s0.rgb,sn);rough=mix(rough,.65,sn);sss=sn;
 #else
   vec3 no=texture(uNoise,vO.zy*.55+vO.x*.13).rgb,no2=texture(uNoise,vO.xz*.45).rgb; float coat=0.;
-  if(k==1){alb=uPaint;coat=1.;}
+  if(k==1){alb=uPaint.rgb;coat=1.;if(uPaint.a>1.5)alb=mix(alb,vec3(.60,.59,.55),step(.94,vO.y));else if(uPaint.a>.5){metal=.55;rough=.30;alb*=1.25;}}
+  {vec3 nx=dFdx(vN),ny=dFdy(vN);rough=sqrt(rough*rough+min(.45,1.5*(dot(nx,nx)+dot(ny,ny))));}   // edges thinner than a pixel are dull, or they show as bright dashes
   if(k==9&&uNoSnow>.5)discard;if(k==9){vec4 s0=texture(uGA,vec3(vO.xz*.25,0.));alb=s0.rgb*s0.rgb;sss=1.;rough=.7;}
   if(k==3){em=vec3(1.,.93,.80)*uLampOn.x*14.;}
   if(k==7){em=vec3(.92,.96,1.)*uBar*16.;}
