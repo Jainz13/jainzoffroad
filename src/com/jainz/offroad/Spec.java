@@ -178,6 +178,13 @@ public final class Spec {
         s.kF = 18e3f; s.kR = 18e3f; s.cF = 2600; s.cR = 2600; s.droop = .13f; s.bump = .15f; s.arbF = s.arbR = 12e3f; s.curve = new float[]{0, 0}; s.redline = 1000; s.gears = new float[]{1}; s.fin = s.low = s.reverse = 1; s.brakeN = 2600; s.drag = .7f; s.winchN = 1; s.fuelL = 1;
         s.length = 5.45f; s.width = 2.0f; s.height = .8f; s.belly = -.12f; s.zBack = -2.35f; s.intakeY = 9; s.pts = new float[]{.95f, -.10f, 1.6f, -.95f, -.10f, 1.6f, .95f, -.12f, -2.3f, -.95f, -.12f, -2.3f, 0, -.50f, 2.55f, 0, -.12f, 0, .95f, .05f, 1.65f, -.95f, .05f, 1.65f, .95f, 0, -2.35f, -.95f, 0, -2.35f, 0, 0, -2.35f, .95f, .35f, 0, -.95f, .35f, 0}; return s;
     }
+    public float wide = 1, push;                 // heavy trailers: how much better their many tyres carry on soft ground; what the helper motors in their hubs add, share of the pull a slope asks for
+    /** Heavy trailers for the big loads: a low-loader with its deck between the wheels, and a flatbed on two close axles. Couplings as high as on the small one. */
+    public static Spec heavyTrailer(boolean low) {
+        Spec s = trailer(); s.id = low ? "tr_low" : "tr_tan"; s.name = low ? "Low-loader" : "Heavy trailer"; s.mass = low ? 1450 : 1400; s.ix = 4300; s.iy = 4700; s.iz = 1100; s.wheelbase = 1.0f; s.zFront = .30f; s.track = low ? 2.16f : 1.86f; s.R = low ? .34f : .37f; s.hubY = s.R - .62f; s.W = .34f; s.wheelI = 2.4f; s.unsprung = 75;
+        s.kF = s.kR = 30e3f; s.cF = s.cR = 3300; s.droop = .10f; s.bump = .11f; s.arbF = s.arbR = 26e3f; s.brakeN = 4600; s.drag = 1.1f; s.length = low ? 6.30f : 6.50f; s.width = low ? 2.34f : 2.16f; s.height = 1.1f; s.belly = -.24f; s.zBack = low ? -2.90f : -3.00f; s.wide = 1.7f; s.push = .55f;
+        float w = low ? .9f : 1.05f, d = low ? -.28f : .12f, f = low ? 2.05f : 2.30f, b = s.zBack; s.pts = new float[]{w, d, f, -w, d, f, w, d, b, -w, d, b, 0, -.50f, s.zBack + s.length - .5f, 0, d, 0, w, d + .1f, f, -w, d + .1f, f, w, d + .1f, b, -w, d + .1f, b, 0, d + .1f, b, w, d + .3f, 0, -w, d + .3f, 0}; return s;
+    }
     /** Cab-over delivery lorry: heavy and helpless off the road. */
     public static Spec lorry() {
         Spec s = new Spec(); s.id = "lorry"; s.name = "Lorry"; s.mass = 4700; s.ix = 12500; s.iy = 13500; s.iz = 4200; s.wheelbase = 3.75f; s.zFront = 1.95f; s.track = 1.80f; s.hubY = -.55f; s.R = .44f; s.W = .25f; s.wheelI = 4.5f; s.unsprung = 95;

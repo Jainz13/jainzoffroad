@@ -6,12 +6,12 @@ import java.util.ArrayList; import java.util.Random;
  */
 public final class Jobs {
     public static final int GOODS = 0, RESCUE = 1, TOW = 2, LOST = 3;
-    public static final class Job { public int kind, pay, road = -1, pt; public World.Site from, to; public String title, text, load = "crates", goods = ""; public float mass, dist, x, z; public boolean trailer; public Spec who; }
-    final World w; public final Places places; public final Route route; private final Route scratch; public final Sim sim = new Sim();
+    public static final class Job { public int kind, pay, road = -1, pt; public World.Site from, to; public String title, text, load = "crates", goods = ""; public float mass, dist, x, z; public boolean trailer; public Spec who; /** heavy missions: number in Missions.LIST, or -1; hard: by the short rough way */ public int mission = -1; public boolean hard; }
+    final World w; public final Places places; public final Route route; private final Route scratch; public final Sim sim = new Sim(); public Missions big;
     public Vehicle me; public Vehicle other, trailer; public Job job; public int stage, done, cash; /** unlimited cash: buying costs nothing and the money earned stays as it is */ public boolean free; public boolean can(int cost) { return free || cash >= cost; } public void spend(int cost) { if (!free) cash -= cost; } public String money() { return free ? "Unlimited cash" : "$" + cash; } public float care = 1, ox, oz; public String say; public float sayT; public boolean paid, helped; public String loadOn, loadOnTrailer; public float loadY, loadZ;
     private float okT, ti; private final float[] q = new float[4], g = new float[3]; public float gx, gz, left; public ArrayList<Job> offers = new ArrayList<Job>(); private float idleT;
 
-    public Jobs(World w) { this.w = w; places = new Places(w); route = new Route(w); scratch = route; }
+    public Jobs(World w) { this.w = w; big = new Missions(this); places = new Places(w); route = new Route(w); scratch = route; }
     private void tell(String s, float t) { say = s; sayT = t; }
 
     // ------------------------------------------------------------------ what is on offer
@@ -46,11 +46,11 @@ public final class Jobs {
     private String goText() { switch (job.kind) { case GOODS: return stage == 0 ? "Drive to " + job.from.name + " and load up" : "Take it to " + job.to.name; case RESCUE: return stage == 0 ? "Find the stuck " + noun(job.who) : "Pull it onto the road"; case TOW: return stage == 0 ? "Find the broken-down " + noun(job.who) : "Tow it to " + job.to.name; default: return stage == 0 ? "Find the lost trailer" : "Bring the trailer to " + job.to.name; } }
     /** short line for the top of the screen */
     public String head() { return goText(); }
-    private void aim() { if (job == null) { route.on = false; return; } route.heavy = stage == 1 && (job.trailer || job.kind == TOW); if (stage == 0) route.target(job.x, job.z); else if (job.to != null) route.target(job.to.x, job.to.z); else route.target(job.x, job.z); ti = 0; }
-    public void drop() { if (me != null) { if (me.winchOn) me.unhook(); me.trailer = null; me.cargo = 0; } loadOn = null; if (other != null) { sim.all.remove(other); other = null; } if (trailer != null) { sim.all.remove(trailer); trailer = null; } job = null; route.on = false; }
+    private void aim() { if (job == null) { route.on = false; return; } route.cost = stage == 1 && job.hard ? Missions.SHORT : null; route.heavy = stage == 1 && (job.trailer || job.kind == TOW); if (stage == 0) route.target(job.x, job.z); else if (job.to != null) route.target(job.to.x, job.to.z); else route.target(job.x, job.z); ti = 0; }
+    public void drop() { if (me != null) { if (me.winchOn) me.unhook(); me.trailer = null; me.cargo = 0; } loadOn = null; if (other != null) { sim.all.remove(other); other = null; } if (trailer != null) { sim.all.remove(trailer); trailer = null; } job = null; route.on = false; route.cost = null; big.clear(); }
     public void player(Vehicle v) { sim.all.remove(me); me = v; sim.all.add(0, v); }
-    private void load(Vehicle v, Job j) { v.cargo = j.mass; if (v.s.id.equals("trailer")) { v.cargoY = .5f; v.cargoZ = .1f; loadOnTrailer = j.load; } else { v.cargoY = .35f; v.cargoZ = v.s.bedZ < 0 ? v.s.bedZ + .1f : -1.1f; loadOn = v.s.bedZ < 0 ? j.load : null; loadY = v.s.bedY; loadZ = v.s.bedZ; } }
-    private Vehicle makeTrailer(float x, float z, float yaw) { Vehicle t = new Vehicle(w, Spec.trailer()); t.passive = true; t.place(x, z, yaw); t.handbrake = true; load(t, job); sim.all.add(t); trailer = t; return t; }
+    private void load(Vehicle v, Job j) { v.cargo = j.mass; v.cargoX = 0; if (j.mission >= 0 && v.passive) { big.load(v, j); loadOnTrailer = j.load; } else if (v.passive) { v.cargoY = .5f; v.cargoZ = .1f; loadOnTrailer = j.load; } else { v.cargoY = .35f; v.cargoZ = v.s.bedZ < 0 ? v.s.bedZ + .1f : -1.1f; loadOn = v.s.bedZ < 0 ? j.load : null; loadY = v.s.bedY; loadZ = v.s.bedZ; } }
+    private Vehicle makeTrailer(float x, float z, float yaw) { Vehicle t = new Vehicle(w, big.trailer(job)); t.passive = true; t.place(x, z, yaw); t.handbrake = true; load(t, job); sim.all.add(t); trailer = t; return t; }
 
     // ------------------------------------------------------------------ every frame
     /** what the big button does now, or null */
@@ -58,7 +58,8 @@ public final class Jobs {
         if (job == null || me == null || Math.abs(me.speed()) > 1.2f) return null;
         if (job.kind == GOODS && !job.trailer) { World.Site s = stage == 0 ? job.from : job.to; if (Math.hypot(me.p[0] - s.x, me.p[2] - s.z) < 20) return stage == 0 ? "Load" : "Unload"; return null; }
         if (trailer != null && me.trailer == null) return hitchable() ? "Hitch" : null;
-        if (trailer != null && stage == 1 && Math.hypot(me.p[0] - job.to.x, me.p[2] - job.to.z) < 24) return "Drop off";
+        if (trailer != null && stage == 1 && Math.hypot(me.p[0] - job.to.x, me.p[2] - job.to.z) < 24 && big.lost == null) return "Drop off";
+        String b = big.action(); if (b != null) return b;
         if (other != null && me.roped != other && !freed && ropeGap() < 17) return "Tow rope"; return null;
     }
     private boolean hitchable() { return me.gap(trailer) < 3.2f && Math.abs(me.wy(0, 0, me.hitchZ()) - trailer.wy(0, 0, trailer.tongueZ())) < 1.2f && ang(me.yaw() - trailer.yaw()) < 1.1f; }
@@ -67,13 +68,14 @@ public final class Jobs {
     public float ropeGap() { float b = 1e9f; for (int e = 0; e < 2; e++) for (int f = 0; f < 2; f++) { float z = me.s.zBack + e * me.s.length, o = other.s.zBack + f * other.s.length; b = Math.min(b, (float) Math.hypot(me.wx(0, 0, z) - other.wx(0, 0, o), me.wz(0, 0, z) - other.wz(0, 0, o))); } return b; }
     public void act() {
         String a = action(); if (a == null) return;
+        if (big.act(a)) return;
         if (a.equals("Load")) { load(me, job); stage = 1; aim(); tell(cap(job.goods) + " on board. " + goText(), 5); }
         else if (a.equals("Unload")) { me.cargo = 0; loadOn = null; finish(); }
         else if (a.equals("Hitch")) { if (me.winchOn) me.unhook(); me.couple(trailer); if (stage == 0) { stage = 1; aim(); } tell("Trailer on. " + goText(), 5); }
         else if (a.equals("Drop off")) { me.trailer = null; trailer.handbrake = true; finish(); }
         else if (a.equals("Tow rope")) { me.hook(other); if (stage == 0) { stage = 1; aim(); } tell(job.kind == RESCUE ? "Rope on. Pull gently, 4L helps" : "Rope on. " + goText(), 5); }
     }
-    private void finish() { boolean goods = job.kind == GOODS || job.kind == LOST; int p = pay(job.pay * (goods ? care : 1)), a = goods && care > .995f ? pay(job.pay * .1f) : 0, b = helped ? 0 : pay(job.pay * .1f); cash += p + a + b; done++; tell("Job done. $" + p + (goods && care < .97f ? ", goods " + Math.round(care * 100) + "%" : "") + (a > 0 ? ", $" + a + " extra for undamaged goods" : "") + (b > 0 ? ", $" + b + " extra for no recovery" : "") + (goods || Makers.thanks(done).length() == 0 ? "" : ". " + Makers.thanks(done)), 8); job = null; route.on = false; paid = true; leaveT = 0; }
+    private void finish() { boolean goods = job.kind == GOODS || job.kind == LOST; int p = pay(job.pay * (goods ? care : 1)), a = goods && care > .995f ? pay(job.pay * .1f) : 0, b = helped ? 0 : pay(job.pay * .1f); cash += p + a + b; done++; tell("Job done. $" + p + (goods && care < .97f ? ", goods " + Math.round(care * 100) + "%" : "") + (a > 0 ? ", $" + a + " extra for undamaged goods" : "") + (b > 0 ? ", $" + b + " extra for no recovery" : "") + (goods || Makers.thanks(done).length() == 0 ? "" : ". " + Makers.thanks(done)), 8); big.finished(job); job = null; route.on = false; route.cost = null; paid = true; leaveT = 0; }
     private float leaveT; public boolean freed;
     /** land has to be there before anything can stand on it */
     private void appear() {
@@ -106,6 +108,7 @@ public final class Jobs {
         if (job != null && stage == 0) appear();
         if (job == null) { leaveT += dt; if (leaveT > 4) { if (other != null && far(other)) { sim.all.remove(other); other = null; } if (trailer != null && me.trailer != trailer && far(trailer)) { sim.all.remove(trailer); trailer = null; } } return; }
         if ((job.kind == GOODS || job.kind == LOST) && stage == 1) { float h = Math.max(me.hit, trailer != null ? trailer.hit : 0); if (h > 2.6f && idleT <= 0) { care = Math.max(.3f, care - (h - 2) * .02f); idleT = .5f; } idleT -= dt; }
+        big.step(dt);
         if (trailer != null && stage == 1 && me.trailer == null && far(trailer)) tell("The trailer is behind you", 2);
         if (other != null && job.kind == RESCUE && !freed) { boolean on = w.road(other.p[0], other.p[2], q) && q[0] < World.HW[(int) q[2]] + 2.2f; okT = on ? okT + dt : 0; if (okT > .5f) { freed = true; okT = 0; if (me.roped == other) me.unhook(); other.throttle = 0; other.brake = 1; other.gearMode = 1; finish(); } }
         if (other != null && job != null && job.kind == TOW && stage == 1 && Math.hypot(other.p[0] - job.to.x, other.p[2] - job.to.z) < 23) { if (me.roped == other) me.unhook(); other.brake = 1; freed = true; finish(); }
@@ -119,7 +122,8 @@ public final class Jobs {
     }
     /** after a rescue of ourselves: the trailer comes along */
     public void regroup() { helped = true; if (me.winchOn) me.unhook(); if (trailer != null && stage == 1 && job != null) behind(); }
-    void behind() { float L = me.s.zBack - .14f - trailer.tongueZ(); float c = trailer.cargo; trailer.place(me.wx(0, 0, L), me.wz(0, 0, L), me.yaw()); trailer.cargo = c; me.couple(trailer); }
+    void behind() { float L = me.s.zBack - .14f - trailer.tongueZ(); float c = trailer.cargo; big.settle(); trailer.place(me.wx(0, 0, L), me.wz(0, 0, L), me.yaw()); trailer.cargo = c; me.couple(trailer); }
     /** carry on with a job after the app was closed: goods and trailers are with us, stranded vehicles are found again */
-    public void again(int index, int st, float care) { if (index < 0 || index >= offers.size()) return; take(offers.get(index)); this.care = care; if (st == 1) { if (job.kind == GOODS || job.kind == LOST) { stage = 1; if (job.trailer) { makeTrailer(me.p[0], me.p[2], me.yaw()); behind(); } else load(me, job); aim(); } } say = null; }
+    public void again(int index, int st, float care) { if (index < 0 || index >= offers.size()) return; again(offers.get(index), st, care); }
+    public void again(Job j, int st, float care) { take(j); this.care = care; if (st == 1) { if (job.kind == GOODS || job.kind == LOST) { stage = 1; if (job.trailer) { makeTrailer(me.p[0], me.p[2], me.yaw()); behind(); } else load(me, job); aim(); } } say = null; }
 }

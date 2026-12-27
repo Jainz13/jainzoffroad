@@ -38,7 +38,7 @@ public final class Vehicle {
     public float hit, scrape; public float hx, hy, hz; public float hullWater, wetT;
     public boolean fragile = true;
     // ---- load on board, things joined to this vehicle
-    public float cargo, cargoY, cargoZ; public boolean passive; public Vehicle roped; public float rx_, ry_, rz_;       // rope end on the other vehicle, its own axes
+    public float cargo, cargoX, cargoY, cargoZ; public boolean passive; public Vehicle roped; public float rx_, ry_, rz_;       // rope end on the other vehicle, its own axes
     public Vehicle trailer; float tug; boolean chocks; int rest; float join; private final float[] ext = new float[6];
 
     private final World.Soil soil = new World.Soil();
@@ -93,7 +93,7 @@ public final class Vehicle {
     public void step() {
         final float dt = DT; time += dt;
         F[0] = ext[0]; F[1] = ext[1] - 9.81f * s.mass; F[2] = ext[2]; M[0] = ext[3]; M[1] = ext[4]; M[2] = ext[5]; java.util.Arrays.fill(ext, 0); final float mt = s.mass + cargo;
-        if (cargo > 0) force(0, -9.81f * cargo, 0, wx(0, cargoY, cargoZ), wy(0, cargoY, cargoZ), wz(0, cargoY, cargoZ));
+        if (cargo > 0) force(0, -9.81f * cargo, 0, wx(cargoX, cargoY, cargoZ), wy(cargoX, cargoY, cargoZ), wz(cargoX, cargoY, cargoZ));
         hit *= .93f; scrape *= .95f; hitCool -= dt; if (hitCool < 0) lastBang = 0;
         float fwd = speed();
         // steering: quick at walking pace, calmer when fast
@@ -255,7 +255,7 @@ public final class Vehicle {
         float K = (passive ? (s.mass + cargo * .6f) * .8f : s.mass) * (soft ? 72f : 95f) / 3f, Fx = 0, Fy = 0, Fz = 0, sw = 0, sx = 0, sy = 0, sz = 0, rockW = 0, dig = 0;
         float area = s.R * .244f * s.W / 3f, sinkSum = 0;
         float R = s.R, wsp = Math.abs(spin[i] * R - (hvx * fx + hvy * fy + hvz * fz));
-        float th = Math.max(.004f, soil.T), flo = (soft ? 1.35f : 1) * (1 + .5f * soil.sand * Math.min(1, Math.abs(fwd) / 8)) * (passive ? 1 + .6f * soil.sand + .6f * soil.mud + .4f * soil.snow : 1);
+        float th = Math.max(.004f, soil.T), flo = (soft ? 1.35f : 1) * (1 + .5f * soil.sand * Math.min(1, Math.abs(fwd) / 8)) * (passive ? 1 + .6f * soil.sand + .6f * soil.mud + .4f * soil.snow : 1) * s.wide;
         for (int a = 0; a < NA; a++) {
             float dx = fx * SA[a] - ux * CA[a], dy = fy * SA[a] - uy * CA[a], dz = fz * SA[a] - uz * CA[a];
             if (dy > -.15f) continue;
@@ -461,6 +461,7 @@ public final class Vehicle {
         Vehicle t = trailer; if (t == null) return; float ax = wx(0, HY, hitchZ()), ay = wy(0, HY, hitchZ()), az = wz(0, HY, hitchZ()), bx = t.wx(0, HY + .16f, t.tongueZ()), by = t.wy(0, HY + .16f, t.tongueZ()), bz = t.wz(0, HY + .16f, t.tongueZ());
         velAt(ax, ay, az, va); t.velAt(bx, by, bz, vb); join = Math.max(0, join - 1.2f * DT); float dx = bx - ax, dy = by - ay, dz = bz - az, d = (float) Math.sqrt(dx * dx + dy * dy + dz * dz) + 1e-6f, e = Math.max(0, d - join) / d; float so = Math.min(1, s.mass / 2000), k = 4.2e5f * so, c = 9500 * so; float fx = dx * e * k + (vb[0] - va[0]) * c, fy = dy * e * k + (vb[1] - va[1]) * c * .5f, fz = dz * e * k + (vb[2] - va[2]) * c; float f = (float) Math.sqrt(fx * fx + fy * fy + fz * fz), mx = 9e4f; if (join > .02f) mx = 2.2e4f; if (f > mx) { f = mx / f; fx *= f; fy *= f; fz *= f; }
         t.brake = handbrake ? 1 : brake * .8f;                              // the trailer brakes along, so it doesn't push the car round
+        if (t.s.push > 0 && drive == L4 && throttle > .1f && gearMode != 0 && t.m[7] * gearMode > .02f && Math.abs(speed()) < 6) { float g = t.s.push * throttle * (t.s.mass + t.cargo) * 9.81f * t.m[7]; t.ext(t.m[6] * g, t.m[7] * g, t.m[8] * g, t.p[0], t.p[1], t.p[2]); }      // helper motors in the hubs of the heavy trailers, in low range on climbs
         t.tug = .3f; force(fx, fy, fz, ax, ay, az); t.ext(-fx, -fy, -fz, bx, by, bz);
     }
     /** two bodies can't share a place */
@@ -469,7 +470,7 @@ public final class Vehicle {
         float zf = o.s.zBack + o.s.length - (o.passiveTrailer() ? 1.35f : 0), hw = o.s.width / 2; for (int i = 24; i < s.pts.length; i += 3) { float x = wx(s.pts[i], s.pts[i + 1], s.pts[i + 2]), y = wy(s.pts[i], s.pts[i + 1], s.pts[i + 2]), z = wz(s.pts[i], s.pts[i + 1], s.pts[i + 2]); float ex = x - o.p[0], ey = y - o.p[1], ez = z - o.p[2]; float lx = ex * o.m[0] + ey * o.m[1] + ez * o.m[2], ly = ex * o.m[3] + ey * o.m[4] + ez * o.m[5], lz = ex * o.m[6] + ey * o.m[7] + ez * o.m[8]; if (Math.abs(lx) > hw || lz > zf || lz < o.s.zBack || ly < o.s.belly || ly > o.s.height - .7f) continue;
             float a = hw - Math.abs(lx), b = Math.min(zf - lz, lz - o.s.zBack), nx, nz, pen; if (a < b) { nx = lx > 0 ? 1 : -1; nz = 0; pen = a; } else { nx = 0; nz = zf - lz < lz - o.s.zBack ? 1 : -1; pen = b; } float wxn = o.m[0] * nx + o.m[6] * nz, wyn = o.m[1] * nx + o.m[7] * nz, wzn = o.m[2] * nx + o.m[8] * nz; velAt(x, y, z, va); o.velAt(x, y, z, vb); float vn = (va[0] - vb[0]) * wxn + (va[1] - vb[1]) * wyn + (va[2] - vb[2]) * wzn, mm = Math.min(s.mass, o.s.mass), f = mm * 130 * Math.min(pen, .35f) - mm * 4 * Math.min(0, vn); ext(wxn * f, wyn * f, wzn * f, x, y, z); o.ext(-wxn * f, -wyn * f, -wzn * f, x, y, z); if (vn < -1.2f) { bang(-vn * .8f, x, y, z); o.bang(-vn * .8f, x, y, z); } }
     }
-    boolean passiveTrailer() { return s.id.equals("trailer"); }
+    boolean passiveTrailer() { return passive && s.id.startsWith("tr"); }
 
     private void winch(float dt) {
         if (!winchOn) { ropeF = 0; return; } anchor();

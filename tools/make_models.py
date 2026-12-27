@@ -1562,7 +1562,89 @@ def rocks():
                 t.append(r[0].z if r[0] is not None and r[0].z>-.3 else -9.)
         tops.append(t); bake(f'rock{v}')
     open(ROOT+'/assets/rocks.bin','wb').write(b''.join(struct.pack(f'<{RH*RH}f',*t) for t in tops))
-ALL=['suv','pickup','mini','short','wagon','heavy','comfy','grand','own','kit','trailer','lorry','props','yard','road','map','rocks']
+def ms_lights(b,w,z): both((w-.16,b-.02,z),(.22,.03,.10),'tail',.01); both((w-.42,b-.02,z),(.14,.03,.08),'amber',.01); [box((s*w,y,z),(.015,.09,.05),'amber',.004) for s in(-1,1) for y in(-1.6,.6)]
+def ms_neck(f,t,w,z):
+    """drawbar, jockey wheel and coupling, z the height of the bar"""
+    for s in(-1,1): tube([(s*w,f-.05,z),(s*.10,t-.35,.54)],.055,'yellow',8)
+    box((0,t-.25,.54),(.24,.55,.12),'yellow',.02); box((0,t-.02,.54),(.14,.24,.13),'steel',.03); cyl((.26,t-.75,.12),(.26,t-.75,.86),.032,'steel',8); cyl((.20,t-.75,.10),(.32,t-.75,.10),.10,'rubber',12); box((-.02,t-.95,.66),(.42,.30,.20),'black',.02)
+def ms_low():
+    # low deck between the wheels, coupling at the front; ground at 0, deck at .42
+    com=.62; f,b=2.05,-2.90; ms_neck(f,3.40,.66,.42)
+    box((0,(f+b)/2,.36),(1.70,f-b,.07),'steel',.01)
+    for y in np.linspace(b+.2,f-.2,13): box((0,y,.405),(1.60,.33,.03),'wood2',.005)
+    both((.86,(f+b)/2,.40),(.08,f-b,.16),'yellow',.01); box((0,f,.58),(1.76,.06,.44),'yellow',.01); box((0,b,.40),(1.80,.08,.18),'yellow',.01)
+    for s in(-1,1):
+        box((s*1.08,-.15,.79),(.40,2.05,.05),'black',.02); box((s*1.27,-.15,.72),(.03,2.05,.14),'black',.01); box((s*1.08,.90,.62),(.40,.05,.34),'black',.01); box((s*1.08,-1.20,.62),(.40,.05,.34),'black',.01)
+        box((s*.56,b-.10,.95),(.44,.07,1.05),'steel',.01); [box((s*.56,b-.15,.52+k*.17),(.44,.05,.04),'yellow',.004) for k in range(6)]
+        for y in(1.5,.6,-1.5,-2.5): box((s*.92,y,.44),(.05,.10,.07),'chrome',.01)
+    ms_lights(b-.02,.92,.34); return dict(R=.34,W=.34,rim=.19,style='steel',track=2.16,com=com)
+def ms_tan():
+    # flat deck over a close pair of axles; deck at .82
+    com=.62; f,b=2.30,-3.00; ms_neck(f,3.50,.70,.66)
+    box((0,(f+b)/2,.77),(2.16,f-b,.06),'steel',.01)
+    for y in np.linspace(b+.2,f-.2,14): box((0,y,.805),(2.04,.33,.03),'wood',.005)
+    both((1.06,(f+b)/2,.76),(.07,f-b,.15),'red',.01); box((0,f,1.12),(2.12,.06,.66),'red',.01); box((0,f,1.12),(1.7,.08,.40),'steel',.01); both((.45,(f+b)/2,.66),(.10,f-b,.16),'dark',.01); box((0,b,.76),(2.12,.06,.18),'red',.01)
+    for s in(-1,1):
+        for y in(1.7,.55,-.75,-2.2): box((s*1.08,y,1.10),(.06,.08,.62),'steel',.01)
+        box((s*.96,1.02,.45),(.34,.03,.40),'black',.01); box((s*.96,-1.12,.45),(.34,.03,.40),'black',.01); box((s*.80,1.6,.56),(.40,.60,.30),'black',.03)
+    ms_lights(b-.02,1.06,.66); return dict(R=.37,W=.34,rim=.21,style='steel',track=1.86,com=com)
+def ms_strap(y,w,h):
+    """a strap over the load"""
+    box((0,y,h+.012),(w*2+.03,.06,.012),'amber',.003); both((w+.012,y,h/2),(.012,.06,h),'amber',.003); both((w+.03,y,h*.42),(.05,.09,.16),'chrome',.01)
+def ms_gen():
+    box((0,0,.09),(1.30,2.90,.18),'black',.02); box((0,.05,.90),(1.24,2.70,1.42),'yellow',.05,seg=3); box((0,.05,1.64),(1.10,2.30,.06),'dark',.01)
+    for s in(-1,1):
+        [box((s*.625,-.75+k*.09,.95),(.02,.05,.90),'dark',0) for k in range(9)]; box((s*.625,.72,.98),(.02,.90,1.05),'steel',.01); box((s*.64,1.02,.98),(.03,.05,.20),'chrome',.008)
+    cyl((.35,-.8,1.6),(.35,-.8,2.02),.06,'steel',10); box((0,1.41,1.15),(.70,.03,.45),'dark',.01); [box((-.2+k*.2,1.43,1.22),(.08,.02,.08),('red','amber','silver')[k],.01) for k in range(3)]; ms_strap(-.95,.63,1.62); ms_strap(1.05,.63,1.62)
+def ms_digger():
+    for s in(-1,1):
+        prism([(1.35,.10),(1.52,.30),(1.40,.56),(-1.40,.56),(-1.52,.30),(-1.35,.10)],s*.52,s*.84,'rubber',.05); box((s*.68,0,.32),(.34,2.1,.22),'steel',.02); [cyl((s*.85,y,.26),(s*.87,y,.26),.11,'steel',10) for y in(-1.0,-.5,0,.5,1.0)]; [cyl((s*.85,y,.34),(s*.88,y,.34),.19,'yellow',12) for y in(-1.28,1.28)]
+        [box((s*.68,y,.585),(.33,.05,.05),'dark',0) for y in np.linspace(-1.3,1.3,14)]
+    cyl((0,0,.40),(0,0,.76),.42,'dark',18); prism([(.55,.76),(.60,1.05),(-1.05,1.52),(-1.42,1.40),(-1.50,.95),(-1.40,.76)],-.80,.80,'yellow',.05)
+    [box((-.815,-1.0+k*.09,1.06),(.02,.05,.32),'dark',0) for k in range(6)]; box((0,-1.49,1.05),(1.1,.05,.30),'black',.02); cyl((.45,-1.0,1.4),(.45,-1.0,1.78),.045,'steel',8)
+    prism([(.60,.95),(.62,1.55),(.38,2.18),(-.55,2.20),(-.60,.95)],.14,.78,'yellow',.05); prism([(.64,1.05),(.655,1.53),(.42,2.10),(.36,2.10),(.58,1.53),(.58,1.05)],.19,.73,'glass',.01)
+    for x in(.125,.795): prism([(.52,1.28),(.53,1.56),(.33,2.08),(-.46,2.10),(-.50,1.28)],x-.012,x+.012,'glass',.006)
+    prism([(.45,.95),(.55,1.28),(1.10,1.98),(1.42,2.02),(1.55,1.86),(1.22,1.62),(.85,.98)],-.36,-.10,'yellow',.03); prism([(1.52,2.05),(1.72,1.92),(1.98,.86),(1.86,.80),(1.40,1.80)],-.33,-.13,'yellow',.03)
+    cyl((-.23,.78,1.0),(-.23,1.15,1.52),.055,'chrome',10); cyl((-.23,1.0,2.10),(-.23,1.55,2.08),.055,'chrome',10); prism([(1.98,.95),(2.10,.62),(1.92,.24),(1.50,.20),(1.44,.34),(1.70,.52),(1.78,.86)],-.50,.04,'steel',.02); [box((-.46+k*.155,1.46,.24),(.06,.20,.05),'chrome',.01,(.25,0,0)) for k in range(4)]
+    for s in(-1,1): [cyl((s*.84,y,.52),(s*.94,y*1.35,.04),.018,'chrome',6) for y in(-1.3,1.2)]
+def ms_pipes():
+    for row,n in enumerate((4,3,2)):
+        for i in range(n):
+            x=(i-(n-1)/2)*.48; z=.30+row*.415; m=('rust','can2','rust')[row]; cyl((x,-2.75,z),(x,2.05,z),.225,m,14,cap=False); [cyl((x,y,z),(x,y+.03,z),.20,'dark',14) for y in(-2.74,2.0)]; [cyl((x,y,z),(x,y+.09,z),.24,'steel',14,cap=False) for y in(-2.75,1.96)]
+    [box((0,y,.04),(2.0,.14,.08),'wood',.005) for y in(-2.1,-.3,1.5)]
+    for y in(-1.8,.0,1.4): box((0,y,1.37),(.72,.06,.012),'amber',0); [cyl((s*.36,y,1.36),(s*.99,y,.45),.012,'amber',4) for s in(-1,1)]; [cyl((s*.99,y,.45),(s*1.0,y,0),.012,'amber',4) for s in(-1,1)]
+def ms_trunks():
+    R=random.Random(12)
+    for row,n in enumerate((4,3,2)):
+        for i in range(n): x=(i-(n-1)/2)*.49+R.uniform(-.015,.015); r=R.uniform(.215,.245); z=.24+row*.42; a,b=2.02-R.uniform(0,.12),-2.85+R.uniform(-.15,.1); cyl((x,a,z),(x,b,z),r,'wood2',12,r2=r*.93); cyl((x,a+.004,z),(x,a+.012,z),r*.90,'cut',12); cyl((x,b-.004,z),(x,b-.012,z),r*.84,'cut',12); [cyl((x+r*.8,y,z),(x+r*1.1,y+.05,z+.12),.03,'wood2',5) for y in(R.uniform(-2,1),)]
+    for y in(-1.7,.1,1.3): box((0,y,1.34),(.7,.06,.012),'amber',0); [cyl((s*.35,y,1.33),(s*1.0,y,.40),.012,'amber',4) for s in(-1,1)]
+def ms_tank():
+    box((0,-.1,.10),(1.30,3.3,.14),'black',.02); [prism([(y-.10,.12),(y+.10,.12),(y+.06,.62),(y-.06,.62)],-.62,.62,'steel',.01) for y in(-1.3,0,1.1)]
+    cyl((0,-1.75,.98),(0,1.55,.98),.72,'blue',26,bevel=.06); [cyl((0,y,.98),(0,y+.05,.98),.735,'steel',26) for y in(-1.35,-.05,1.12)]; cyl((0,-.1,1.66),(0,-.1,1.80),.24,'steel',16); box((0,-1.8,.45),(.14,.20,.14),'red',.02); cyl((0,-1.98,.45),(0,-1.80,.45),.07,'chrome',10); box((.726,-.1,1.0),(.02,.9,.34),'white',.01)
+def ms_trafo():
+    box((0,0,.10),(1.40,2.80,.20),'dark',.02); box((0,0,.85),(1.0,2.2,1.30),'can2',.03); box((0,0,1.54),(1.12,2.34,.08),'can2',.02)
+    for s in(-1,1): [box((s*.64,-.95+k*.19,.85),(.24,.05,1.05),'can2',.008) for k in range(11)]
+    for y in(-.7,0,.7): [cyl((0,y,1.56+k*.09),(0,y,1.61+k*.09),.12-.008*k,'red',12) for k in range(6)]; cyl((0,y,1.5),(0,y,2.16),.04,'chrome',8)
+    cyl((-.35,-.7,1.78),(-.35,.7,1.78),.14,'can2',12); box((.35,1.13,.95),(.24,.05,.24),'yellow',.01); ms_strap(-1.0,.80,1.60); ms_strap(.95,.80,1.60)
+def ms_stone():
+    R=random.Random(5)
+    for x,y,z in((-.42,1.0,.36),(.42,1.0,.36),(-.42,-.05,.36),(.42,-.05,.36),(-.42,-1.1,.36),(.42,-1.1,.36),(0,.5,.96),(0,-.6,.96)): box((x,y,z),(.80,1.0,.56),'stone',.035,(0,0,R.uniform(-.03,.03)),seg=3)
+    [box((0,y,.04),(1.6,.12,.08),'wood',.005) for y in(-1.35,-.8,-.3,.25,.75,1.25)]; ms_strap(.45,.82,1.24); ms_strap(-.65,.82,1.24)
+def ms_boat():
+    for y in(-1.4,.9): box((0,y,.10),(1.5,.16,.20),'wood2',.01); [box((s*.58,y,.36),(.10,.14,.44),'wood2',.01,(0,-s*.35,0)) for s in(-1,1)]
+    st=[(-2.75,.62,.30,1.12),(-1.4,.80,.20,1.08),(0,.84,.18,1.12),(1.1,.68,.22,1.24),(2.0,.36,.36,1.40),(2.45,.05,.72,1.52)]; n=7; v=[]
+    for y,w,k,t in st: v+=[(w*math.sin(a)**.75*(1 if s>0 else -1) if a>0 else 0,y,k+(t-k)*(1-math.cos(a))) for s,a in [(-1 if i<3 else 1,abs(i-3)/3*math.pi/2) for i in range(n)]]
+    add(v,[(i*n+j,i*n+j+1,(i+1)*n+j+1,(i+1)*n+j) for i in range(5) for j in range(n-1)]+[tuple(range(n))],'white',ang=50); add([(p[0]*.97,p[1],p[2]-.10) for i in range(6) for p in(v[i*n],v[i*n+n-1])],[(i*2,i*2+1,i*2+3,i*2+2) for i in range(5)],'wood')
+    for s in(0,n-1): tube([v[i*n+s] for i in range(6)],.04,'red',6)
+    box((0,-.3,1.42),(.92,1.25,.80),'white',.05,taper=(.85,.85)); box((0,.29,1.55),(.74,.05,.34),'glass',.01,(.12,0,0)); both((.445,-.3,1.55),(.03,.80,.30),'glass',.01,(0,-.09,0)); box((0,-.3,1.84),(.90,1.20,.05),'blue',.02); cyl((0,-.6,1.84),(0,-.6,2.5),.025,'steel',6); box((0,-2.85,.95),(.30,.26,.60),'black',.05)
+def ms_cont():
+    box((0,-.2,1.02),(2.0,4.1,2.0),'can',.03)
+    for y in np.linspace(-2.1,1.7,14): both((1.005,y,1.02),(.03,.13,1.75),'can',.006)
+    for x in(-.3,.3): box((x,-2.27,1.0),(.04,.05,1.8),'steel',.01)
+    both((.98,1.82,1.02),(.09,.09,2.04),'steel',.01); both((.98,-2.22,1.02),(.09,.09,2.04),'steel',.01); both((1.022,-.2,1.25),(.01,1.5,.5),'white',.002)
+MS=[ms_gen,ms_digger,ms_pipes,ms_trunks,ms_tank,ms_trafo,ms_stone,ms_boat,ms_cont]
+
+ALL=['suv','pickup','mini','short','wagon','heavy','comfy','grand','own','kit','trailer','lorry','heavies','props','yard','road','map','rocks']
 if __name__=='__main__':
     clear(); which=sys.argv[1:] or ALL
     for n,fn in(('suv',suv),('pickup',pickup),('mini',mini),('short',short),('wagon',wagon),('heavy',heavy),('comfy',comfy),('grand',grand),('own',own)):
@@ -1585,6 +1667,9 @@ if __name__=='__main__':
             a=TYRE[n]; wheel(a[0],a[1]*1.08,*a[2:],lugs=15,deep=.014); bake(n+'.mud')
     for n,fn in(('trailer',trailer),('lorry',lorry)):
         if n in which: d=fn(); bake(n+'.body',(0,0,d['com'])); wheel(d['R'],d['W'],d['rim'],d['style'],22); bake(n+'.wheel'); axle(d['track'],d['R'],0,False,False); bake(n+'.axleF',ao=False); axle(d['track'],d['R'],0,True,False); bake(n+'.axleR',ao=False)
+    if 'heavies' in which:
+        for n,fn in(('tr_low',ms_low),('tr_tan',ms_tan)): d=fn(); bake(n+'.body',(0,0,d['com'])); wheel(d['R'],d['W'],d['rim'],d['style'],22); bake(n+'.wheel'); axle(d['track'],d['R'],0,False,False); bake(n+'.axleF',ao=False); axle(d['track'],d['R'],0,True,False); bake(n+'.axleR',ao=False)
+        for fn in MS: fn(); bake(fn.__name__)
     if 'suv' in which: helm(); bake('helm')
     if 'yard' in which:
         for fn in(crates,logs,barrels,shed,container,tent,mast,pier): fn(); bake(fn.__name__)
