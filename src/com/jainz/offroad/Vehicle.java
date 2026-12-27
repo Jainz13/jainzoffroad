@@ -263,7 +263,7 @@ public final class Vehicle {
         }
         float N = (float) Math.sqrt(Fx * Fx + Fy * Fy + Fz * Fz); back[i] = -(Fx * m[6] + Fy * m[7] + Fz * m[8]);
         // what is being pulled runs on wide soft tyres in the tracks of the car ahead: half the push of soft ground against it is gone
-        if (tug > 0 && back[i] > 0) { float ease = -.5f * Math.min(1, soil.T * 14) * Math.min(0, Fx * fx + Fy * fy + Fz * fz); Fx += fx * ease; Fy += fy * ease; Fz += fz * ease; }
+        if (tug > 0 && back[i] > 0) { float ease = -.65f * Math.min(1, soil.T * 14) * Math.min(0, Fx * fx + Fy * fy + Fz * fz); Fx += fx * ease; Fy += fy * ease; Fz += fz * ease; }
         load[i] = N; dug[i] = dig; wheelMud[i] = soil.mud; wheelSnow[i] = soil.snow; wheelIce[i] = soil.ice; wheelWater[i] = Math.max(0, soil.water > 0 ? soil.waterY - (hyw - R) : 0); wheelSand[i] = soil.sand; wheelTar[i] = soil.packed;
         touch[i] = N > 40; tyreF[i] = 0;
         float I = s.wheelI + (drive == H2 && front ? 0 : gearI);
