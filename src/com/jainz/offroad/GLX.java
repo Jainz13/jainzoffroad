@@ -54,6 +54,9 @@ final class GLX {
     static Pixmap pix(String f) { Pixmap p = new Pixmap(Gdx.files.internal(f)); if (p.getFormat() != Pixmap.Format.RGBA8888) { Pixmap q = new Pixmap(p.getWidth(), p.getHeight(), Pixmap.Format.RGBA8888); q.setBlending(Pixmap.Blending.None); q.drawPixmap(p, 0, 0); p.dispose(); p = q; } return p; }
     static int image(String f, int min, int wrap) { Pixmap p = pix(f); ByteBuffer b = p.getPixels(); b.position(0); int t = tex2(GL30.GL_RGBA8, p.getWidth(), p.getHeight(), GL20.GL_RGBA, GL20.GL_UNSIGNED_BYTE, b, min, GL20.GL_LINEAR, wrap); p.dispose(); return t; }
 
+    /** tell the phone that these parts of the picture being drawn into are not needed any more, or not yet */
+    static void drop(int a, int b) { I1.clear(); I1.put(a); if (b != 0) I1.put(b); I1.flip(); g.glInvalidateFramebuffer(GL20.GL_FRAMEBUFFER, b != 0 ? 2 : 1, I1); }
+
     /** a picture that can be drawn into */
     static final class Target {
         int fbo, color, depth, w, h; 
@@ -70,6 +73,8 @@ final class GLX {
         }
         final boolean ok;
         void bind() { g.glBindFramebuffer(GL20.GL_FRAMEBUFFER, fbo); g.glViewport(0, 0, w, h); }
+        /** as bind, for a pass that paints every pixel: what was there need not be fetched back */
+        void fresh() { bind(); drop(GL20.GL_COLOR_ATTACHMENT0, 0); }
         void free() { g.glDeleteFramebuffer(fbo); if (color != 0) g.glDeleteTexture(color); if (depth != 0) g.glDeleteTexture(depth); }
     }
 

@@ -12,14 +12,14 @@ import java.util.*;
 /** Draws the world: shadows, lake mirror, scene, light in the air, blur, bloom, grading. */
 final class Renderer implements World.Listener {
     static final int TEX = GL20.GL_TEXTURE_2D, ARR = GL30.GL_TEXTURE_2D_ARRAY, CUBE = GL20.GL_TEXTURE_CUBE_MAP;
-    final GL30 g; final World w; Quality q; Env env; boolean hdr = true;
+    final GL30 g; final World w; Quality q; Env env; boolean hdr = true, small;
     // what to draw this frame, filled in by the game
     final float[] cam = new float[3], camDir = {0, 0, 1}, camUp = {0, 1, 0}; float fov = 60, time, dt = 1 / 60f, speed; boolean lampsOn = true, barOn, braking, reverse, noMotion; float snowHere, rain, wet, mist, flash; private float mistY = 20;
     Vehicle veh; float[] paint = {.5f, .1f, .04f}; float[] body = M4.id(); Particles parts; boolean hideBody; final ArrayList<float[]> flags = new ArrayList<float[]>();
 
     Prog pTer, pSky, pCube, pModel, pInst, pRock, pTree, pBill, pBake, pDep, pDepI, pDepT, pWater, pPart, pFlake, pRope, pVol, pAO, pDown, pUp, pMot, pFin, pFxaa;
     HashMap<String, Geo> models; int tHgt, tHgtF, tWin, tFar, tWL, tFine, tLug, tGA, tGN, tNoise, tBr, tCube, emptyVao; Target tImp;
-    Target scene, mot, fin, vol, ao, refl, sh0, sh1; Target[] bl; int W, H, outW, outH; float dynScale = 1;
+    Target scene, fin, vol, ao, refl, sh0, sh1; Target[] bl; int W, H, outW, outH; float dynScale = 1;
     float[] vp = M4.id(), ivp = M4.id(), pvp, sm0 = M4.id(), sm1 = M4.id(), svp0, svp1; float[] sh = new float[27]; float[] pl;
     float s1x = 1e9f, s1z; int s1age; int frame; int draws, tris;
 
@@ -43,12 +43,12 @@ final class Renderer implements World.Listener {
             case 0: {
                 while (g.glGetError() != 0) { /* errors from before us */ }
                 hdr = true;
-                Target t = new Target(8, 8, GL30.GL_RGBA16F, GL20.GL_RGBA, GL30.GL_HALF_FLOAT, true, GL30.GL_DEPTH_COMPONENT24, false); hdr = t.ok && !safe; t.free(); while (g.glGetError() != 0) { }
+                Target t = new Target(8, 8, GL30.GL_RGBA16F, GL20.GL_RGBA, GL30.GL_HALF_FLOAT, true, GL30.GL_DEPTH_COMPONENT24, false); hdr = t.ok && !safe; t.free(); if (hdr) { t = new Target(8, 8, GL30.GL_R11F_G11F_B10F, GL20.GL_RGB, GL30.GL_UNSIGNED_INT_10F_11F_11F_REV, true, 0, true); small = t.ok && g.glGetError() == 0; t.free(); } while (g.glGetError() != 0) { }
                 pSky = new Prog("sky", "full.vert", "skydraw.frag", true, "+sky.glsl"); pCube = new Prog("cube", "skycube.vert", "skycube.frag", true, "+sky.glsl"); pTer = new Prog("terrain", "terrain.vert", "terrain.frag", true);
                 pModel = new Prog("model", "model.vert", "model.frag", true, "SELF"); pInst = new Prog("props", "model.vert", "model.frag", true); pRock = new Prog("rock", "model.vert", "model.frag", true, "INST", "ROCK"); break; }
             case 1: pTree = new Prog("tree", "tree.vert", "tree.frag", true); pBake = new Prog("bake", "tree.vert", "tree.frag", true, "BAKE"); pBill = new Prog("bill", "bill.vert", "bill.frag", true); pDep = new Prog("depth", "model.vert", "depth.frag", false); pDepI = new Prog("depthI", "model.vert", "depth.frag", false, "INST"); pDepT = new Prog("depthT", "tree.vert", "depth.frag", false, "TREE");
                 pWater = opt("water", "terrain.vert", "water.frag", true, "WATER"); pPart = opt("part", "part.vert", "part.frag", true); pFlake = opt("flakes", "flakes.vert", "flakes.frag", true); pRope = opt("rope", "rope.vert", "rope.frag", true); break;
-            case 2: pVol = opt("vol", "full.vert", "vol.frag", true); pAO = opt("ao", "full.vert", "ssao.frag", false); pDown = new Prog("down", "full.vert", "down.frag", false); pUp = new Prog("up", "full.vert", "up.frag", false); pMot = opt("motion", "full.vert", "motion.frag", false); pFin = new Prog("final", "full.vert", "final.frag", false); pFxaa = new Prog("fxaa", "full.vert", "fxaa.frag", false); emptyVao = GLX.gen(3); break;
+            case 2: pVol = opt("vol", "full.vert", "vol.frag", true); pAO = opt("ao", "full.vert", "ssao.frag", false); pDown = new Prog("down", "full.vert", "down.frag", false); pUp = new Prog("up", "full.vert", "up.frag", false); pMot = opt("motion", "full.vert", "final.frag", false, "MOTION"); pFin = new Prog("final", "full.vert", "final.frag", false); pFxaa = new Prog("fxaa", "full.vert", "fxaa.frag", false); emptyVao = GLX.gen(3); break;
             case 3: maps(); break;
             case 4: tNoise = GLX.image("tex/noise.png", GL20.GL_LINEAR_MIPMAP_LINEAR, GL20.GL_REPEAT); tBr = GLX.image("tex/branch.png", GL20.GL_LINEAR_MIPMAP_LINEAR, GL20.GL_CLAMP_TO_EDGE); tGA = array("a"); break;
             case 5: tGN = array("n"); models = Models.load(Gdx.files.internal("models.bin").read(), false); tree = loadTrees(); break;
@@ -136,7 +136,7 @@ final class Renderer implements World.Listener {
     private void impostors() {
         tImp = new Target(2304, 512, GL30.GL_RGBA8, GL20.GL_RGBA, GL20.GL_UNSIGNED_BYTE, true, GL30.GL_DEPTH_COMPONENT24, true); tImp.bind(); g.glDisable(GL20.GL_BLEND); g.glDisable(GL20.GL_CULL_FACE); g.glEnable(GL20.GL_DEPTH_TEST); g.glDepthMask(true); g.glClearColor(0, 0, 0, 0); g.glClear(GL20.GL_COLOR_BUFFER_BIT | GL20.GL_DEPTH_BUFFER_BIT); pBake.use(); pBake.tex("uBr", 5, tBr); pBake.f("uClip", 0, 0, 0, 0); pBake.f("uFade", 1e6f, 2e6f);
         for (int i = 0; i < KINDS; i++) { nearBuf.clear(); nearBuf.put(new float[]{0, 0, 0, 1, 0, i}).flip(); g.glBindBuffer(GL20.GL_ARRAY_BUFFER, nearVbo); g.glBufferSubData(GL20.GL_ARRAY_BUFFER, 0, 24, nearBuf); Geo m = tree[i]; attr(m, nearVbo, 0); g.glViewport(i * 256, 0, 256, 512); pBake.m("uVP", M4.mul(M4.ortho(-BOX[i][0], BOX[i][0], BOX[i][1], BOX[i][2], -20, 20), M4.look(0, 0, 0, 0, 0, -1, 0, 1, 0))); g.glDrawElementsInstanced(GL20.GL_TRIANGLES, m.count, GL20.GL_UNSIGNED_INT, 0, 1); }
-        g.glBindTexture(TEX, tImp.color); g.glGenerateMipmap(TEX); g.glBindVertexArray(0);
+        GLX.drop(GL20.GL_DEPTH_ATTACHMENT, 0); g.glBindFramebuffer(GL20.GL_FRAMEBUFFER, 0); g.glActiveTexture(GL20.GL_TEXTURE0); g.glBindTexture(TEX, tImp.color); g.glGenerateMipmap(TEX); g.glBindVertexArray(0);
     }
 
     // =================================================================== settings
@@ -174,9 +174,9 @@ final class Renderer implements World.Listener {
 
     private void targets() {
         int ow = Gdx.graphics.getBackBufferWidth(), oh = Gdx.graphics.getBackBufferHeight(); float s = Math.min(1, q.scale / Math.min(ow, oh)) * dynScale; int nw = Math.round(ow * s / 2) * 2, nh = Math.round(oh * s / 2) * 2; outW = ow; outH = oh; if (nw == W && nh == H) return; W = nw; H = nh;
-        for (Target t : new Target[]{scene, mot, fin, vol, ao, refl}) if (t != null) t.free(); if (bl != null) for (Target t : bl) t.free();
-        int cf = hdr ? GL30.GL_RGBA16F : GL30.GL_RGBA8, ty = hdr ? GL30.GL_HALF_FLOAT : GL20.GL_UNSIGNED_BYTE, R = GL20.GL_RGBA; scene = new Target(W, H, cf, R, ty, true, GL30.GL_DEPTH_COMPONENT24, false); mot = q.motion > 0 && pMot != null ? new Target(W, H, cf, R, ty, true, 0, false) : null; fin = new Target(W, H, GL30.GL_RGBA8, R, GL20.GL_UNSIGNED_BYTE, true, 0, false); vol = new Target(W / 4, H / 4, cf, R, ty, true, 0, false); ao = q.ao > 0 && pAO != null ? new Target(W / 2, H / 2, GL30.GL_RGBA8, R, GL20.GL_UNSIGNED_BYTE, true, 0, false) : null; refl = q.reflect > 0 ? new Target(W / q.reflect, H / q.reflect, cf, R, ty, true, GL30.GL_DEPTH_COMPONENT24, true) : null;
-        bl = new Target[5]; for (int i = 0; i < 5; i++) bl[i] = new Target(W >> (i + 1), H >> (i + 1), cf, R, ty, true, 0, false); pvp = null;
+        for (Target t : new Target[]{scene, fin, vol, ao, refl}) if (t != null) t.free(); if (bl != null) for (Target t : bl) t.free();
+        int cf = hdr ? GL30.GL_RGBA16F : GL30.GL_RGBA8, ty = hdr ? GL30.GL_HALF_FLOAT : GL20.GL_UNSIGNED_BYTE, R = GL20.GL_RGBA; scene = new Target(W, H, cf, R, ty, true, GL30.GL_DEPTH_COMPONENT24, false); fin = new Target(W, H, GL30.GL_RGBA8, R, GL20.GL_UNSIGNED_BYTE, true, 0, false); int lf = small ? GL30.GL_R11F_G11F_B10F : cf, lr = small ? GL20.GL_RGB : R, lt = small ? GL30.GL_UNSIGNED_INT_10F_11F_11F_REV : ty; /* light without see-through needs half the memory */ vol = new Target(W / 4, H / 4, lf, lr, lt, true, 0, false); ao = q.ao > 0 && pAO != null ? new Target(W / 2, H / 2, GL30.GL_RGBA8, R, GL20.GL_UNSIGNED_BYTE, true, 0, false) : null; refl = q.reflect > 0 ? new Target(W / q.reflect, H / q.reflect, lf, lr, lt, true, GL20.GL_DEPTH_COMPONENT16, true) : null;
+        bl = new Target[5]; for (int i = 0; i < 5; i++) bl[i] = new Target(W >> (i + 1), H >> (i + 1), lf, lr, lt, true, 0, false); pvp = null;
         int e = g.glGetError(); if (e != 0 || !scene.ok || !fin.ok) throw new RuntimeException("picture buffers " + W + "x" + H + " error 0x" + Integer.toHexString(e) + " scene " + scene.ok + " final " + fin.ok);
     }
 
@@ -237,15 +237,17 @@ final class Renderer implements World.Listener {
         vehicles(); props(); treesNear(); treesFar(); terrain(0, 10, false); sky(); water(); rope(); particles(); flakes(); rainfall();
         // ---- light in the air
         g.glDisable(GL20.GL_DEPTH_TEST); g.glDepthMask(false); g.glDisable(GL20.GL_BLEND); g.glDisable(GL20.GL_CULL_FACE); g.glBindVertexArray(emptyVao);
-        vol.bind(); if (pVol == null || q.vol == 0) { g.glClearColor(0, 0, 0, 0); g.glClear(GL20.GL_COLOR_BUFFER_BIT); } else { common(pVol); pVol.tex("uDepth", 5, scene.depth); pVol.m("uIVP", ivp); pVol.f("uVolP", q.vol, env.volSun, lampsOn && veh != null ? env.volLamp : 0, frame % 16); tri(); }
-        if (ao != null) { ao.bind(); pAO.use(); pAO.tex("uDepth", 5, scene.depth); pAO.m("uIVP", ivp); pAO.f("uCam", cam[0], cam[1], cam[2]); pAO.f("uP", 1f / W, 1f / H, 1 / (float) Math.tan(Math.toRadians(fov / 2)) / 2, (float) H / W); tri(); }
-        int src = scene.color; if (mot != null) { mot.bind(); pMot.use(); pMot.tex("uT", 0, src); pMot.tex("uDepth", 5, scene.depth); pMot.m("uIVP", ivp); pMot.m("uPVP", pvp == null ? vp : pvp); pMot.f("uP", pvp == null || noMotion ? 0 : Math.min(1.2f, .0105f / Math.max(.004f, dt)), q.motion, .045f, 0); tri(); src = mot.color; }
+        vol.fresh(); if (pVol == null || q.vol == 0) { g.glClearColor(0, 0, 0, 0); g.glClear(GL20.GL_COLOR_BUFFER_BIT); } else { common(pVol); pVol.tex("uDepth", 5, scene.depth); pVol.m("uIVP", ivp); pVol.f("uVolP", q.vol, env.volSun, lampsOn && veh != null ? env.volLamp : 0, frame % 16); tri(); }
+        if (ao != null) { ao.fresh(); pAO.use(); pAO.tex("uDepth", 5, scene.depth); pAO.m("uIVP", ivp); pAO.f("uCam", cam[0], cam[1], cam[2]); pAO.f("uP", 1f / W, 1f / H, 1 / (float) Math.tan(Math.toRadians(fov / 2)) / 2, (float) H / W); tri(); }
+        int src = scene.color; boolean moves = q.motion > 0 && pMot != null && pvp != null && !noMotion && moved();
         // ---- bloom
-        pDown.use(); int in = src; int pw = W, ph = H; for (int i = 0; i < bl.length; i++) { bl[i].bind(); pDown.tex("uT", 0, in); pDown.f("uP", 1f / pw, 1f / ph, 1.15f / env.exposure, i == 0 ? 1 : 0); tri(); in = bl[i].color; pw = bl[i].w; ph = bl[i].h; }
+        pDown.use(); int in = src; int pw = W, ph = H; for (int i = 0; i < bl.length; i++) { bl[i].fresh(); pDown.tex("uT", 0, in); pDown.f("uP", 1f / pw, 1f / ph, 1.15f / env.exposure, i == 0 ? 1 : 0); tri(); in = bl[i].color; pw = bl[i].w; ph = bl[i].h; }
         pUp.use(); g.glEnable(GL20.GL_BLEND); g.glBlendFunc(GL20.GL_ONE, GL20.GL_ONE); for (int i = bl.length - 1; i > 0; i--) { bl[i - 1].bind(); pUp.tex("uT", 0, bl[i].color); pUp.f("uP", 1f / bl[i].w, 1f / bl[i].h, .82f, 0); tri(); } g.glDisable(GL20.GL_BLEND);
-        fin.bind(); pFin.use(); pFin.tex("uT", 0, src); pFin.tex("uBloom", 1, bl[0].color); pFin.tex("uVol", 2, vol.color); if (ao != null) pFin.tex("uAO", 3, ao.color); else pFin.tex("uAO", 3, bl[0].color); pFin.f("uP", env.exposure, .16f, .42f, time); pFin.f("uG", env.sat, env.contrast, env.warm, .022f); pFin.f("uS", noMotion ? 0 : Math.max(0, Math.min(1, (speed - 8) / 16f)), ao != null ? 1 : 0, 1f / vol.w, 1f / vol.h); tri();
-        g.glBindFramebuffer(GL20.GL_FRAMEBUFFER, 0); g.glViewport(0, 0, outW, outH); pFxaa.use(); pFxaa.tex("uT", 0, fin.color); pFxaa.f("uP", 1f / W, 1f / H, 0, 0); tri(); pvp = vp; g.glBindVertexArray(0); g.glActiveTexture(GL20.GL_TEXTURE0);
+        fin.fresh(); Prog pFin = this.pFin; if (moves) { pFin = pMot; pFin.use(); pFin.tex("uDepth", 5, scene.depth); pFin.m("uIVP", ivp); pFin.m("uPVP", pvp); pFin.f("uM", Math.min(1.2f, .0105f / Math.max(.004f, dt)), q.motion, .045f, 0); } pFin.use(); pFin.tex("uT", 0, src); pFin.tex("uBloom", 1, bl[0].color); pFin.tex("uVol", 2, vol.color); if (ao != null) pFin.tex("uAO", 3, ao.color); else pFin.tex("uAO", 3, bl[0].color); pFin.f("uP", env.exposure, .16f, .42f, time); pFin.f("uG", env.sat, env.contrast, env.warm, .022f); pFin.f("uS", noMotion ? 0 : Math.max(0, Math.min(1, (speed - 8) / 16f)), ao != null ? 1 : 0, 1f / vol.w, 1f / vol.h); tri();
+        g.glBindFramebuffer(GL20.GL_FRAMEBUFFER, 0); g.glViewport(0, 0, outW, outH); GLX.drop(0x1800, 0x1801); /* the screen: colour and depth */ pFxaa.use(); pFxaa.tex("uT", 0, fin.color); pFxaa.f("uP", 1f / W, 1f / H, 0, 0); tri(); pvp = vp; g.glBindVertexArray(0); g.glActiveTexture(GL20.GL_TEXTURE0);
     }
+    /** has the picture shifted enough since the last frame for any streaks? Looks at the corners and the middle, near and far. */
+    private boolean moved() { float str = Math.min(1.2f, .0105f / Math.max(.004f, dt)); for (int i = 0; i < 10; i++) { float x = i == 8 || i == 9 ? 0 : (i & 1) == 0 ? -1 : 1, y = i > 7 ? 0 : (i & 2) == 0 ? -1 : 1, z = i > 7 ? i == 8 ? .7f : 1 : (i & 4) == 0 ? .7f : 1; float a = ivp[0] * x + ivp[4] * y + ivp[8] * z + ivp[12], b = ivp[1] * x + ivp[5] * y + ivp[9] * z + ivp[13], c = ivp[2] * x + ivp[6] * y + ivp[10] * z + ivp[14], d = ivp[3] * x + ivp[7] * y + ivp[11] * z + ivp[15]; a /= d; b /= d; c /= d; float u = pvp[0] * a + pvp[4] * b + pvp[8] * c + pvp[12], v = pvp[1] * a + pvp[5] * b + pvp[9] * c + pvp[13], e = pvp[3] * a + pvp[7] * b + pvp[11] * c + pvp[15]; if (e < .01f || Math.abs(u / e - x) + Math.abs(v / e - y) > .0008f / str) return true; } return false; }
     private void tri() { g.glDrawArrays(GL20.GL_TRIANGLES, 0, 3); }
     private void draw(Geo m) { g.glBindVertexArray(m.vao); g.glDrawElements(GL20.GL_TRIANGLES, m.count, GL20.GL_UNSIGNED_INT, 0); draws++; tris += m.count / 3; }
 
@@ -345,7 +347,7 @@ final class Renderer implements World.Listener {
     private void mirror() {
         float lx = w.lakeX - cam[0], lz = w.lakeZ - cam[2]; if (lx * lx / (1000f * 1000) + lz * lz / (800f * 800) > 1 || !M4.sees(pl, w.lakeX - 620, w.lakeY - 1, w.lakeZ - 420, w.lakeX + 620, w.lakeY + 1, w.lakeZ + 420)) return;
         float y = w.lakeY; if (cam[1] < y + .05f) return; float[] R = M4.id(); R[5] = -1; R[13] = 2 * y; float[] keepPl = pl; rvp = M4.mul(vp, R); rc = new float[]{cam[0], 2 * y - cam[1], cam[2]}; pl = M4.planes(rvp); clip[0] = y - .03f; clip[1] = 1; clip[2] = 1; refl.bind(); g.glDepthMask(true); g.glClear(GL20.GL_DEPTH_BUFFER_BIT | GL20.GL_COLOR_BUFFER_BIT);
-        vehicles(); props(); upNear(); treesNear(); treesFar(); terrain(3, 10, true); sky(); g.glBindTexture(TEX, refl.color); g.glActiveTexture(GL20.GL_TEXTURE0); g.glBindTexture(TEX, refl.color); g.glGenerateMipmap(TEX); pl = keepPl; rvp = vp; rc = cam; clip[1] = 0; reflOn = true;
+        vehicles(); props(); upNear(); treesNear(); treesFar(); terrain(3, 10, true); sky(); GLX.drop(GL20.GL_DEPTH_ATTACHMENT, 0); g.glActiveTexture(GL20.GL_TEXTURE0); g.glBindTexture(TEX, refl.color); g.glGenerateMipmap(TEX); pl = keepPl; rvp = vp; rc = cam; clip[1] = 0; reflOn = true;
     }
 
     // ---- truck, cabin, rocks
