@@ -16,19 +16,22 @@ public final class Jobs {
 
     // ------------------------------------------------------------------ what is on offer
     private static final String[][] SMALL = {{"tool crates", "crates", "280"}, {"diesel drums", "barrels", "360"}, {"food crates", "crates", "220"}, {"machine parts", "crates", "340"}}, BIG = {{"a load of timber", "logs", "1250"}, {"drums of fuel", "barrels", "900"}, {"heavy crates", "crates", "1050"}};
+    /** what a kind of place sends out: names it goes by, a small load, a trailer load */
+    private static final String[][] STOCK = {{"camp cutting landing Sawmill", "cut boards", "crates", "320", "a load of timber", "logs", "1250"}, {"arm terraces Greenhouses", "fresh vegetables", "crates", "240", "sacks of grain", "crates", "950"}, {"Fish pier cove shore fishers bay", "boxes of fish", "crates", "260", "fish on ice", "crates", "900"}, {"fuel Highway", "diesel drums", "barrels", "360", "drums of fuel", "barrels", "900"}, {"Stone Quarry", "stone samples", "crates", "300", "paving stone", "crates", "1300"}, {"Pipe Drill Pump mine", "pipe fittings", "crates", "340", "drilling mud", "barrels", "1100"}, {"town port Harbour", "mail and parcels", "crates", "180", "shop goods", "crates", "850"}, {"Scrapyard", "used spare parts", "crates", "330", "scrap metal", "crates", "1200"}, {"Airstrip", "air mail", "crates", "160", "aircraft parts", "crates", "800"}};
+    private static String[] stock(World.Site a, boolean big, String[] other) { if (a.name.equals("Marsh camp") || a.name.equals("Dune camp")) return other; for (String[] t : STOCK) for (String k : t[0].split(" ")) if (a.name.contains(k)) return big ? new String[]{t[4], t[5], t[6]} : new String[]{t[1], t[2], t[3]}; return other; }
     /** five jobs around a place; the same list comes back for the same count and place */
     public void list(float x, float z) {
         ox = x; oz = z; offers.clear(); Random r = new Random(done * 7919L + 11); final float fx = x, fz = z; ArrayList<World.Site> s = new ArrayList<World.Site>(); for (World.Site a : w.sites) s.add(a); java.util.Collections.sort(s, new java.util.Comparator<World.Site>() { public int compare(World.Site a, World.Site b) { return Double.compare(Math.hypot(a.x - fx, a.z - fz), Math.hypot(b.x - fx, b.z - fz)); } });
         String[] cars = {"mini", "pickup", "suv"}; add(stuck(s.get(0), 250, 900, spec(cars[(done + 1) % 3]), r));
-        add(goods(s.get(0), s.get(1 + r.nextInt(3)), SMALL[r.nextInt(4)], false)); Job b = null; for (int i = 0; i < 9 && b == null; i++) b = goods(s.get(r.nextInt(3)), s.get(3 + r.nextInt(5)), BIG[r.nextInt(3)], true); add(b); b = null;
-        if (done % 2 == 0) { World.Site a = s.get(r.nextInt(3)); add(tow(a, garage(a), spec(cars[r.nextInt(3)]), r)); } else { for (int i = 0; i < 9 && b == null; i++) b = lost(s.get(r.nextInt(3)), s.get(2 + r.nextInt(4)), r); add(b); } add(stuck(s.get(1 + r.nextInt(3)), 300, 1500, Spec.lorry(), r));
+        add(goods(s.get(0), s.get(2 + r.nextInt(7)), stock(s.get(0), false, SMALL[r.nextInt(4)]), false)); Job b = null; for (int i = 0; i < 14 && b == null; i++) { World.Site f = s.get(r.nextInt(5)); b = goods(f, s.get(6 + r.nextInt(13)), stock(f, true, BIG[r.nextInt(3)]), true); } add(b); b = null;
+        if (done % 2 == 0) { World.Site a = s.get(r.nextInt(3)); add(tow(a, garage(a), spec(cars[r.nextInt(3)]), r)); } else { for (int i = 0; i < 14 && b == null; i++) b = lost(s.get(r.nextInt(3)), s.get(4 + r.nextInt(8)), r); add(b); } add(stuck(s.get(1 + r.nextInt(3)), 300, 1500, Spec.lorry(), r));
     }
     private void add(Job j) { if (j != null) offers.add(j); }
     static Spec spec(String id) { for (Spec s : Spec.all()) if (s.id.equals(id)) return s; return Spec.lorry(); }
     static String noun(Spec s) { return s.maker() == null ? s.name.toLowerCase(java.util.Locale.US) : Makers.full(s); }
     private World.Site garage(World.Site near) { return scratch.garage(near, w.sites); }
     private static int pay(float v) { return Math.round(v / 10) * 10; }
-    private static boolean rough(World.Site s) { return s.kind == 5; }
+    private static boolean rough(World.Site s) { return s.kind == 5 || s.kind == 7; }
     private Job goods(World.Site a, World.Site b, String[] g, boolean big) { if (a == b || big && (rough(a) || rough(b))) return null; Job j = new Job(); j.kind = GOODS; j.from = a; j.to = b; j.x = a.x; j.z = a.z; j.goods = g[0]; j.load = g[1]; j.mass = Float.parseFloat(g[2]); j.trailer = big; j.dist = scratch.between(a.x, a.z, b.x, b.z, big); if (big && j.dist > 7500) return null; j.pay = pay(60 + j.dist / 1000 * (big ? 150 : 90)); j.title = cap(g[0]) + " to " + b.name; j.text = "Pick up at " + a.name + (big ? ", on the trailer" : ""); return j; }
     private static String cap(String s) { if (s.startsWith("a load of ")) s = s.substring(10); return Character.toUpperCase(s.charAt(0)) + s.substring(1); }
     /** a point on a road some way from a place, with soft ground beside it */
