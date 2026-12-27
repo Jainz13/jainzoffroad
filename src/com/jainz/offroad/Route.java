@@ -9,6 +9,8 @@ public final class Route {
         for (int i = 0; i < w.roads.length; i++) for (int end = 0; end < 2; end++) { int a = end == 0 ? first[i] : first[i] + w.roads[i].length / 3 - 1; for (int j = 0; j < w.roads.length; j++) { if (j == i) continue; int b = -1; float bd = 45 * 45; for (int k = first[j]; k < first[j] + w.roads[j].length / 3; k++) { float d = sq(nx[k] - nx[a]) + sq(nz[k] - nz[a]); if (d < bd) { bd = d; b = k; } } if (b >= 0) { e[a].add(b); e[b].add(a); } } }
         to = new int[n][]; for (int i = 0; i < n; i++) { to[i] = new int[e[i].size()]; for (int k = 0; k < to[i].length; k++) to[i][k] = e[i].get(k); }
     }
+    /** a second traveller on the same roads */
+    public Route(Route o) { n = o.n; nx = o.nx; nz = o.nz; to = o.to; rk = o.rk; }
     private static float sq(float a) { return a * a; }
     private float len(int a, int b) { return (float) Math.sqrt(sq(nx[a] - nx[b]) + sq(nz[a] - nz[b])); }
     private int near(float x, float z) { int b = 0; float bd = 1e18f; for (int i = 0; i < n; i++) { float d = sq(nx[i] - x) + sq(nz[i] - z); if (d < bd) { bd = d; b = i; } } return b; }
@@ -24,15 +26,22 @@ public final class Route {
     public World.Site garage(World.Site from, World.Site[] all) { boolean k = heavy; heavy = true; float[] keep = real, d = field(near(from.x, from.z), null); real = keep; heavy = k; World.Site b = null; float bd = 1e9f; for (World.Site s : all) if (s.kind == 1 && s != from) { float v = d[near(s.x, s.z)]; if (v < bd) { bd = v; b = s; } } return b; }
     /** turn a heading round if the way to b leads the other way */
     public float facing(float yaw, float ax, float az, float bx, float bz) { float[] keep = real; int[] nx2 = new int[n]; field(near(bx, bz), nx2); real = keep; int a = near(ax, az), g = 0; int b = a; while (nx2[b] >= 0 && g++ < 4) b = nx2[b]; if (b == a) return yaw; return (float) (Math.sin(yaw) * (nx[b] - nx[a]) + Math.cos(yaw) * (nz[b] - nz[a])) < 0 ? yaw + (float) Math.PI : yaw; }
-    public void target(float x, float z) { tx = x; tz = z; next = new int[n]; D = field(near(x, z), next); on = true; }
+    private float end; // metres from the last road point to the target
+    public void target(float x, float z) { tx = x; tz = z; next = new int[n]; int b = near(x, z); D = field(b, next); end = (float) Math.hypot(nx[b] - x, nz[b] - z); on = true; }
     /** out: x and z of a point to head for, metres left */
     public void guide(float x, float z, float[] out) { guide(x, z, out, 38); }
     public void guide(float x, float z, float[] out, float ah) {
         float s = (float) Math.hypot(tx - x, tz - z); if (s < Math.min(60, ah * 1.6f)) { out[0] = tx; out[1] = tz; out[2] = s; return; }
-        int b = best(x, z); out[2] = Math.max(s, (float) Math.hypot(nx[b] - x, nz[b] - z) + real[b]); int g = 0; while (next[b] >= 0 && g++ < 400 && sq(nx[b] - x) + sq(nz[b] - z) < ah * ah) b = next[b]; out[0] = nx[b]; out[1] = nz[b]; if (next[b] < 0 && sq(nx[b] - x) + sq(nz[b] - z) < ah * ah) { out[0] = tx; out[1] = tz; }
+        int b = best(x, z); out[2] = Math.max(s, (float) Math.hypot(nx[b] - x, nz[b] - z) + real[b] + end); int g = 0; while (next[b] >= 0 && g++ < 400 && sq(nx[b] - x) + sq(nz[b] - z) < ah * ah) b = next[b]; out[0] = nx[b]; out[1] = nz[b]; if (next[b] < 0 && sq(nx[b] - x) + sq(nz[b] - z) < ah * ah) { out[0] = tx; out[1] = tz; }
     }
     private int best(float x, float z) { int b = 0; float bd = 1e18f; for (int i = 0; i < n; i++) { float d = (float) Math.sqrt(sq(nx[i] - x) + sq(nz[i] - z)) * (heavy ? 40 : 6) + D[i]; if (d < bd) { bd = d; b = i; } } return b; }
     /** points of the way for the map */
     public float[] line(float x, float z) { int b = best(x, z); ArrayList<Float> o = new ArrayList<Float>(); o.add(x); o.add(z); for (int g = 0; b >= 0 && g < n; g++, b = next[b]) { if (g % 3 == 0 || next[b] < 0) { o.add(nx[b]); o.add(nz[b]); } } o.add(tx); o.add(tz); float[] r = new float[o.size()]; for (int i = 0; i < r.length; i++) r[i] = o.get(i); return r; }
+    /** room that trail() may need */
+    public int size() { return 2 * n + 6; }
+    /** the way from here to the target as x and z pairs, written into o without making garbage; returns how many numbers */
+    public int trail(float x, float z, float[] o) { if (!on) return 0; int b = best(x, z), k = 0; o[k++] = x; o[k++] = z; for (int g = 0; b >= 0 && g < n; g++, b = next[b]) { o[k++] = nx[b]; o[k++] = nz[b]; } o[k++] = tx; o[k++] = tz; return k; }
+    /** the closest point of any road */
+    public void road(float x, float z, float[] o) { int b = near(x, z); o[0] = nx[b]; o[1] = nz[b]; }
     public boolean joined() { for (float d : field(0, null)) if (d > 1e8f) return false; return true; }
 }
