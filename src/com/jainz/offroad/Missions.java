@@ -3,9 +3,9 @@ package com.jainz.offroad;
 public final class Missions {
     /** title, from, to, load model, weight, trailer (l low-loader, t flatbed), height of its middle over the deck, difficulty, pay, vehicle for it, advice, text; s at the end: there is a short rough way too */
     static final String[][] LIST = {
-        {"Hay farm wants a digger", "Stone yard", "Hay farm", "ms_digger", "1800", "l", ".75", "1", "420", "Any big 4x4", "4H", "The digger is needed for one hole. Nobody will say what the hole is for."},
-        {"Water for the marsh", "South cutting", "Marsh camp", "ms_tank", "2000", "l", ".90", "2", "700", "Yamaneko", "4L in the wet", "They live in a swamp and ran out of water. Please don't laugh until you are back."},
-        {"Stone for the harbour wall", "Quarry", "Harbour", "ms_stone", "3000", "t", ".55", "2", "980", "Yamaneko", "4L on climbs", "The sea keeps taking the wall away. We keep bringing it back. This is called a budget."},
+        {"Hay farm wants a digger", "Stone yard", "Hay farm", "ms_digger", "1800", "l", ".75", "1", "420", "Any big 4x4", "4H", "The digger is needed for one hole. Nobody will say what the hole is for.", "s"},
+        {"Water for the marsh", "South cutting", "Marsh camp", "ms_tank", "2000", "l", ".90", "2", "700", "Yamaneko", "4L in the wet", "They live in a swamp and ran out of water. Please don't laugh until you are back.", "s"},
+        {"Stone for the harbour wall", "Quarry", "Harbour", "ms_stone", "3000", "t", ".55", "2", "980", "Yamaneko", "4L on climbs", "The sea keeps taking the wall away. We keep bringing it back. This is called a budget.", "s"},
         {"Timber down the mountain", "Log landing", "Market town", "ms_trunks", "2800", "t", ".65", "3", "1100", "Yamaneko", "Low gear downhill", "Nine tree trunks that have waited eighty years to roll downhill. Don't help them."},
         {"Pipes across the dunes", "Pipe yard", "Drill site", "ms_pipes", "2600", "t", ".65", "3", "1050", "Yamaneko", "Low tyre pressure, 4L", "The drill site ordered pipes. Then more pipes. We think they have started to collect them."},
         {"A boat for the lake", "East port", "Lakeside", "ms_boat", "1600", "l", ".95", "3", "1000", "Yamaneko", "Winter tyres", "The lake is frozen. The buyer knows. He says the boat was a very good price."},
