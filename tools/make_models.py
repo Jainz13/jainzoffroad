@@ -463,7 +463,7 @@ def ji_slot(b,a,z0,z1,mat='silver',lift=0):
 def ji_gap(fn,n0,p): 
     """panel gaps: thin dark lines through the given points"""
     for (a,b),(c,d) in zip(p,p[1:]):
-        L=math.hypot(c-a,d-b); x,y=-(d-b)/L*.0042,(c-a)/L*.0042; ji_on(fn,n0,[(a-x,b-y),(c-x,d-y),(c+x,d+y),(a+x,b+y)],-.004,.0030,'dark',max(1,int(L/.075)),1)
+        L=math.hypot(c-a,d-b); x,y=-(d-b)/L*.0042,(c-a)/L*.0042; ji_on(fn,n0,[(a-x,b-y),(c-x,d-y),(c+x,d+y),(a+x,b+y)],-.004,.0045,'dark',max(1,int(L/.075)),1)
 def ji_door(b,y0,y1,z0,z1,hinge=.05,h=None,mat='paint',cap=None):
     """gaps round a door and its handle in a shallow cup"""
     for k in(1,-1):
@@ -487,13 +487,13 @@ def ji_rim(style,W,rim):
     if style=='ji_claw':      # pickup: six split claws and a bolted ring
         ji_spokes(12,W,'ji_gun',.055,r,.016,.020,.26,.36,.14,0,.18); ji_spokes(6,W,'ji_gun',.05,rim*.62,.030,.040,.24,.25,.12)
         cyl((.37*W,0,0),(.42*W,0,0),rim+.004,'ji_gun',28,rim-.004,cap=False)
-        for i in range(12): t=2*math.pi*(i+.5)/12; c,s=(rim-.002)*math.cos(t),(rim-.002)*math.sin(t); cyl((.40*W,c,s),(.455*W,c,s),.009,'chrome',6)
+        for i in range(9): t=2*math.pi*(i+.5)/9; c,s=(rim-.002)*math.cos(t),(rim-.002)*math.sin(t); cyl((.40*W,c,s),(.455*W,c,s),.009,'chrome',6)
     elif style=='ji_daisy':   # mini: eight round petals of pressed steel
         cyl((-.02*W,0,0),(.02*W,0,0),rim*.93,'dark',24); ji_spokes(8,W,'rimw',.05,r,.020,.040,.30,.24,.16,0,0,.006); cyl((.12*W,0,0),(.30*W,0,0),rim*.52,'rimw',20,rim*.40)
     elif style=='ji_rally':   # short: ten straight spokes in gold
         ji_spokes(10,W,'ji_gold',.045,r,.013,.019,.27,.37,.13,0,0)
     else:                     # comfy: a fan of swept blades
-        ji_spokes(9,W,'rim',.045,r,.016,.034,.25,.38,.10,.42); ji_spokes(9,W,'ji_gun',.045,r,.012,.022,.17,.30,.08,.42,.5)
+        ji_spokes(9,W,'silver',.045,r,.016,.034,.25,.38,.10,.42); ji_spokes(9,W,'ji_gun',.045,r,.012,.022,.17,.30,.08,.42,.5)
 
 def pickup():
     """double-cab pickup: tall on black flares, lamp hoop over an open bed"""
@@ -514,7 +514,7 @@ def pickup():
     both((.66,B,.89),(.24,.86,.26),'black',.03)
     # tailgate with the maker's name pressed across it
     G=lambda x,z:Vector((x,bb-.012-.022*math.sin(math.pi*ji_c((z-.72)/.46))-.010*(1-(x/.70)**2),z))
-    ji_on(G,RY,ji_r(-.695,.695,.715,1.185),-.075,0,'paint',8,5,.012,2); ji_on(G,RY,ji_r(-.56,.56,.865,1.020),-.01,.004,'black',8,1,.003); ji_text('JITSUBISHI',G,RY,0,.942,.92,'silver',.013,1.05); box((0,bb-.045,1.115),(.24,.030,.055),'black',.010); ji_frog(G,RY,-.60,1.10,.045)
+    ji_on(G,RY,ji_r(-.695,.695,.715,1.185),-.075,0,'paint',8,5,.012,2); ji_on(G,RY,ji_r(-.56,.56,.865,1.020),-.01,.005,'black',8,3); ji_text('JITSUBISHI',G,RY,0,.942,.92,'white',.014,1.05); box((0,bb-.045,1.115),(.24,.030,.055),'black',.010); ji_frog(G,RY,-.60,1.10,.045)
     for k in(1,-1):
         T=lambda x,z,k=k:Vector((k*x,bb-.004-.02*(1-((x-.70)/.16)**2*.9),z)); ji_on(T,RY,ji_r(.712,.852,.75,1.165),-.05,.004,'black',2,1,.010); ji_on(T,RY,ji_r(.728,.838,1.01,1.145),0,.018,'tail',2,1,.006); ji_on(T,RY,ji_r(.728,.838,.905,.995),0,.016,'amber',2,1,.006); ji_on(T,RY,ji_r(.728,.838,.80,.89),0,.016,'rev',2,1,.006)
     # cab
@@ -532,11 +532,11 @@ def pickup():
     # snorkel, on the skin of the wing
     tube([(-.875,1.00,1.13),(-.905,.86,1.17),(-.885,.66,1.27),(-.755,.10,1.80)],.034,'black',9); box((-.75,.09,1.885),(.10,.13,.15),'black',.03); box((-.873,1.02,1.12),(.05,.22,.10),'black',.02)
     # hoop with lamps, spare, cans and a tool box in the bed
-    for y in(-1.0,-1.16): tube([(-.70,y,.80),(-.70,y+.02,1.50),(-.54,y+.03,1.70),(.54,y+.03,1.70),(.70,y+.02,1.50),(.70,y,.80)],.030,'black',10)
-    for s in(1,-1): tube([(s*.70,-1.14,1.52),(s*.70,-1.95,1.19)],.026,'black',9); ball((s*.70,-1.95,1.19),.034,'black',8)
+    for y in(-1.0,-1.16): tube([(-.70,y,.80),(-.70,y+.02,1.50),(-.54,y+.03,1.70),(.54,y+.03,1.70),(.70,y+.02,1.50),(.70,y,.80)],.030,'black',7)
+    for s in(1,-1): tube([(s*.70,-1.14,1.52),(s*.70,-1.95,1.19)],.026,'black',7); ball((s*.70,-1.95,1.19),.034,'black',8)
     for x in(-.42,-.14,.14,.42): cyl((x,-1.02,1.80),(x,-.95,1.80),.070,'black',16,.086); cyl((x,-.95,1.80),(x,-.942,1.80),.076,'bar',16,.066)
     box((-.52,-1.42,.98),(.18,.36,.44),'can',.03); box((-.31,-1.42,.98),(.18,.36,.44),'red',.03); box((.42,-2.45,.93),(.62,.42,.30),'steel',.02); box((-.42,-2.42,.87),(.55,.5,.18),'tarp',.05)
-    for k in(1,-1): tube([(k*.88,.66,.56),(k*.95,.50,.47),(k*.95,-.66,.47),(k*.88,-.82,.56)],.034,'black',9)
+    for k in(1,-1): tube([(k*.88,.66,.56),(k*.95,.50,.47),(k*.95,-.66,.47),(k*.88,-.82,.56)],.034,'black',7)
     both((.77,B-.62,.52),(.25,.018,.27),'rubber',.004); both((.77,F-.63,.50),(.22,.018,.20),'rubber',.004)
     ji_flare(b,F,r,top,z0,.105,.120,'black'); ji_flare(b,B,r,top,z0,.105,.120,'black')
     both((.42,-.3,.55),(.09,4.7,.12),'dark',.01); under(F,B,.62,-1,(-.72,-2.72),.42)
@@ -564,7 +564,7 @@ def mini():
     # tail: letters on the bumper, the spare wears a cover
     R_=ji_bumper([(-1.62,.50),(-1.765,.51),(-1.790,.56),(-1.780,.68),(-1.62,.70)],.755,.06,'black',.020); ji_text('JITSUBISHI',R_,RY,0,.612,.66,'white',.007,1.0)
     for k in(1,-1): g=lambda x,z,k=k:b.tail(k*x,z); ji_on(g,RY,ji_r(.535,.675,.735,1.005),-.01,.012,'black',2,2,.008); ji_disc(g,RY,.605,.945,.050,.050,.0,.026,'tail',14); ji_disc(g,RY,.605,.845,.038,.038,.0,.024,'amber',12); ji_disc(g,RY,.605,.770,.028,.028,.0,.022,'rev',10)
-    c=(.0,.985); q=lambda x,z:Vector((x,-1.888+.03*(x*x+(z-c[1])**2)/.1,z)); cyl((0,-1.67,c[1]),(0,-1.72,c[1]),.10,'black',12); cyl((0,-1.70,c[1]),(0,-1.862,c[1]),.350,'black',30,.350,.02); ji_disc(q,RY,0,c[1],.318,.318,-.03,.004,'paint',30); ji_frog(q,RY,0,c[1]-.02,.185)
+    c=(.0,.985); q=lambda x,z:Vector((x,-1.862,z)); cyl((0,-1.67,c[1]),(0,-1.72,c[1]),.10,'black',12); cyl((0,-1.70,c[1]),(0,-1.862,c[1]),.350,'black',30,.350,.02); ji_disc(q,RY,0,c[1],.318,.318,-.01,.007,'paint',30); ji_frog(q,RY,0,c[1]-.02,.175)
     LAY[0]='fine'; box((.45,-1.690,1.02),(.10,.03,.035),'black',.01,seg=1); hook(.36,-1.78,.50,'red',-1); LAY[0]='body'
     ji_mirror(.835,.42,1.150,.72,(.15,.09,.14),'white')
     for k in(1,-1): ji_on(b.side(k),SX(k),ji_r(-.62,.50,.565,.655),-.01,.022,'black',4,1,.008)
@@ -597,7 +597,7 @@ def short():
     inside('short',.735,f0,b0,.62,1.17,w1-.01,tz,f1,b1,'leather',[(-.16,2),(-.55,'bench')],[(.50,-.56)],dx=.34,rear=(-.86,b0+.08,top+.05))
     ji_roof(tz,f1,b1,w1,.080,.095,.080,'black',(.035,.03),.024)
     # wing on two feet
-    W_=lambda x,y,z:(x,y+.10*(abs(x)/.70)**2.2,z-.030*(abs(x)/.70)**2.2); prism([(b1+.02,tz+.125),(b1-.02,tz+.142),(b1-.22,tz+.150),(b1-.26,tz+.140),(b1-.20,tz+.122)],-.70,.70,'paint',.010,W_,2,xs=8); both((.42,b1-.03,tz+.085),(.035,.15,.10),'black',.010,(.15,0,0),seg=1); box((0,b1-.262,tz+.140),(.34,.012,.014),'tail',.003,seg=1)
+    W_=lambda x,y,z:(x,y+.10*(abs(x)/.70)**2.2,z-.030*(abs(x)/.70)**2.2); prism([(b1+.02,tz+.082),(b1-.02,tz+.100),(b1-.20,tz+.112),(b1-.24,tz+.100),(b1-.18,tz+.080)],-.66,.66,'paint',.010,W_,2,xs=8); both((.42,b1-.03,tz+.055),(.035,.15,.08),'black',.010,(.15,0,0),seg=1); box((0,b1-.242,tz+.100),(.34,.012,.014),'tail',.003,seg=1)
     # face
     ji_slot(b,.300,.925,.965,'red'); ji_lamp(b.front,[(.350,.845),(.735,.905),(.770,1.000),(.350,.965)],r=.034); ji_frog(b.front,FY,0,1.018,.050)
     N=ji_bumper([(1.80,.47),(2.03,.49),(2.090,.56),(2.085,.72),(2.00,.835),(1.80,.85)],.865,.27,'paint',.026,.06); ji_mouth(N,[(-.40,.535),(.40,.535),(.52,.765),(-.52,.765)],3,True,'black')
@@ -606,7 +606,7 @@ def short():
         cyl((k*.215,2.075,.800),(k*.215,2.135,.800),.070,'black',18,.092); cyl((k*.215,2.135,.800),(k*.215,2.143,.800),.084,'bar',18,.072); box((k*.215,2.07,.745),(.03,.05,.08),'steel',.004,seg=1)
     prism([(1.84,.40),(2.04,.47),(1.86,.51),(1.60,.42)],-.46,.46,'silver',.01); LAY[0]='fine'; hook(.44,2.04,.47); LAY[0]='body'
     # tail: name across the door, swept lamps that point up and out
-    G=b.tail; ji_on(G,RY,ji_r(-.62,.62,.845,.965),-.01,.008,'black',8,1,.004); ji_text('JITSUBISHI',G,RY,0,.905,.98,'silver',.016,1.0); ji_frog(G,RY,0,1.055,.046)
+    G=b.tail; ji_on(G,RY,ji_r(-.62,.62,.845,.965),-.01,.008,'black',8,1,.004); ji_text('JITSUBISHI',G,RY,0,.905,.98,'white',.016,1.0); ji_frog(G,RY,0,1.055,.046)
     for k in(1,-1):
         g=lambda x,z,k=k:b.tail(k*x,z); ji_on(g,RY,[(.645,.790),(.790,.830),(.800,1.085),(.560,1.010)],-.02,.010,'black',3,3,.006); ji_on(g,RY,[(.665,.955),(.785,.980),(.785,1.060),(.590,1.000)],0,.028,'tail',3,1,.005); ji_on(g,RY,[(.672,.885),(.785,.905),(.785,.960),(.670,.935)],0,.026,'amber',2,1,.004); ji_on(g,RY,[(.672,.820),(.785,.850),(.785,.890),(.672,.868)],0,.026,'rev',2,1,.004)
     R_=ji_bumper([(-1.80,.52),(-1.985,.53),(-2.010,.59),(-1.995,.71),(-1.80,.76)],.855,.16,'paint',.026); ji_on(R_,RY,ji_r(-.58,.58,.555,.660),-.01,.010,'black',8,1,.004); box((0,-2.022,.608),(.32,.010,.085),'steel',.004,seg=1); [cyl((.50+d,-1.80,.515),(.50+d,-2.030,.515),.040,'chrome',14,.044) for d in(-.05,.05)]
@@ -744,7 +744,7 @@ def comfy():
     # tail: one thin lamp across, the name under it
     G=b.tail; ji_on(G,RY,ji_r(-.86,.86,.955,1.050),-.02,.008,'black',12,1,.005); ji_on(G,RY,ji_r(-.84,.84,.995,1.032),0,.020,'tail',12,1,.004)
     for k in(1,-1): g=lambda x,z,k=k:b.tail(k*x,z); ji_on(g,RY,ji_r(.66,.84,.965,.990),0,.018,'amber',3,1,.003); ji_on(g,RY,ji_r(.46,.64,.965,.990),0,.018,'rev',2,1,.003)
-    ji_text('JITSUBISHI',G,RY,0,.885,.86,'chrome',.008,.95); ji_frog(G,RY,0,1.095,.040); box((0,-2.385,.79),(.36,.014,.09),'steel',.004,seg=1)
+    ji_text('JITSUBISHI',G,RY,0,.885,.86,'white',.008,.95); ji_frog(G,RY,0,1.095,.040); box((0,-2.385,.79),(.36,.014,.09),'steel',.004,seg=1)
     R_=ji_bumper([(-2.24,.44),(-2.41,.46),(-2.440,.54),(-2.425,.67),(-2.24,.72)],.905,.24,'paint',.028); ji_on(R_,RY,ji_r(-.70,.70,.475,.590),-.01,.010,'black',10,1,.005); ji_on(R_,RY,ji_r(-.66,.66,.490,.506),0,.020,'silver',8,1,.004); both((.56,-2.40,.530),(.16,.06,.050),'chrome',.016)
     LAY[0]='fine'; [ji_gap(G,RY,[(k*.70,1.11),(k*.72,.95),(k*.70,.74)]) for k in(1,-1)]; hook(.46,2.22,.41); hook(.40,-2.42,.44,'red',-1)
     LAY[0]='body'; ji_mirror(.995,.56,1.255,.87,(.18,.11,.135),'paint'); ji_on(b.side(-1),SX(-1),ji_r(-1.86,-1.72,1.055,1.135),-.002,.004,'dark',1,1)
