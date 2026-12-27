@@ -7,6 +7,9 @@ uniform float uTime; uniform vec4 uBlob; uniform vec4 uBlobD; // soft contact sh
 uniform int uQ;
 bool plain; // Low only: far ground takes its average roughness instead of the full lookup
 void lay(float i,vec2 uv,vec2 dx,vec2 dy,out mediump vec4 a,out mediump vec4 n){a=textureGrad(uGA,vec3(uv,i),dx,dy);n=plain?textureLod(uGN,vec3(uv,i),7.):textureGrad(uGN,vec3(uv,i),dx,dy);a.rgb*=a.rgb;}
+// one of the ground pictures, w metres wide: shifted from patch to patch so no repeat shows, and near the wheels moved by its own height
+vec2 hop,par; vec2 pp,ddx,ddy;
+void ground(float i,float k,out mediump vec4 a,out mediump vec4 n){vec2 uv=pp*k+hop,dx=ddx*k,dy=ddy*k;if(par.x!=0.)uv+=par*k*(textureGrad(uGA,vec3(uv,i),dx,dy).a-.7);lay(i,uv,dx,dy,a,n);}
 void main(){
   if(uClip.y>.5&&(vP.y-uClip.x)*uClip.z<0.) discard;
   vec2 p=vP.xz; float dist=length(vP-uCam); plain=uQ<1&&dist>45.;
@@ -25,26 +28,35 @@ void main(){
   vec4 nz=texture(uNoise,p*.021),n2=texture(uNoise,p*.13); float slope=1.-1./sqrt(1.+dot(bn,bn));
   vec2 dx=dFdx(p),dy=dFdy(p);
   // ---- what the ground is made of, built up from the bottom
+  pp=p;ddx=dx;ddy=dy;par=vec2(0.);hop=vec2(0.);float close=uQ>0?1.-smoothstep(7.,17.,dist):0.;
+  float patchId=floor(nz.a*8.+(hash12(gl_FragCoord.xy)-.5)*.35);hop=patchId*vec2(.37,.61);
+  if(close>0.){vec3 v=normalize(uCam-vP);par=-v.xz/max(v.y,.3)*.055*close;}
   mediump vec4 a,n; mediump vec3 alb; mediump vec3 dt; mediump float rough,mao,wet=0.;
-  lay(5.,p*.36,dx*.36,dy*.36,a,n); alb=a.rgb; dt=vec3(n.xy*2.-1.,a.a); rough=n.z; mao=n.w;
+  ground(5.,.36,a,n); alb=a.rgb; dt=vec3(n.xy*2.-1.,a.a); rough=n.z; mao=n.w;
   // big soft patches keep wide fields from looking tiled
   float big=texture(uNoise,p*.0031).a;
   float wg=smoothstep(.25,.62,grass+(nz.g-.5)*.55-tar);
-  if(wg>.01){mediump vec4 a2,n1;lay(7.,p*.40,dx*.40,dy*.40,a2,n1);vec3 gc=a2.rgb*mix(vec3(1.25,1.02,.62),vec3(.70,.92,.62),smoothstep(.35,.65,big*.7+nz.b*.3));alb=mix(alb,gc,wg);dt=mix(dt,vec3(n1.xy*2.-1.,a2.a),wg);rough=mix(rough,n1.z,wg);mao=mix(mao,n1.w,wg);}
+  if(wg>.01){mediump vec4 a2,n1;ground(7.,.40,a2,n1);vec3 gc=a2.rgb*mix(vec3(1.25,1.02,.62),vec3(.70,.92,.62),smoothstep(.35,.65,big*.7+nz.b*.3));alb=mix(alb,gc,wg);dt=mix(dt,vec3(n1.xy*2.-1.,a2.a),wg);rough=mix(rough,n1.z,wg);mao=mix(mao,n1.w,wg);}
+  float wood=uQ>0&&dist<220.?texture(uFar,vec3((p+2.)/8192.,3.)).b*(1.-pack):0.,wl=smoothstep(.16,.48,wood+(nz.g-.5)*.5)*(1.-tar)*(1.-.5*wg)*.9;
+  if(wl>.01){mediump vec4 a2,n1;ground(9.,.45,a2,n1);alb=mix(alb,a2.rgb*mix(.75,1.15,nz.b),wl);dt=mix(dt,vec3(n1.xy*2.-1.,a2.a),wl);rough=mix(rough,n1.z,wl);mao=mix(mao,n1.w,wl);}
   float wa=smoothstep(.22,.60,sand+(nz.r-.5)*.45);
-  if(wa>.01){mediump vec4 a2,n1;float cv=clamp(max(churn*1.2,pack),0.,1.);lay(6.,p*.21,dx*.21,dy*.21,a2,n1);vec3 sc=a2.rgb*mix(.86,1.12,big)*mix(vec3(1.),vec3(.88,.86,.84),cv);alb=mix(alb,sc,wa);dt=mix(dt,vec3((n1.xy*2.-1.)*(1.-cv*.8),a2.a),wa);rough=mix(rough,n1.z,wa);mao=mix(mao,mix(n1.w,1.,cv),wa);}
-  float wp=pack*(1.-tar)*(1.-.75*sand); if(wp>.05){mediump vec4 a2,n1;lay(5.,p*.52,dx*.52,dy*.52,a2,n1);vec3 gv=a2.rgb*.55+vec3(.105,.092,.078)*(.7+.6*a2.a);alb=mix(alb,gv,wp);dt=mix(dt,vec3(n1.xy*2.-1.,a2.a),wp);rough=mix(rough,.88,wp);mao=mix(mao,n1.w,wp);}
+  if(wa>.01){mediump vec4 a2,n1;float cv=clamp(max(churn*1.2,pack),0.,1.);vec2 hp=hop;hop=patchId*vec2(.5,-1./11.);ground(6.,.21,a2,n1);hop=hp;vec3 sc=a2.rgb*mix(.86,1.12,big)*mix(vec3(1.),vec3(.88,.86,.84),cv);alb=mix(alb,sc,wa);dt=mix(dt,vec3((n1.xy*2.-1.)*(1.-cv*.8),a2.a),wa);rough=mix(rough,n1.z,wa);mao=mix(mao,mix(n1.w,1.,cv),wa);}
+  float pan=uQ>0?wa*smoothstep(.60,.68,big+(nz.r-.5)*.15)*(1.-smoothstep(.01,.05,slope))*(1.-churn)*(1.-pack):0.; // clay flats between the dunes
+  if(pan>.01){mediump vec4 a2,n1;ground(11.,.24,a2,n1);alb=mix(alb,a2.rgb*vec3(1.25,1.15,1.),pan);dt=mix(dt,vec3(n1.xy*2.-1.,a2.a),pan);rough=mix(rough,n1.z,pan);mao=mix(mao,n1.w,pan);}
+  float wp=pack*(1.-tar)*(1.-.75*sand); if(wp>.05){mediump vec4 a2,n1;ground(10.,.50,a2,n1);vec3 gv=a2.rgb*.80+vec3(.045,.038,.030);alb=mix(alb,gv,wp);dt=mix(dt,vec3(n1.xy*2.-1.,a2.a),wp);rough=mix(rough,.88,wp);mao=mix(mao,n1.w,wp);}
   float wt=smoothstep(.35,.62,tar);
   if(wt>.01){mediump vec4 a2,n1;lay(8.,p*.30,dx*.30,dy*.30,a2,n1);vec3 tc=a2.rgb*mix(.75,1.2,nz.b);float sd=(E.g-.5)*16.,wear=smoothstep(.34,.60,n2.g*.6+nz.r*.4)*ww;float ln=(1.-smoothstep(.055,.095,abs(abs(sd)-3.05)))+(1.-smoothstep(.055,.095,abs(sd)));tc=mix(tc,vec3(.42,.41,.38),clamp(ln,0.,1.)*wear*.8*(1.-smoothstep(60.,160.,dist)));tc*=1.-.22*(1.-smoothstep(.2,.8,abs(abs(sd)-1.5)));alb=mix(alb,tc,wt);dt=mix(dt,vec3(n1.xy*2.-1.,a2.a),wt);rough=mix(rough,n1.z,wt);mao=mix(mao,n1.w,wt);}
   float wm=smoothstep(.12,.55,mud+(nz.r-.5)*.5)*(1.-.9*wt);
-  if(wm>.01){mediump vec4 a2,n1;lay(2.,p*.30,dx*.30,dy*.30,a2,n1); wet=clamp(thaw*.7+churn*.6+(.45-a2.a)*1.2,0.,1.)*wm; alb=mix(alb,a2.rgb*(1.-.35*wet),wm);dt=mix(dt,vec3(n1.xy*2.-1.,a2.a),wm);rough=mix(rough,n1.z-.45*wet,wm);mao=mix(mao,n1.w,wm);}
+  if(wm>.01){mediump vec4 a2,n1;ground(2.,.30,a2,n1); float crk=uQ>0?(1.-smoothstep(.12,.34,thaw+churn*.6+uWx.y))*smoothstep(.45,.6,nz.b*.5+nz.a*.5):0.; if(crk>.01){mediump vec4 a3,n3;ground(11.,.30,a3,n3);a2=mix(a2,vec4(a3.rgb*.62,.6+.4*a3.a),crk);n1=mix(n1,n3,crk);} wet=clamp(thaw*.7+churn*.6+(.45-a2.a)*1.2,0.,1.)*wm; alb=mix(alb,a2.rgb*(1.-.35*wet),wm);dt=mix(dt,vec3(n1.xy*2.-1.,a2.a),wm);rough=mix(rough,n1.z-.45*wet,wm);mao=mix(mao,n1.w,wm);}
+  float gr=uQ>0?smoothstep(.05,.24,rock+slope*.35+(nz.r-.5)*.22)*(1.-tar)*(1.-pack):0.; // loose stones around rock and below steep ground
+  if(gr>.01&&dist<260.){mediump vec4 a2,n1;ground(10.,.38,a2,n1);a2.rgb=mix(a2.rgb,a2.rgb*vec3(1.55,1.12,.72),wa);alb=mix(alb,a2.rgb,gr);dt=mix(dt,vec3(n1.xy*2.-1.,a2.a),gr);rough=mix(rough,n1.z,gr);mao=mix(mao,n1.w,gr);wet*=1.-gr;}
   float wr=smoothstep(.25,.6,rock+slope*.8+(nz.g-.5)*.4);
-  if(wr>.01){mediump vec4 a2,n1;vec3 an=abs(N);vec2 q=an.x>an.z?vec2(p.y,vP.y):vec2(p.x,vP.y);vec2 ru=mix(p,q,step(.5,slope*2.))*.22;lay(3.,ru,dFdx(ru),dFdy(ru),a2,n1);alb=mix(alb,a2.rgb,wr);dt=mix(dt,vec3(n1.xy*2.-1.,a2.a),wr);rough=mix(rough,n1.z,wr);mao=mix(mao,n1.w,wr);wet*=1.-wr;}
+  if(wr>.01){mediump vec4 a2,n1;vec3 an=abs(N);vec2 q=an.x>an.z?vec2(p.y,vP.y):vec2(p.x,vP.y);vec2 ru=mix(p,q,step(.5,slope*2.))*.22;lay(3.,ru,dFdx(ru),dFdy(ru),a2,n1);alb=mix(alb,mix(a2.rgb,dot(a2.rgb,vec3(.34))*mix(vec3(2.6,1.6,.95),vec3(3.1,2.2,1.4),smoothstep(.4,.6,texture(uNoise,vec2(vP.y*.05,.3)).r)),smoothstep(.12,.5,sand)),wr);dt=mix(dt,vec3(n1.xy*2.-1.,a2.a),wr);rough=mix(rough,n1.z,wr);mao=mix(mao,n1.w,wr);wet*=1.-wr;}
   float grit=n2.r*.6+nz.b*.4;
   float left=snow*(1.-.55*churn); float ws=smoothstep(.012,.075,left+(grit-.5)*.085-max(0.,a.a-.6)*.03); ws*=1.-ice*(1.-smoothstep(.02,.09,snow+(grit-.55)*.12));
   float sss=0.; float hard=clamp(max(pack*.95,churn*1.25),0.,1.);
-  if(ws>.01){mediump vec4 a0,n0,a1,n1;lay(0.,p*.25,dx*.25,dy*.25,a0,n0);
-    if(hard>.02){lay(1.,p*.55,dx*.55,dy*.55,a1,n1);a0=mix(a0,a1,hard);n0=mix(n0,n1,hard*.8);a0.rgb*=mix(vec3(1.),vec3(.86,.85,.84),hard*smoothstep(.2,.02,snow));}
+  if(ws>.01){mediump vec4 a0,n0,a1,n1;ground(0.,.25,a0,n0);
+    if(hard>.02){ground(1.,.55,a1,n1);a0=mix(a0,a1,hard);n0=mix(n0,n1,hard*.8);a0.rgb*=mix(vec3(1.),vec3(.86,.85,.84),hard*smoothstep(.2,.02,snow));}
     // low ground stains the snow
     a0.rgb=mix(a0.rgb,a0.rgb*vec3(.62,.50,.38),clamp(thaw*1.4+mud*.8,0.,.75)*hard);
     alb=mix(alb,a0.rgb,ws);dt=mix(dt,vec3(n0.xy*2.-1.,a0.a),ws);rough=mix(rough,n0.z,ws);mao=mix(mao,mix(1.,n0.w,.6),ws);sss=ws*(1.-.45*hard);wet*=1.-ws;}
@@ -56,7 +68,7 @@ void main(){
     alb=mix(alb,c,wi);rough=mix(rough,clamp(n1.z*.55+scr*.35+snow*2.,.05,.8),wi);dt=mix(dt,vec3((n1.xy*2.-1.)*.35,.5),wi);mao=mix(mao,1.,wi);}
   // ---- surface direction with texture detail
   float df=1.-smoothstep(30.,140.,dist)*.75;
-  N=normalize(vec3(nb.x+dt.x*.55*df,1.,nb.y+dt.y*.55*df));
+  float dk=(.55+.40*close)*df;N=normalize(vec3(nb.x+dt.x*dk,1.,nb.y+dt.y*dk));
   // forest seen from far away
   float wf=smoothstep(.12,.5,forest+(n2.a-.5)*.3+(nz.r-.5)*.5)*.85; if(wf>.01){vec3 fc=mix(mix(vec3(.030,.050,.028),vec3(.17,.095,.022),smoothstep(.5,.75,big)*.6),vec3(.16,.20,.23),clamp(snow*4.,0.,1.));alb=mix(alb,fc,wf);sss*=1.-wf;rough=mix(rough,.95,wf);ao*=1.-.25*wf;}
   ao*=mix(1.,mao,df); ao*=1.-.35*clamp(-conv,0.,1.); ao*=1.-lug*.28;

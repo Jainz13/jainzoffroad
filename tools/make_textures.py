@@ -5,29 +5,32 @@ from PIL import Image, ImageDraw, ImageFont, ImageFilter
 from scipy import ndimage as ndi
 from scipy.spatial import cKDTree
 ROOT=os.path.dirname(os.path.dirname(os.path.abspath(__file__))); OUT=ROOT+'/assets/tex/'; os.makedirs(OUT,exist_ok=True)
-S=512
-def spec(lo,hi,beta,seed):
-    """repeating noise with energy between lo and hi waves per tile"""
-    r=np.random.default_rng(seed); f=np.fft.fft2(r.standard_normal((S,S))); k=np.hypot(*np.meshgrid(np.fft.fftfreq(S)*S,np.fft.fftfreq(S)*S))
+S=1024; F=S//512   # pixels across one ground picture; lengths below are written for 512
+def spec(lo,hi,beta,seed,ax=1,ay=1):
+    """repeating noise with energy between lo and hi waves per tile; ax, ay stretch it"""
+    if hi>=200: hi*=F
+    r=np.random.default_rng(seed); f=np.fft.fft2(r.standard_normal((S,S))); k=np.hypot(*np.meshgrid(np.fft.fftfreq(S)*S*ax,np.fft.fftfreq(S)*S*ay))
     w=np.where((k>=lo)&(k<=hi),1/np.maximum(k,1)**beta,0); n=np.real(np.fft.ifft2(f*w)); return (n/n.std()).astype(np.float32)
 def cells(n,seed):
     r=np.random.default_rng(seed); p=r.random((n,2))*S; q=np.concatenate([p+[a*S,b*S] for a in(-1,0,1) for b in(-1,0,1)]); t=cKDTree(q); y,x=np.mgrid[0:S,0:S]
-    d,i=t.query(np.stack([y.ravel(),x.ravel()],1),k=2); return d[:,0].reshape(S,S),d[:,1].reshape(S,S),(i[:,0]%n).reshape(S,S)
+    d,i=t.query(np.stack([y.ravel(),x.ravel()],1),k=2,workers=-1); d/=F; return d[:,0].reshape(S,S),d[:,1].reshape(S,S),(i[:,0]%n).reshape(S,S)
 def blur(a,s): return ndi.gaussian_filter(a,s,mode='wrap')
+def gb(a,s): return blur(a,s*F)
 def ss(a,b,v): t=np.clip((v-a)/(b-a),0,1); return t*t*(3-2*t)
 def rgb(*c): return np.array(c,np.float32)
 def mix(a,b,t): return a*(1-t[...,None])+b*t[...,None]
 def layer(i,alb,h,rough,strength,ao=None):
-    """albedo is linear light; stored with gamma"""
+    """albedo is linear light; stored with gamma. Three small jpg files: colour; slope and height; roughness and hollows"""
+    strength*=F
     gx=(np.roll(h,-1,1)-np.roll(h,1,1))*strength; gy=(np.roll(h,-1,0)-np.roll(h,1,0))*strength
     l=np.sqrt(gx*gx+gy*gy+1); hn=(h-h.min())/(h.max()-h.min())
-    if ao is None: ao=np.clip(1+(h-blur(h,6))*.5/max(h.std(),1e-6)*.35,.35,1)
-    a=np.concatenate([np.clip(alb,0,1)**(1/2.2),hn[...,None]],-1); n=np.stack([-gx/l*.5+.5,-gy/l*.5+.5,np.clip(rough,0,1),ao],-1)
-    Image.fromarray((a*255+.5).astype(np.uint8),'RGBA').save(OUT+f'g{i}a.png'); Image.fromarray((n*255+.5).astype(np.uint8),'RGBA').save(OUT+f'g{i}n.png')
+    if ao is None: ao=np.clip(1+(h-gb(h,6))*.5/max(h.std(),1e-6)*.35,.35,1)
+    for k,q,v in(('a',88,np.clip(alb,0,1)**(1/2.2)),('n',84,np.stack([-gx/l*.5+.5,-gy/l*.5+.5,hn],-1)),('m',80,np.stack([np.clip(rough,0,1),ao,ao*0+.5],-1))): Image.fromarray((np.clip(v,0,1)*255+.5).astype(np.uint8),'RGB').save(OUT+f'g{i}{k}.jpg',quality=q,subsampling=0 if k!='a' else 2)
 def ground():
+    global S,F
     one=np.ones((S,S,3),np.float32)
     # 0 fresh snow: soft wind texture with grains
-    h=spec(2,14,1.2,1)*.55+spec(10,60,1.0,2)*.22+spec(90,250,.2,3)*.10
+    cr=spec(3,60,1.25,61,.45,1.9); h=spec(2,14,1.2,1)*.38+np.minimum(cr,.55)*.62+spec(10,60,1.0,2)*.14+spec(90,250,.2,3)*.10   # wind crust: long low ridges with a sharp lee
     layer(0,one*rgb(.86,.90,.96)*(1+.02*spec(3,40,.8,4))[...,None],h,.62+.05*spec(30,200,.3,5),.55)
     # 1 pressed snow: crumbly plates, a little dirty
     d1,d2,i=cells(900,6); cr=ss(0,3.5,d2-d1); h=cr*.6+spec(5,40,1,7)*.35+spec(60,250,.2,8)*.12
@@ -37,7 +40,7 @@ def ground():
     c=mix(one*rgb(.115,.072,.040),one*rgb(.045,.028,.017),w)*(1+.12*spec(8,120,.7,13))[...,None]; layer(2,c,np.maximum(h,-1.0),.78-.52*w,1.5)
     # 3 rock: layered, cracked
     r1=1-np.abs(spec(2,20,1.4,14)); r2=1-np.abs(spec(8,60,1.2,15)); d1,d2,i=cells(38,16); ck=ss(0,5,d2-d1+2*spec(10,60,1,17)); h=r1*.7+r2*.35+ck*.6+spec(60,250,.4,18)*.10
-    g=np.random.default_rng(1).random(38)[i]*.3+.85; c=(one*rgb(.215,.205,.20))*(g*(1+.13*spec(4,90,.8,19)))[...,None]; c=mix(c,one*rgb(.28,.24,.19),ss(.6,1.8,spec(3,16,1,20))*.5); c*=(.45+.55*ck)[...,None]; layer(3,c,h,.80+.05*spec(20,200,.4,21),1.6)
+    g=np.random.default_rng(1).random(38)[i]*.3+.85; h-=.35*(ss(.0,1.2,np.abs(spec(2,30,1.2,62,.35,2.2)))<.10)*1.; c=(one*rgb(.215,.205,.20))*(g*(1+.13*spec(4,90,.8,19)))[...,None]; c=mix(c,one*rgb(.28,.24,.19),ss(.6,1.8,spec(3,16,1,20))*.5); c*=(.45+.55*ck)[...,None]; layer(3,c,h,.80+.05*spec(20,200,.4,21),1.6)
     # 4 lake ice: clear dark blue, white cracks, frozen bubbles
     def cracks(n,seed,wd,wob): d1,d2,_=cells(n,seed); return np.exp(-np.maximum(d2-d1+wob*spec(6,40,1,seed+50),0)/wd)
     keep=ss(-.6,.5,spec(1,6,1.2,29)); c1=cracks(7,22,1.6,1.2)*keep; c2=cracks(24,23,1.0,.8)*.55*ss(-.2,.8,spec(1,8,1.2,24)); c3=cracks(90,24,.8,.5)*.16; ck=np.clip(c1+c2+c3,0,1); cl=ss(-.4,1.8,spec(1,8,1.3,25))
@@ -45,30 +48,49 @@ def ground():
     c=mix(one*rgb(.020,.055,.075),one*rgb(.10,.19,.23),cl*.8); c=mix(c,one*rgb(.55,.68,.74),np.clip(ck*.75,0,1)); c=mix(c,one*rgb(.45,.58,.65),bub*.55)
     layer(4,c,-ck*.4+spec(4,40,1.2,27)*.06,.07+.33*ck+.15*cl*.5+.1*bub,.55,np.ones((S,S)))
     # 5 frozen earth with needles and small stones
-    d1,d2,i=cells(1500,28); rr=2+np.random.default_rng(5).random(1500)[i]*4; st=ss(rr,rr-2.5,d1); tone=np.random.default_rng(6).random(1500)[i]
-    im=Image.new('L',(S*2,S*2),0); dr=ImageDraw.Draw(im); R=random.Random(4)
+    d1,d2,i=cells(1500,28); d1=d1+.7*spec(12,70,1,80); rr=2+np.random.default_rng(5).random(1500)[i]*4; st=ss(rr,rr-2.5,d1); tone=np.random.default_rng(6).random(1500)[i]
+    M=1024*F; im=Image.new('L',(M,M),0); dr=ImageDraw.Draw(im); R=random.Random(4)
     for _ in range(5200):
-        x,y,a=R.random()*S*2,R.random()*S*2,R.random()*6.28; l=R.uniform(8,26)
-        for ox in(-S*2,0,S*2):
-            for oy in(-S*2,0,S*2):
-                if -40<x+ox<S*2+40 and -40<y+oy<S*2+40: dr.line([x+ox,y+oy,x+ox+l*math.cos(a),y+oy+l*math.sin(a)],fill=R.randint(90,255),width=2)
+        x,y,a=R.random()*M,R.random()*M,R.random()*6.28; l=R.uniform(8,26)*F
+        for ox in(-M,0,M):
+            for oy in(-M,0,M):
+                if -40*F<x+ox<M+40*F and -40*F<y+oy<M+40*F: dr.line([x+ox,y+oy,x+ox+l*math.cos(a),y+oy+l*math.sin(a)],fill=R.randint(90,255),width=2*F)
     nd=np.asarray(im.resize((S,S),Image.LANCZOS),np.float32)/255; h=st*1.0+spec(4,40,1,30)*.5+nd*.5+spec(60,250,.3,31)*.12
     c=one*rgb(.075,.052,.034)*(1+.2*spec(4,80,.7,32))[...,None]; c=mix(c,one*rgb(.20,.115,.055),nd*.7); c=mix(c,(one*rgb(.21,.20,.19))*(.6+.7*tone)[...,None],st); layer(5,c,h,.88-.1*st,1.1)
     # 6 sand: wind ripples
     y,x=np.mgrid[0:S,0:S]/S*2*np.pi; rp=np.sin(y*22+x*4+spec(1,6,1.3,40)*1.5+spec(4,16,1.2,41)*.5); h=(rp*.5+.5)**1.4*1.1+spec(6,50,1,42)*.18+spec(90,250,.1,43)*.10
     c=mix(one*rgb(.40,.255,.125),one*rgb(.52,.35,.185),np.clip(h/1.3+.05*spec(100,250,0,44),0,1)); layer(6,c,h,.86+.04*spec(60,250,.2,45),.62)
     # 7 autumn grass: blades over earth
-    im=Image.new('RGB',(S*2,S*2),(30,24,14)); dr=ImageDraw.Draw(im); R=random.Random(14)
-    for k in range(17000):
-        x0,y0=R.random()*S*2,R.random()*S*2; a=R.gauss(-1.57,.75); l=R.uniform(12,44); t=k/17000; g=R.random(); col=(int((52+58*g)*(.45+.75*t)),int((56+38*g)*(.45+.75*t)),int((22+18*g)*(.45+.75*t)))
-        for ox in(-S*2,0,S*2):
-            for oy in(-S*2,0,S*2):
-                if -50<x0+ox<S*2+50 and -50<y0+oy<S*2+50: dr.line([x0+ox,y0+oy,x0+ox+l*math.cos(a),y0+oy+l*math.sin(a)],fill=col,width=R.choice([2,3,4]))
+    im=Image.new('RGB',(M,M),(30,24,14)); dr=ImageDraw.Draw(im); R=random.Random(14)
+    for k in range(26000):
+        x0,y0=R.random()*M,R.random()*M; a=R.gauss(-1.57,.75); l=R.uniform(12,44)*F; t=k/26000; g=R.random(); col=(int((52+58*g)*(.45+.75*t)),int((56+38*g)*(.45+.75*t)),int((22+18*g)*(.45+.75*t)))
+        for ox in(-M,0,M):
+            for oy in(-M,0,M):
+                if -50*F<x0+ox<M+50*F and -50*F<y0+oy<M+50*F: dr.line([x0+ox,y0+oy,x0+ox+l*math.cos(a),y0+oy+l*math.sin(a)],fill=col,width=R.choice([3,4,5,6]))
     a=np.asarray(im.resize((S,S),Image.LANCZOS),np.float32)/255; lum=a.mean(-1); layer(7,a**2.2*1.15,lum*6+spec(4,30,1,46)*.25,np.full((S,S),.85),.9)
     # 8 old asphalt: stones in tar, patches and cracks
-    d1,d2,i=cells(5200,47); tn=np.random.default_rng(8).random(5200)[i]; st=ss(3.6,1.6,d1); h=st*.8+spec(3,30,1,48)*.2; c=mix(one*rgb(.040,.040,.043),(one*rgb(.125,.122,.118))*(.55+.8*tn)[...,None],st); d1,d2,i=cells(9,49); ck=np.exp(-np.maximum(d2-d1+1.4*spec(8,60,1,51),0)/1.3)*ss(-.3,.6,spec(1,6,1.2,52)); c=mix(c,one*rgb(.012,.012,.012),ck*.9); c*=(1+.10*spec(1,10,1.2,53))[...,None]; layer(8,c,h-ck*1.2,.74-.10*st+.0*ck,.8)
+    d1,d2,i=cells(5200,47); d1=d1+.4*spec(20,110,1,81); tn=np.random.default_rng(8).random(5200)[i]; st=ss(3.6,1.6,d1); h=st*.8+spec(3,30,1,48)*.2; c=mix(one*rgb(.040,.040,.043),(one*rgb(.125,.122,.118))*(.55+.8*tn)[...,None],st); d1,d2,i=cells(9,49); ck=np.exp(-np.maximum(d2-d1+1.4*spec(8,60,1,51),0)/1.3)*ss(-.3,.6,spec(1,6,1.2,52)); c=mix(c,one*rgb(.012,.012,.012),ck*.9); c*=(1+.10*spec(1,10,1.2,53))[...,None]; layer(8,c,h-ck*1.2,.74-.10*st+.0*ck,.8)
+    # 9 leaf litter: fallen leaves over needles and earth
+    im=Image.new('RGB',(M,M),(38,28,18)); hi=Image.new('L',(M,M),0); dr=ImageDraw.Draw(im); dh=ImageDraw.Draw(hi); R=random.Random(24)
+    for k in range(7000):
+        t=k/7000; x0,y0,a=R.random()*M,R.random()*M,R.random()*6.28; twig=k%9==0; l=(R.uniform(16,60) if twig else R.uniform(7,15))*F; w=l*R.uniform(.28,.42); b=.42+.7*t; g=R.random(); col=(78,62,48) if twig else [(150,96,34),(118,66,26),(92,58,34),(168,120,48),(104,40,22),(84,78,40)][int(g*5.99)]; col=tuple(int(c*b*R.uniform(.8,1.1)) for c in col); c,d=math.cos(a),math.sin(a)
+        P=[(0,0),(l,.3*w),(l*1.02,.2*w),(0,-2*F)] if twig else [(-l,0),(-l*.45,w*.8),(l*.2,w),(l*.75,w*.45),(l*1.1,0),(l*.75,-w*.5),(l*.2,-w*.9),(-l*.45,-w*.8)]
+        for ox in(-M,0,M):
+            for oy in(-M,0,M):
+                if -70*F<x0+ox<M+70*F and -70*F<y0+oy<M+70*F:
+                    q=[(x0+ox+u*c-v*d,y0+oy+u*d+v*c) for u,v in P]; dr.polygon(q,fill=col); dh.polygon(q,fill=int(60+190*t))
+                    if not twig: dr.line([q[0],q[4]],fill=tuple(int(v*.72) for v in col),width=F)
+    a=np.asarray(im.resize((S,S),Image.LANCZOS),np.float32)/255; hh=np.asarray(hi.resize((S,S),Image.LANCZOS),np.float32)/255; layer(9,a**2.2*.72,gb(hh,.6)*2.2+spec(4,30,1,63)*.25,np.full((S,S),.82),.9)
+    # 10 gravel: stones of three sizes bedded in grit
+    h=spec(40,250,.3,64)*.10; c=(one*rgb(.12,.10,.082))*(1+.2*spec(30,250,.3,65))[...,None]
+    for n,rad,sd in((9000,1.9,66),(2600,4.1,67),(420,8.4,68)):
+        d1,d2,i=cells(n,sd); q=np.random.default_rng(sd).random((n,3)); rr=(rad*(.45+.75*q[:,0]))[i]*(q[:,1]<.62)[i]+1e-3; e=np.minimum(d1+.10*rad*spec(8,60,1,sd+9),d1*1.3); dome=np.sqrt(np.clip(1-(e/rr)**2,0,1)); st=ss(0,.35,dome); tone=.55+.8*q[:,2][i]; warm=q[:,1][i]*1.6; c=mix(c,(one*rgb(.205,.198,.19)*(1-warm[...,None])+one*rgb(.235,.185,.135)*warm[...,None])*tone[...,None]*(1+.1*spec(40,250,.4,sd+20))[...,None],st); h=h*(1-st)+(h*.3+dome*rad*.20+.25)*st
+    layer(10,c,h,.84-.06*ss(.2,1,h),1.0)
+    # 11 dry mud: plates with curled edges between cracks
+    d1,d2,i=cells(170,70); e=d2-d1+1.6*spec(8,70,1,71); ck=ss(.2,3.0,e); f1,f2,j2=cells(900,72); fine=ss(0,1.3,f2-f1+.8*spec(10,90,1,73)); lip=np.exp(-((e-5)/3.2)**2); tn=np.random.default_rng(74).random(170)[i]*.22+.89; h=ck*1.5+lip*.42+fine*.16+spec(10,120,.8,75)*.13
+    c=(one*rgb(.215,.158,.104))*(tn*(1+.08*spec(6,200,.7,76)))[...,None]; c*=((.16+.84*ck)*(.80+.20*fine))[...,None]; layer(11,c,h,.90-.02*lip,1.0)
     # plain noise for shaders: four independent channels
-    q=[np.clip(n*.18+.5,0,1) for n in(spec(2,30,1.1,33),spec(6,90,.9,34),spec(40,250,.1,35),spec(1,6,1.2,36))]; Image.fromarray((np.stack(q,-1)*255).astype(np.uint8),'RGBA').save(OUT+'noise.png')
+    S,F=512,1; q=[np.clip(n*.18+.5,0,1) for n in(spec(2,30,1.1,33),spec(6,90,.9,34),spec(40,250,.1,35),spec(1,6,1.2,36))]; Image.fromarray((np.stack(q,-1)*255).astype(np.uint8),'RGBA').save(OUT+'noise.png')
 
 # ------------------------------------------------------------------ branches and trees
 def branches():
@@ -143,11 +165,143 @@ def branches():
             for _ in range(3): lx,ly=ex+R.gauss(0,7),ey+R.gauss(0,7); d.ellipse([lx-5,ly-4,lx+5,ly+4],fill=(96+g,104+g,62+g,255))
     for _ in range(11): thorn(q//2+R.gauss(0,16),q-4,-math.pi/2+R.uniform(-.95,.95),q*.27,9)
     im.paste(b,(3*q,q))
+    old=im.resize((2048,1024),Image.LANCZOS); im=Image.new('RGBA',(CC*1024,CR*1024),(0,0,0,0)); more(im); im=im.resize((CC*512,CR*512),Image.LANCZOS); im.paste(old,(0,0))
     # keep colour under see-through pixels, so edges don't go dark
-    a=np.asarray(im.resize((2048,1024),Image.LANCZOS)).astype(np.float32); al=a[...,3:]/255
+    a=np.asarray(im).astype(np.float32); al=a[...,3:]/255
     rgbp=a[...,:3]*al; w=al.copy(); o=rgbp.copy(); ow=w.copy()
     for s in(2,6,16,40): o+=ndi.gaussian_filter(rgbp,(s,s,0))*.02; ow+=ndi.gaussian_filter(w,(s,s,0))*.02
-    a[...,:3]=o/np.maximum(ow,1e-4); Image.fromarray(a.clip(0,255).astype(np.uint8),'RGBA').save(OUT+'branch.png')
+    a[...,:3]=o/np.maximum(ow,1e-4); a=a.clip(0,255).astype(np.uint8); Image.fromarray(a[...,:3],'RGB').save(OUT+'branch.jpg',quality=88,subsampling=0); Image.fromarray(a[...,3],'L').save(OUT+'brancha.png',optimize=True)   # colour and outline apart: a third of the size
+CC,CR=6,4     # pictures across and down the sheet, 512 pixels each
+def more(sheet):
+    """the newer leaves, grasses and barks, each drawn at 1024 and halved"""
+    q=1024; R=random.Random(77); rn=np.random.default_rng(77)
+    def cell(c,r,fn): b=Image.new('RGBA',(q,q),(0,0,0,0)); fn(ImageDraw.Draw(b),b); sheet.paste(b,(c*q,r*q))
+    def jit(c,k,b=1): g=R.uniform(-k,k); return tuple(int(max(0,min(255,(v+g)*b))) for v in c)+(255,)
+    def leaf(d,x,y,a,l,w,c,rib=True):
+        ca,sa=math.cos(a),math.sin(a); P=[(0,0),(.28,.75),(.55,1),(.82,.55),(1,0),(.82,-.55),(.55,-1),(.28,-.75)]
+        d.polygon([(x+u*l*ca-v*w*sa,y+u*l*sa+v*w*ca) for u,v in P],fill=c)
+        if rib: d.line([x,y,x+l*ca,y+l*sa],fill=tuple(int(v*.74) for v in c[:3])+(255,),width=2)
+    def spray(d,x,y,a,l,w,wood,tip,depth,spread=.75):
+        """a branch to the right with something at every twig"""
+        if depth==0 or l<24: tip(d,x,y,a); return
+        n=4; px,py=x,y
+        for i in range(n):
+            a2=a+R.uniform(-.12,.12); ex,ey=px+l/n*math.cos(a2),py+l/n*math.sin(a2); d.line([px,py,ex,ey],fill=jit(wood,8),width=max(2,int(w*(1-.6*i/n)))); px,py=ex,ey
+            for s in(-1,1): spray(d,px,py,a+s*R.uniform(.45,1)*spread,l*R.uniform(.36,.52)*(1.12-.12*i),w*.5,wood,tip,depth-1,spread)
+        spray(d,px,py,a+R.uniform(-.2,.2),l*.4,w*.4,wood,tip,depth-1,spread)
+    # golden larch: short tufts of needles along hanging twigs
+    def larch(d,b):
+        def tw(x,y,a,l,dp):
+            ex,ey=x+l*math.cos(a),y+l*math.sin(a); d.line([x,y,ex,ey],fill=jit((84,64,44),8),width=max(3,int(l*.016)))
+            for i in range(int(l/13)):
+                t=i/(l/13); px,py=x+(ex-x)*t,y+(ey-y)*t; g=R.random(); c=(int(158+58*g),int(118+46*g),int(30+18*g))
+                for _ in range(8): an=R.uniform(0,6.28); ln=R.uniform(12,23); d.line([px,py,px+ln*math.cos(an),py+ln*math.sin(an)],fill=jit(c,14),width=3)
+            if dp:
+                k=int(l/62)
+                for i in range(1,k+1):
+                    for s in(-1,1): tw(x+(ex-x)*i/k*.95,y+(ey-y)*i/k*.95,a+s*R.uniform(.55,.95),l*(1.05-i/k*.75)*R.uniform(.30,.46),dp-1)
+        tw(8,q//2,0,q-70,1)
+    cell(4,0,larch)
+    def pine(d,b):
+        def tip(d,x,y,a):
+            g=R.uniform(-10,14)
+            for _ in range(58): an=a+R.gauss(0,.95); ln=R.uniform(34,72); sh=R.uniform(.62,1.25); d.line([x,y,x+ln*math.cos(an),y+ln*math.sin(an)],fill=jit((58+g,82+g,50+g),8,sh),width=3)
+        spray(d,6,q//2,0,q*.84,17,(96,62,40),tip,2,1.0)
+    cell(5,0,pine)
+    def alder(d,b):
+        def tip(d,x,y,a):
+            for _ in range(15): an=R.uniform(0,6.28); rr=R.uniform(4,46); l=R.uniform(24,42); sh=R.uniform(.55,1.25); c=(92,96,40) if R.random()<.72 else (140,120,44); leaf(d,x+rr*math.cos(an),y+rr*math.sin(an),R.uniform(0,6.28),l,l*.32,jit(c,10,sh))
+        spray(d,6,q//2,0,q*.86,16,(74,62,52),tip,2,1.05)
+    cell(4,1,alder)
+    def oak(d,b):
+        def tip(d,x,y,a):
+            for _ in range(15): an=R.uniform(0,6.28); rr=R.uniform(4,50); l=R.uniform(28,48); sh=R.uniform(.55,1.25); c=[(150,80,34),(168,104,42),(120,58,28),(136,110,48)][int(R.random()*3.99)]; leaf(d,x+rr*math.cos(an),y+rr*math.sin(an),R.uniform(0,6.28),l,l*.34,jit(c,10,sh))
+        spray(d,6,q//2,0,q*.86,18,(80,66,54),tip,2,1.05)
+    cell(5,1,oak)
+    def blades(n,c1,c2,lo,hi,bend,w,sp,head=None):
+        def fn(d,b):
+            for k in range(n):
+                t=k/n; x=q/2+R.gauss(0,q*sp); a=-math.pi/2+R.gauss(0,bend); l=q*R.uniform(lo,hi); g=R.random(); c=jit(tuple(int(u*(1-g)+v*g) for u,v in zip(c1,c2)),8,.55+.55*t); P=[]; s=1 if a>-math.pi/2 else -1; cu=R.uniform(.1,.6)*s
+                for i in range(10): u=i/9; P.append((x+l*u*math.cos(a+cu*u*u),q-3+l*u*math.sin(a+cu*u*u)))
+                m=len(P)
+                for i in range(m-1): d.line([P[i],P[i+1]],fill=c,width=max(2,int(R.choice(w)*(1.1-.75*i/m))))
+                if head: head(d,P[-1],P[-2],k)
+        return fn
+    def ear(d,p,o,k):
+        if k%3: return
+        a=math.atan2(p[1]-o[1],p[0]-o[0])
+        for i in range(11): u=i*7; leaf(d,p[0]+u*math.cos(a),p[1]+u*math.sin(a),a+(.5 if i%2 else -.5),17,4,jit((172,146,92),16),False)
+    cell(0,2,blades(150,(96,104,44),(150,136,66),.42,.90,.24,(5,7,9),.15,ear))
+    cell(1,2,blades(130,(104,92,40),(158,120,56),.45,.95,.30,(9,12,15),.10))
+    def snowy(d,b):
+        blades(95,(104,88,56),(140,118,76),.35,.8,.36,(6,8,10),.13)(d,b); a=np.asarray(b).astype(np.float32); al=a[...,3]/255; up=np.clip(al-np.roll(al,16,0),0,1); top=np.linspace(1,0,q)[:,None]; m=ss(.15,.9,blur(up,3)*2.2+.5*top-.08)*(al>.2); cap=np.zeros((q,q)); yy,xx=np.mgrid[0:q,0:q]; cap=ss(1.05,.92,np.hypot((xx-q/2)/(q*.30),(yy-q)/(q*.13)))
+        a[...,:3]=a[...,:3]*(1-m[...,None])+np.array([214,224,238])*m[...,None]; a[...,:3]=a[...,:3]*(1-cap[...,None])+np.array([208,219,236])*cap[...,None]; a[...,3]=np.maximum(a[...,3],cap*255); b.paste(Image.fromarray(a.clip(0,255).astype(np.uint8),'RGBA'))
+    cell(2,2,snowy)
+    def fern(d,b):
+        for k in range(11):
+            a=-math.pi/2+(k-5)*.24+R.uniform(-.08,.08); l=q*R.uniform(.56,.80); cu=(k-5)*.13; c=[(104,92,38),(140,92,36),(82,94,40)][k%3]
+            for i in range(46):
+                u=i/46; an=a+cu*u*u*2; x=q/2+(k-5)*9+l*u*math.cos(a+cu*u*u); y=q-6+l*u*math.sin(a+cu*u*u); w=l*.20*math.sin(math.pi*min(1,.10+u*.92))**.8
+                for s in(-1,1): leaf(d,x,y,an+s*1.12,w,w*.045+2.5,jit(c,9,.72+.5*u),False)
+                d.ellipse([x-3,y-3,x+3,y+3],fill=jit((92,70,38),6))
+    cell(3,2,fern)
+    def heather(d,b):
+        for k in range(120):
+            x=q/2+R.gauss(0,q*.12); a=-math.pi/2+R.gauss(0,.46); l=q*R.uniform(.22,.62); ex,ey=x+l*math.cos(a),q-4+l*math.sin(a); d.line([x,q-4,ex,ey],fill=jit((84,66,50),10),width=4)
+            for i in range(int(l/9)):
+                u=.25+.75*i/(l/9); px,py=x+(ex-x)*u+R.gauss(0,6),q-4+(ey-q+4)*u+R.gauss(0,4); bl=u>.55 and k%3; d.ellipse([px-6,py-5,px+6,py+5],fill=jit((142,72,104) if bl else (74,80,44),16))
+    cell(4,2,heather)
+    def flowers(d,b):
+        blades(75,(84,98,40),(124,124,56),.3,.62,.34,(5,7),.16)(d,b)
+        for k in range(20):
+            x=q/2+R.gauss(0,q*.16); a=-math.pi/2+R.gauss(0,.2); l=q*R.uniform(.42,.82); ex,ey=x+l*math.cos(a),q+l*math.sin(a); d.line([x,q,ex,ey],fill=jit((88,96,42),8),width=5); c=[(226,222,206),(214,172,44),(150,112,190),(226,222,206)][k%4]
+            for i in range(9): leaf(d,ex,ey,i*.7,24,7,jit(c,10),False)
+            d.ellipse([ex-8,ey-8,ex+8,ey+8],fill=jit((168,120,30),8))
+    cell(5,2,flowers)
+    # four barks side by side: oak, pine, grey dead wood, stone
+    def barks(d,b):
+        h=q//4; a=np.zeros((q,q,4),np.uint8); a[...,3]=255
+        def n(sy,sx): v=ndi.gaussian_filter(rn.standard_normal((q,h)),(sy,sx),mode='wrap'); return v/v.std()
+        ridge=1-np.abs(n(24,5)); fine=n(6,1.6); m=np.clip(.62+.30*ridge+.10*fine,.12,1.3)
+        for k,c in enumerate((112,96,80)): a[:,:h,k]=np.clip(c*m,0,255)
+        pl=n(16,8); ck=ss(.0,.35,np.abs(pl)); t=ss(-.6,1.,n(40,20)); m=(.30+.70*ck)*(1+.10*n(3,2))
+        for k,(c,e) in enumerate(((112,128),(82,92),(62,70))): a[:,h:2*h,k]=np.clip((c*(1-t)+e*t)*m,0,255)
+        m=np.clip(.80+.13*n(70,1.6)+.10*n(20,3)-.5*ss(1.5,2.1,n(60,2)),.1,1.3)
+        for k,c in enumerate((142,132,120)): a[:,2*h:3*h,k]=np.clip(c*m,0,255)
+        m=np.clip(.85+.16*n(9,9)+.08*n(2,2),.3,1.3)
+        for k,c in enumerate((112,108,102)): a[:,3*h:,k]=np.clip(c*m,0,255)
+        b.paste(Image.fromarray(a,'RGBA'))
+    cell(0,3,barks)
+    def willow(d,b):      # hangs down: the top edge is the branch
+        for k in range(30):
+            x=q*(.06+.88*k/30)+R.gauss(0,10); l=q*R.uniform(.55,.97); sw=R.uniform(-50,50); n=int(l/13)
+            for i in range(n):
+                u=i/n; px,py=x+sw*u*u,4+l*u; d.line([px,py,x+sw*(u+1/n)**2,4+l*(u+1/n)],fill=jit((120,104,52),8),width=3)
+                for s in(-1,1): leaf(d,px,py,math.pi/2+s*R.uniform(.25,.7),R.uniform(26,42),4.5,jit((158,146,56) if R.random()<.5 else (122,124,58),12,.75+.4*R.random()),False)
+    cell(1,3,willow)
+    def acacia(d,b):
+        def tip(d,x,y,a):
+            for _ in range(7):
+                an=a+R.gauss(0,1.1); l=R.uniform(34,58)
+                for i in range(9): u=i/9; [leaf(d,x+l*u*math.cos(an),y+l*u*math.sin(an),an+s*1.2,13,4,jit((106,112,58),12,R.uniform(.7,1.2)),False) for s in(-1,1)]
+        spray(d,6,q//2,0,q*.62,14,(116,92,66),tip,3,.85)
+    cell(2,3,acacia)
+    def broom(d,b):
+        for k in range(210):
+            x=q/2+R.gauss(0,q*.05); a=-math.pi/2+R.gauss(0,.52); l=q*R.uniform(.35,.82); cu=R.uniform(-.3,.3); P=[(x+l*u*math.cos(a+cu*u),q-3+l*u*math.sin(a+cu*u)) for u in(0,.25,.5,.75,1)]; d.line(P,fill=jit((132,122,78) if k%3 else (112,92,64),14,.6+.55*k/210),width=5)
+            for u in(.55,.7,.85,1.): px,py=x+l*u*math.cos(a+cu*u),q-3+l*u*math.sin(a+cu*u); an=a+R.uniform(-.8,.8); d.line([px,py,px+30*math.cos(an),py+30*math.sin(an)],fill=jit((140,134,86),14),width=4)
+    cell(3,3,broom)
+    def plume(d,p,o,k):
+        if k%4: return
+        a=math.atan2(p[1]-o[1],p[0]-o[0])
+        for i in range(34): u=R.uniform(-20,46); an=a+R.uniform(-.7,.7); x,y=p[0]+u*math.cos(a),p[1]+u*math.sin(a); d.line([x,y,x+22*math.cos(an),y+22*math.sin(an)],fill=jit((150,120,88),14),width=4)
+    cell(4,3,blades(120,(140,118,66),(176,150,92),.6,.93,.10,(7,9,11),.17,plume))
+    def juniper(d,b):
+        def tip(d,x,y,a):
+            for _ in range(30): an=a+R.gauss(0,1.2); l=R.uniform(18,44); d.line([x,y,x+l*math.cos(an),y+l*math.sin(an)],fill=jit((62,82,50),12,R.uniform(.6,1.3)),width=5)
+            if R.random()<.2: d.ellipse([x-7,y-7,x+7,y+7],fill=jit((150,44,30),8))
+        for k in range(9): spray(d,q//2+R.gauss(0,24),q-6,-math.pi/2+(k-4)*.27,q*R.uniform(.34,.52),11,(84,66,50),tip,2,.8)
+    cell(5,3,juniper)
 
 class TM:
     def __init__(s): s.v=[]; s.i=[]
@@ -211,17 +365,130 @@ def dead(seed):
     for k in range(9):
         y=1.6+k*.42; a=k*2.2; L=R.uniform(.4,1.1); c,d=math.cos(a),math.sin(a); t.trunk([(0.06,y,0),(c*L,y+L*R.uniform(-.1,.35),d*L)],[.03,.006],3,.78,.98)
     return t
+# the newer plants say where on the sheet they are in whole pictures (column, row)
+def at(c,r,u,v): m=.004; return ((c+m+(1-2*m)*u)/CC*2,(r+m+(1-2*m)*v)/CR)
+def bark(t,pts,rad,n,strip,ao0=.55,tile=2.2):
+    """a round stem; rings go up and down the bark picture in turn. strip: 0 oak, 1 pine, 2 dead wood, 3 stone, 4 birch"""
+    b=len(t.v); L=0; c0,r0,u0,uw=(1,1,.02,.46) if strip==4 else (0,3,strip*.25+.01,.23)
+    for k,(p,r) in enumerate(zip(pts,rad)):
+        if k: L+=math.dist(p,pts[k-1])
+        a=[pts[min(k+1,len(pts)-1)][i]-pts[max(k-1,0)][i] for i in range(3)]; a=norm(a); e=norm((a[1],-a[0],0)) if abs(a[2])<.9 else (1,0,0); f=(a[1]*e[2]-a[2]*e[1],a[2]*e[0]-a[0]*e[2],a[0]*e[1]-a[1]*e[0]); q=L/tile%2; q=q if q<1 else 2-q
+        for j in range(n+1):
+            g=2*math.pi*j/n; c,d=math.cos(g),math.sin(g); m=[e[i]*c+f[i]*d for i in range(3)]; w=1-abs(2*j/n-1); t.v.append((p[0]+r*m[0],p[1]+r*m[1],p[2]+r*m[2],*norm((m[0],m[1]+.1,m[2])),*at(c0,r0,u0+uw*w,q),ao0+(1-ao0)*min(1,k/2)))
+    for k in range(len(pts)-1):
+        for j in range(n): a=b+k*(n+1)+j; t.i+=[a,a+n+1,a+1,a+1,a+n+1,a+n+2]
+def frond(t,p,d,L,W,cell,droop=.0,roll=0.,ao=(.6,1.),nup=.7,seg=2):
+    """a flat leaf picture that grows from p along d; roll turns it about its own length"""
+    d=norm(d); h=norm((-d[2],0,d[0])) if abs(d[1])<.98 else (1,0,0); u=(h[1]*d[2]-h[2]*d[1],h[2]*d[0]-h[0]*d[2],h[0]*d[1]-h[1]*d[0]); c,s=math.cos(roll),math.sin(roll); w=[h[i]*c+u[i]*s for i in range(3)]; rows=[]
+    for k in range(seg+1):
+        f=k/seg; m=[p[i]+d[i]*L*f for i in range(3)]; m[1]-=droop*L*f*f; ww=W/2; rows.append(([m[i]-w[i]*ww for i in range(3)],[m[i]+w[i]*ww for i in range(3)],f,at(*cell,f,0),at(*cell,f,1)))
+    b=len(t.v); N=norm((d[0]*.6,nup,d[2]*.6))
+    for l,r,f,a0,a1 in rows:
+        for q,e in((l,a0),(r,a1)): t.v.append((*q,*N,*e,ao[0]+(ao[1]-ao[0])*f))
+    for k in range(seg): a=b+k*2; t.i+=[a,a+1,a+3,a,a+3,a+2]
+def cross(t,n,W,H,cell,y=-.08,lean=0.,at0=(0,0),ph=0.,ao=.5):
+    """upright pictures through each other"""
+    for j in range(n):
+        a=ph+j*math.pi/n; c,d=math.cos(a),math.sin(a); b=len(t.v); lx,lz=-d*lean*H,c*lean*H
+        for s,v in((-1,0),(1,0),(-1,1),(1,1)): t.v.append((at0[0]+s*c*W+v*lx,y+v*H,at0[1]+s*d*W+v*lz,*norm((s*c*.5,.9,s*d*.5)),*at(*cell,.5+.5*s,1-v),ao if v==0 else 1.))
+        t.i+=[b,b+1,b+3,b,b+3,b+2]
+def stem(R,H,r,n=5,wob=.12):
+    p=[(0,-.35,0)]; x=z=0
+    for k in range(1,n+1): x+=R.uniform(-wob,wob); z+=R.uniform(-wob,wob); p.append((x,H*k/n,z))
+    return p,[r*(1.35 if k==0 else 1)*(1-.86*k/n) for k in range(n+1)]
+def along(p,y):
+    for a,b in zip(p,p[1:]):
+        if y<=b[1]: f=(y-a[1])/(b[1]-a[1]); return tuple(a[i]+(b[i]-a[i])*f for i in range(3))
+    return p[-1]
+def oldspruce(seed,H=15.5,snow=False):
+    """broad, heavy, with branches that hang and turn up, and gaps where some broke off"""
+    R=random.Random(seed); t=TM(); p,r=stem(R,H,.30,5,.05); bark(t,p,r,7,0); n=15; fir=(0 if snow else 2,0)
+    for k in range(n):
+        f=k/(n-1); y=1.5+(H-1.9)*f**.95; L=3.7*(1-f)**.72+.35; m=max(4,int(8*(1-.4*f)))
+        for j in range(m):
+            if R.random()<.10 and f<.8: continue
+            a=k*1.3+6.283*j/m+R.uniform(-.25,.25); l=L*R.uniform(.72,1.12); frond(t,along(p,y),(math.cos(a),.10-.28*(1-f),math.sin(a)),l,l*.86,fir,.20*(1-f)+.05,R.uniform(-.3,.3),(.30,.95),.75)
+    cross(t,2,.34,1.2,fir,H-.9); return t
+def bent(seed):
+    """a young spruce bowed down by snow"""
+    R=random.Random(seed); t=TM(); H=5.2; p=[(0,-.3,0)]+[(1.9*(k/6)**2.4,H*(k/6-.17*(k/6)**4),.1*math.sin(k)) for k in range(1,7)]; bark(t,p,[.10,.085,.07,.055,.04,.025,.01],5,0)
+    for k in range(9):
+        f=k/8; q=p[min(6,1+int(f*5.5))]; L=1.35*(1-f)+.42
+        for j in range(5): a=k*1.1+j*1.257+R.uniform(-.2,.2); frond(t,(q[0],q[1]-.3*(1-f),q[2]),(math.cos(a),-.35,math.sin(a)),L*R.uniform(.85,1.1),L*.9,(0,0),.42,0,(.4,1),.85)
+    frond(t,p[5],(.8,-.5,.05),1.1,.9,(0,0),.7,0,(.6,1),.9); return t
+def larch(seed):
+    R=random.Random(seed); t=TM(); H=14.5; p,r=stem(R,H,.23,5,.09); bark(t,p,r,6,1)
+    for k in range(24):
+        f=k/23; y=2.4+(H-2.9)*f; L=(2.7*(1-f)**.8+.5)*R.uniform(.8,1.15)
+        for j in range(3 if f<.75 else 2): a=k*2.1+j*2.09+R.uniform(-.3,.3); frond(t,along(p,y),(math.cos(a),.12,math.sin(a)),L,L*.70,(4,0),.24,R.uniform(-.7,.7),(.5,1.),.7)
+    cross(t,2,.30,1.1,(4,0),H-.8); return t
+def pine(seed,H=14.):
+    """a bare orange trunk and a flat, uneven crown"""
+    R=random.Random(seed); t=TM(); p,r=stem(R,H,.24,6,.20); bark(t,p,r,7,1)
+    for k in range(4): y=3+k*1.5; a=R.uniform(0,6.28); q=along(p,y); bark(t,[q,(q[0]+.9*math.cos(a),y+R.uniform(-.1,.3),q[2]+.9*math.sin(a))],[.035,.008],3,2)
+    for k in range(13):
+        f=k/12; y=H*(.58+.41*f); a=k*2.4; L=(2.9*(1-f**1.7)+.8)*R.uniform(.75,1.15); q=along(p,y); e=(q[0]+L*.62*math.cos(a),y+L*.30,q[2]+L*.62*math.sin(a)); bark(t,[q,e],[.06*(1-.5*f),.02],3,1,.8)
+        for o in range(4): b=a+(o-1.5)*.75; frond(t,e if o%2 else tuple((q[i]+e[i])/2 for i in range(3)),(math.cos(b),.35,math.sin(b)),L*.62,L*.62,(5,0),.12,R.uniform(-.9,.9),(.5,1.),.85,1)
+    return t
+def broad(seed,H,Rc,cell,strip,rad,stems=1,low=.30,flat=1.,n=15,W=.95):
+    """a leaf tree: a stem that forks, and leaf pictures at the ends of the limbs"""
+    R=random.Random(seed); t=TM()
+    for s in range(stems):
+        a0=s*6.283/stems+R.uniform(-.3,.3); lean=0 if stems==1 else .20; p,r=stem(R,H*(.80 if s==0 else R.uniform(.62,.78)),rad,4,.16); p=[(x+math.cos(a0)*lean*max(0,y)+(.12*math.cos(a0) if stems>1 else 0),y,z+math.sin(a0)*lean*max(0,y)+(.12*math.sin(a0) if stems>1 else 0)) for x,y,z in p]; bark(t,p,r,7 if stems==1 else 5,strip); m=n//stems+(3 if stems>1 else 0); top=p[-1][1]
+        for k in range(m):
+            f=k/(m-1); y=H*low+(top-H*low)*f; a=a0+k*2.4; q=along(p,y); el=.25+.85*f; L=Rc*(1-.45*f**2)*R.uniform(.8,1.1); d=(math.cos(a)*math.cos(el),math.sin(el)*flat,math.sin(a)*math.cos(el)); e=tuple(q[i]+d[i]*L*.45 for i in range(3)); bark(t,[q,e],[max(.03,rad*.34*(1-.5*f)),.018],3,strip,.7)
+            for o in range(3): b=a+(o-1)*.85; g=el*.7+R.uniform(-.25,.35); frond(t,e if o!=1 else tuple((q[i]*.35+e[i]*.65) for i in range(3)),(math.cos(b)*math.cos(g),math.sin(g)*flat,math.sin(b)*math.cos(g)),L*.66,L*.66*W,cell,.14,R.uniform(-1.2,1.2) if flat>.7 else R.uniform(-.3,.3),(.48,1.),.8,1)
+    return t
+def willow(seed):
+    R=random.Random(seed); t=TM(); p,r=stem(R,4.2,.34,3,.12); r=[.44,.34,.30,.22]; bark(t,p,r,8,0)
+    for k in range(9):
+        a=k*2.4+R.uniform(-.2,.2); f=k/8; q=along(p,2.4+1.7*f); L=2.6*(1-.35*f); m=(q[0]+L*.55*math.cos(a),q[1]+1.5+1.1*f,q[2]+L*.55*math.sin(a)); e=(q[0]+L*math.cos(a),m[1]+.1,q[2]+L*math.sin(a)); bark(t,[q,m,e],[.10,.055,.02],4,0,.8)
+        for o in range(3):
+            g=(m,e,((m[0]+e[0])/2,m[1]+.4,(m[2]+e[2])/2))[o]; b=a+(1.57 if o==2 else .4*(o*2-1)); W=1.5; H=2.7+.7*(1-f); c,d=math.cos(b),math.sin(b); i0=len(t.v)
+            for s,v in((-1,0),(1,0),(-1,1),(1,1)): t.v.append((g[0]-d*s*W+c*.35*(1-v),g[1]+.35-H*(1-v),g[2]+c*s*W+d*.35*(1-v),*norm((c*.7,.6,d*.7)),*at(1,3,.5+.5*s,1-v),.62 if v==0 else 1.))
+            t.i+=[i0,i0+1,i0+3,i0,i0+3,i0+2]
+    return t
+def palm2(seed,H,lean,n,L):
+    R=random.Random(seed); t=TM(); p=[(0,-.3,0)]+[(lean*(k/7)**1.8*H,H*k/7,.03*k) for k in range(1,8)]; bark(t,p,[.30 if H<4 else .22]+[.24 if H<4 else .15]*6+[.19],7,0,.7,.9); top=p[-1]
+    for j in range(n): a=j*2.4; el=.95-1.25*j/n; frond(t,top,(math.cos(a)*math.cos(el),math.sin(el),math.sin(a)*math.cos(el)),L*R.uniform(.88,1.1),1.35,(2,1),.55,R.uniform(-.2,.2),(.55,1.),.8,3)
+    for j in range(5): a=j*1.26; frond(t,(top[0],top[1]-.15,top[2]),(math.cos(a)*.35,-1,math.sin(a)*.35),L*.5,.8,(3,3),0,0,(.4,.7),.4,1)
+    return t
+def fallen(seed):
+    R=random.Random(seed); t=TM(); p=[(-1.9,.10,0),(-.7,.17,.05),(.6,.19,.0),(1.9,.13,-.06)]; bark(t,[(-1.93,.10,0)]+p+[(1.93,.13,-.06)],[.01,.21,.20,.18,.14,.01],8,2,.75)
+    for k in range(5): x=-1+k*.62; a=R.uniform(.3,2.8); bark(t,[(x,.2,0),(x+.25,.2+.55*math.sin(a),.55*math.cos(a))],[.045,.01],3,2,.8)
+    cross(t,2,.42,.55,(3,2),-.05,0,(-1.5,.35)); return t
+def stump(seed):
+    R=random.Random(seed); t=TM(); n=9; bark(t,[(0,-.15,0),(0,.12,0),(.02,.52,0)],[.44,.30,.25],n,0); b=len(t.v); t.v.append((.02,.50,0,0,1,0,*at(0,3,.62,.5),1.))
+    for j in range(n+1): g=6.283*j/n; t.v.append((.02+.25*math.cos(g),.52+R.uniform(-.02,.07),.25*math.sin(g),0,1,0,*at(0,3,.62+.10*math.cos(g),.5+.03*math.sin(g)),.9))
+    for j in range(n): t.i+=[b,b+1+(j+1)%n,b+1+j]
+    for j in range(5): g=j*1.26+.3; bark(t,[(.2*math.cos(g),.14,.2*math.sin(g)),(.62*math.cos(g),-.06,.62*math.sin(g))],[.09,.03],4,0,.6)
+    return t
+def shrub(cell,n,W,H,off=.0):
+    t=TM(); cross(t,n,W,H,cell)
+    if off: cross(t,2,W*.7,H*.72,cell,-.08,0,(off,off*.6),.5); cross(t,2,W*.75,H*.66,cell,-.08,0,(-off*.7,off*.8),.9)
+    return t
+def pebbles():
+    """a few stones and two twigs for the ground close to the wheels"""
+    R=random.Random(9); t=TM()
+    for k in range(6):
+        x,z,r=R.uniform(-.42,.42),R.uniform(-.42,.42),R.uniform(.025,.075); b=len(t.v); n=5; t.v.append((x,r*.72,z,0,1,0,*at(0,3,.87,.5),1.))
+        for j in range(n): g=6.283*j/n+k; q=r*R.uniform(.8,1.2); t.v.append((x+q*math.cos(g),-.01,z+q*math.sin(g),*norm((math.cos(g),.7,math.sin(g))),*at(0,3,.87+.08*math.cos(g),.5+.03*math.sin(g)),.55))
+        for j in range(n): t.i+=[b,b+1+(j+1)%n,b+1+j]
+    for k in range(2): a=R.uniform(0,6.28); x,z=R.uniform(-.2,.2),R.uniform(-.2,.2); bark(t,[(x,.012,z),(x+.34*math.cos(a),.03,z+.34*math.sin(a))],[.011,.005],3,2)
+    return t
 def tuft():
     t=TM()
     for j in range(3): c,d=math.cos(j*1.047),math.sin(j*1.047); w=.34; t.quadstrip([((-c*w,-.05,-d*w),(c*w,-.05,d*w),0,(.02,.99),(.48,.99)),((-c*w,.62,-d*w),(c*w,.62,d*w),1,(.02,.51),(.48,.51))],lambda p:(0,1,0),lambda p:.55 if p[1]<0 else 1)
     return t
 def trees():
     L=[('tree0',spruce(12.5,2.5,13,7,1)),('tree1',spruce(14.5,1.95,15,6,2,1.3)),('tree2',birch(3)),('tree3',dead(4)),('tree4',spruce(4.2,1.35,7,6,5,.25)),('tree5',shift(spruce(12.,2.6,12,7,11,1.5),1.)),('tree6',shift(birch(13),1.)),('tree7',bush()),('tree8',palm(3)),('tuft',tuft())]
+    N=[('tree9',oldspruce(21)),('tree10',bent(22)),('tree11',larch(23)),('tree12',pine(24)),('tree13',oldspruce(25,14.,True)),('tree14',broad(26,8.,2.6,(4,1),0,.13,3,.25)),('tree15',willow(27)),('tree16',broad(28,11.,4.4,(5,1),0,.36,1,.26,1.,19)),('tree17',broad(29,8.5,3.2,(3,0),2,.20,1,.24,1.,15)),('tree18',palm2(30,8.2,.22,17,3.0)),('tree19',palm2(31,2.6,.05,19,2.6)),('tree20',broad(32,6.2,4.3,(2,3),1,.20,2,.50,.42,18,1.05)),('tree21',shrub((3,3),3,1.05,1.35,.45)),('tree22',fallen(33)),('tree23',stump(34)),('tree24',shrub((4,3),3,.95,2.1,.55)),('tree25',shrub((5,3),3,1.0,1.7,.4)),('pebble',pebbles())]
     with open(ROOT+'/assets/trees.bin','wb') as f:
-        f.write(struct.pack('<4sI',b'JOT1',len(L)))
-        for n,t in L:
+        f.write(struct.pack('<4sI',b'JOT1',len(L+N)))
+        for n,t in L+N:
             f.write(struct.pack('<16sII',n.encode(),len(t.v),len(t.i))); 
-            for v in t.v: f.write(struct.pack('<8f4B',*v[:6],v[6]/2,v[7],int(v[8]*255),0,0,255))
+            o=(4/CC,2/CR) if (n,t) in L else (1,1)      # the first nine were drawn on a smaller sheet
+            for v in t.v: f.write(struct.pack('<8f4B',*v[:6],v[6]/2*o[0],v[7]*o[1],int(v[8]*255),0,0,255))
             f.write(struct.pack(f'<{len(t.i)}I',*t.i)); print(n,len(t.i)//3,'triangles')
 
 # ------------------------------------------------------------------ letters and icons

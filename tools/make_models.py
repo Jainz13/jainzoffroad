@@ -1154,20 +1154,24 @@ def bake(name,off=(0,0,0),ao=True,keep=1.0,occl=None):
     clear(); PARTS.clear()
 MODELS=[]
 def rocks():
+    """0 to 3 weathered boulders, 4 layered cliff block, 5 flat slab, 6 stepped desert rock, 7 round glacier stone; each with a plain version for far away"""
     RH=48; tops=[]
-    for v in range(4):
-        random.seed(40+v); bm=bmesh.new(); bmesh.ops.create_icosphere(bm,subdivisions=4,radius=1); sq=[(1,.85,.72),(.9,1.05,.60),(1.05,.8,.85),(.95,1,.5)][v]
+    for v,lo in [(v,lo) for v in range(8) for lo in(0,1)]:
+        random.seed(40+v); bm=bmesh.new(); bmesh.ops.create_icosphere(bm,subdivisions=3 if lo else 5 if v in(4,6) else 4,radius=1); sq=[(1,.85,.72),(.9,1.05,.60),(1.05,.8,.85),(.95,1,.5),(1.02,.88,1.0),(1.1,.92,.40),(1.0,.86,.74),(.92,.98,.74)][v]
         planes=[]
-        for i in range(11):
-            d=Vector((random.gauss(0,1),random.gauss(0,1),random.gauss(0,.8))).normalized(); planes.append((d,random.uniform(.66,.92)))
+        for i in range([11,11,11,11,9,8,10,3][v]):
+            d=Vector((random.gauss(0,1),random.gauss(0,1),random.gauss(0,.8)*(.15 if v in(4,6) else 1))).normalized(); planes.append((d,random.uniform(.66,.92)))
         for p in bm.verts:
             c=p.co.copy()
             for d,h in planes:
                 k=c.dot(d)
                 if k>h: c-=d*(k-h)*.92
             c*=1+.10*noise.noise(c*1.7+Vector((v*9,0,0)))+.035*noise.noise(c*5)
+            if v in(4,5,6):      # beds of harder and softer stone: ledges stand out, the rest is worn back
+                n=[4.2,3.,3.4][v-4]; z=c.z*n+.35*noise.noise(Vector((c.x,c.y,v))*1.3); f=z-math.floor(z); k=.90+.16*(noise.noise(Vector((math.floor(z)*3.7+v*5,.5,.5)))+.4)-(.13 if f<.22 else 0); c.x*=k*(1+.12*noise.noise(Vector((c.y*2,math.floor(z)*2.,v)))); c.y*=k; c.z=c.z*.45+(math.floor(z)+min(1,f*1.6)-.35*noise.noise(Vector((c.x,c.y,v))*1.3))/n*.55
             p.co=Vector((c.x*sq[0],c.y*sq[1],c.z*sq[2]))
         me=bpy.data.meshes.new('r'); bm.to_mesh(me); bm.free(); o=bpy.data.objects.new('r',me); bpy.context.scene.collection.objects.link(o); o['mat']=MI.index('stone'); o['lay']='body'; o['ang']=38; o['smooth']=True; PARTS.append(o)
+        if lo: bake(f'rock{v}.lo'); continue
         tree=BVHTree.FromPolygons([q.co for q in me.vertices],[tuple(f.vertices) for f in me.polygons]); t=[]
         for iz in range(RH):
             for ix in range(RH):

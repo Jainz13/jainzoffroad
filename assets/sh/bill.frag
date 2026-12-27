@@ -5,6 +5,6 @@ void main(){
   vec3 V=normalize(uCam-vP); vec3 N=normalize(vR*vU*1.15+vec3(V.x,0.,V.z)*.75+vec3(0.,.55,0.)); vec3 alb=t.rgb/max(t.a,.3); alb*=alb; vec4 mb=mapB(vP.xz);
   float sh=sunShadow(vP+N*.8,N,mb.b); float d=clamp((dot(N,uSunDir)+.55)/1.55,0.,1.); vec3 L=uSunCol*sh;
   float th=pow(max(dot(V,-uSunDir),0.),3.)*.45; vec3 lsp;
-  vec3 col=alb*(L*(d+th)*.32+ambient(N)*mix(.55,.95,vT.y)*mix(.75,1.,mb.g)*.92)+lamps(vP,N,V,.6,.8,vec3(.03),alb,lsp);
+  vec3 col=alb*(L*(d+th)*.32+ambient(N)*mix(.55,.95,fract(vT.y*2.))*mix(.75,1.,mb.g)*.92)+lamps(vP,N,V,.6,.8,vec3(.03),alb,lsp);
   oC=vec4(fogged(col,vP),1.);
 }
