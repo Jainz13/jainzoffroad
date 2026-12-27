@@ -257,7 +257,7 @@ public final class Vehicle {
                 float vl = px * tx + py * ty + pz * tz, vb = px * bx + py * by + pz * bz;
                 float sl = vl - spin[i] * R;
                 slip[i] = -sl; latSlip[i] = vb;
-                float mu = soil.mu * (1 - rockW) + .78f * rockW;
+                float mu = soil.mu * (1 - rockW) + .78f * rockW, bite = (1 - rockW) * (1 - soil.ice) * (soil.mud * s.gripMud + soil.snow * s.gripSnow + soil.sand * s.gripSand), side = 1 + bite * .5f; mu *= 1 + bite;
                 float ss = (float) Math.sqrt(sl * sl + vb * vb);
                 // grip fades once the tread lets go; in mud and snow a fast tyre cleans itself and claws some back
                 float fade = 1 - (soil.ice > .5f ? .35f : .24f) * Math.min(1, ss / 2.5f);
@@ -266,7 +266,7 @@ public final class Vehicle {
                 float cap = N * (mu * fade + paddle) + Math.min(.3f, sink[i]) * s.mass * .5f;
                 float kt = s.mass * 52f, ct = s.mass * .24f, relax = Math.min(.5f, Math.abs(spin[i]) * R / .16f * dt);
                 zx[i] += sl * dt; zy[i] += vb * dt;
-                float fl = -(kt * zx[i] + ct * sl), fb = -(kt * zy[i] + ct * vb), ff = (float) Math.sqrt(fl * fl + fb * fb);
+                float fl = -(kt * zx[i] + ct * sl), fb = -(kt * zy[i] + ct * vb), ff = (float) Math.sqrt(fl * fl + fb * fb / (side * side));
                 if (ff > cap) { float g = cap / ff; fl *= g; fb *= g; zx[i] = -fl / kt; zy[i] = -fb / kt; }
                 zx[i] *= 1 - relax * .55f; zy[i] *= 1 - relax * .35f;
                 tyreF[i] = fl;
@@ -321,7 +321,7 @@ public final class Vehicle {
         }
     }
     private void bang(float sp, float x, float y, float z) {
-        if (sp > lastBang) { if (fragile) damage = Math.min(1, damage + hurt(sp) - hurt(lastBang)); lastBang = sp; hitCool = .5f; }      // one blow counts once
+        if (sp > lastBang) { if (fragile) damage = Math.min(1, damage + (hurt(sp) - hurt(lastBang)) * (y < p[1] - .15f ? s.guard : 1)); lastBang = sp; hitCool = .5f; }      // one blow counts once
         if (sp > hit) { hit = sp; hx = x; hy = y; hz = z; }
     }
     private static float hurt(float sp) { sp = Math.max(0, sp - 1.6f); return sp * sp * .0036f; }
@@ -363,15 +363,15 @@ public final class Vehicle {
         for (int end = 0; end < 2; end++) {
             boolean rear = end == 1; if (wantRear && !rear) continue;
             float oz = rear ? s.zBack : s.zBack + s.length, ox = wx(0, -.05f, oz), oy = wy(0, -.05f, oz), ozw = wz(0, -.05f, oz), dir = rear ? -1 : 1;
-            int gx = (int) (ox / 8), gz = (int) (ozw / 8);
-            for (int c = gz - 4; c <= gz + 4; c++) for (int a = gx - 4; a <= gx + 4; a++) for (int t : w.treesIn(a, c)) {
+            int gx = (int) (ox / 8), gz = (int) (ozw / 8), n = (int) (s.rope / 8) + 1;
+            for (int c = gz - n; c <= gz + n; c++) for (int a = gx - n; a <= gx + n; a++) for (int t : w.treesIn(a, c)) {
                 if (w.trees[t + 4] == 4 || w.trees[t + 4] == 7 || w.trees[t + 2] < .61f) continue;
-                float dx = w.trees[t] - ox, dz = w.trees[t + 1] - ozw, d = (float) Math.sqrt(dx * dx + dz * dz); if (d > 30 || d < 3) continue;
+                float dx = w.trees[t] - ox, dz = w.trees[t + 1] - ozw, d = (float) Math.sqrt(dx * dx + dz * dz); if (d > s.rope || d < 3) continue;
                 float cs = (dx * m[6] + dz * m[8]) * dir / d; if (cs < .5f) continue;
                 float score = d * .6f + (1 - cs) * 45 + (rear ? 25 : 0); if (score < best) { best = score; bx = w.trees[t]; bz = w.trees[t + 1]; by = w.base(bx, bz) + 1.0f; br = rear; }
             }
-            for (int c = gz - 4; c <= gz + 4; c++) for (int a = gx - 4; a <= gx + 4; a++) for (int i : w.rocksNear(a * 8 + 1, c * 8 + 1)) {
-                float dx = w.rocks[i] - ox, dz = w.rocks[i + 1] - ozw, d = (float) Math.sqrt(dx * dx + dz * dz); if (d > 30 || d < 3 || w.rocks[i + 2] < 1.1f) continue;
+            for (int c = gz - n; c <= gz + n; c++) for (int a = gx - n; a <= gx + n; a++) for (int i : w.rocksNear(a * 8 + 1, c * 8 + 1)) {
+                float dx = w.rocks[i] - ox, dz = w.rocks[i + 1] - ozw, d = (float) Math.sqrt(dx * dx + dz * dz); if (d > s.rope || d < 3 || w.rocks[i + 2] < 1.1f) continue;
                 float cs = (dx * m[6] + dz * m[8]) * dir / d; if (cs < .5f) continue;
                 float score = d * .6f + (1 - cs) * 45 + 6 + (rear ? 25 : 0); if (score < best) { best = score; bx = w.rocks[i]; bz = w.rocks[i + 1]; by = w.base(bx, bz) + .4f * w.rocks[i + 2]; br = rear; }
             }
@@ -419,8 +419,8 @@ public final class Vehicle {
         float rx = x - p[0], ry = y - p[1], rz = z - p[2], vx = v[0] + om[1] * rz - om[2] * ry, vy = v[1] + om[2] * rx - om[0] * rz, vz = v[2] + om[0] * ry - om[1] * rx, vr = vx * dx + vy * dy + vz * dz; if (roped != null) { roped.velAt(ax, ay, az, vb); vr -= vb[0] * dx + vb[1] * dy + vb[2] * dz; }
         float ext = d - ropeL, f = 0;
         if (ext > 0) f = Math.max(0, s.mass * 38f * ext - s.mass * 2.2f * vr);
-        if (winchCmd > 0 && ropeL > 1.6f) { if (f < s.winchN) ropeL -= .75f * (1 - .55f * f / s.winchN) * dt; if (ropeL > d + .1f) ropeL -= 2.5f * dt; }
-        if (winchCmd < 0) ropeL = Math.min(32, ropeL + 1.5f * dt);
+        if (winchCmd > 0 && ropeL > 1.6f) { if (f < s.winchN) ropeL -= s.winchV * (1 - .55f * f / s.winchN) * dt; if (ropeL > d + .1f) ropeL -= 2.5f * dt; }
+        if (winchCmd < 0) ropeL = Math.min(s.rope + 2, ropeL + 1.5f * dt);
         if (f > s.winchN * 1.25f) { ropeL += (f - s.winchN * 1.25f) / (s.mass * 38f) * .2f; f = s.winchN * 1.25f; }    // the drum slips before it breaks
         ropeF = f; if (f > 0) { force(dx * f, dy * f, dz * f, x, y, z); if (roped != null) roped.ext(-dx * f, -dy * f, -dz * f, ax, ay, az); }
     }

@@ -20,6 +20,8 @@ public final class Spec {
     public float[] helm;                         // middle of the steering wheel
     public float eyeY() { return helm[1] + .30f; } public float eyeZ() { return helm[2] - .42f; }   // where the driver's eyes are, at helm[0] across
     public float bedY, bedZ;                     // where goods lie on an open bed; bedZ 0: it has no bed
+    public float gripMud, gripSnow, gripSand;    // extra bite of better tyres, 0: the standard ones
+    public float rope = 30, winchV = .75f, guard = 1;   // winch rope, m, and winding speed, m/s; how much of a blow from below does harm
     public int price;                            // what the garage asks for it; 0: it is yours from the start
     public float zRear() { return zFront - wheelbase; }
 
