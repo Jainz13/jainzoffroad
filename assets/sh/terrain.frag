@@ -13,7 +13,7 @@ void main(){
   float ww=winW(p); vec4 Z=land4(p,0.,ww),A=land4(p,1.,ww),B=land4(p,2.,ww),E=land4(p,3.,ww);
   float snow=A.r*.75,mud=A.g,rock=A.b,pack=A.a,ice=smoothstep(.35,.65,B.r),ao=Z.b,sun=Z.a,thaw=B.g,sand=B.b,grass=B.a,tar=E.r,forest=E.b*(1.-ww)*(1.-E.r);
   // across the road (metres from the middle), along it (0..1..0 every 12 m), and what kind it is
-  float hwy=(1.-E.a)*step(.2,tar)*ww,sd=(E.g-.5)*mix(16.,20.,step(.5,hwy)),asd=abs(sd),trk=(1.-E.a)*(1.-tar)*ww,rut=trk*(1.-smoothstep(.18,.44,abs(asd-.82))),mid=trk*(1.-smoothstep(.26,.52,asd)),grv=E.a*pack*(1.-tar)*ww*(1.-smoothstep(2.7,3.1,asd));
+  float hwy=(1.-E.a)*step(.2,tar)*ww,sd=hwy>.5?E.g*10.:(E.g-.5)*9.,asd=abs(sd),trk=(1.-E.a)*(1.-tar)*ww,rut=trk*(1.-smoothstep(.18,.44,abs(asd-.82))),mid=trk*(1.-smoothstep(.26,.52,asd)),grv=E.a*pack*(1.-tar)*ww*(1.-smoothstep(2.7,3.1,asd));
   grass=max(grass*(1.-rut),mid*.8*(1.-sand)*(1.-smoothstep(.03,.12,snow)));pack*=1.-mid*.8;mud=max(mud*(1.-mid*.6),rut*.42*(1.-sand)*(1.-smoothstep(.05,.2,snow)));snow*=1.-.45*rut;
   vec2 bn=(Z.rg*2.-1.)*1.5;
   // fine layer: height of ruts and how worked the ground is
