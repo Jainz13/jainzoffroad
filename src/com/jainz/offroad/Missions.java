@@ -57,12 +57,12 @@ public final class Missions {
         off = straps < .04f && strain > .7f ? off + dt : 0; if (off > .35f || t.m[4] < .35f) fall();
     }
     private void tell(String s, float t) { j.say = s; j.sayT = t; }
-    private void fall() { Vehicle t = j.trailer; float s = t.m[1] > 0 ? -2.3f : 2.3f, x = t.wx(s, 0, 0), z = t.wz(s, 0, 0); lost = new float[]{x, w.ground(x, z) + .02f, z, t.yaw() + .35f}; t.cargo = 0; t.cargoX = 0; tell("The load is off the trailer. Stop beside it, the crane puts it back", 7); }
+    private void fall() { Vehicle t = j.trailer; float s = t.m[1] > 0 ? -2.3f : 2.3f, x = t.wx(s, 0, 0), z = t.wz(s, 0, 0); lost = new float[]{x, w.ground(x, z) + .02f, z, t.yaw() + .35f}; t.cargo = 0; t.cargoX = 0; j.route.cost = null; j.route.target(x, z); tell("The load is off the trailer. Stop beside it, the crane puts it back", 7); }
     /** something to do about the load where we stand, or null */
     String action() { if (!mine() || j.me.trailer != j.trailer) return null; Vehicle t = j.trailer; if (lost != null) return Math.hypot(t.p[0] - lost[0], t.p[2] - lost[2]) < 16 && t.m[4] > .6f ? "Crane" : null; return straps < .8f ? "Tighten" : null; }
     boolean act(String s) {
         if (s.equals("Tighten")) { straps = 1; slide *= .5f; tell("Straps tight", 2); return true; }
-        if (s.equals("Crane")) { float c = j.job.mass; lost = null; straps = 1; settle(); j.trailer.cargo = c; load(j.trailer, j.job); j.care = Math.max(.3f, j.care - .15f); tell("Back on the trailer, with a few new dents", 4); return true; } return false;
+        if (s.equals("Crane")) { float c = j.job.mass; lost = null; straps = 1; settle(); j.trailer.cargo = c; load(j.trailer, j.job); j.aim(); j.care = Math.max(.3f, j.care - .15f); tell("Back on the trailer, with a few new dents", 4); return true; } return false;
     }
     void finished(Jobs.Job o) { if (o.mission >= 0) done |= 1L << o.mission; straps = 1; strain = 0; lost = null; }
     /** goods left lying count as fetched when the game was closed, at the price of a crane */
