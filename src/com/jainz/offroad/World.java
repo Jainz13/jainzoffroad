@@ -84,7 +84,7 @@ public final class World {
         ByteBuffer b = ByteBuffer.wrap(bo.toByteArray()).order(ByteOrder.LITTLE_ENDIAN); bo = null; b.getInt(); if (b.getInt() != NC || b.getFloat() != C) throw new IOException("map size");
         hMin = b.getFloat(); hRange = b.getFloat(); lakeY = b.getFloat(); waterMax = b.getFloat(); lakeX = b.getFloat(); lakeZ = b.getFloat(); scale = b.getFloat();
         hc = grid16(b, NC); wc = grid16(b, NP); cp = new byte[10][NP * NP]; for (byte[] p : cp) b.get(p);
-        int nr = b.getInt(); roads = new float[nr][]; roadKind = new int[nr]; for (int i = 0; i < nr; i++) { int n = b.getInt(); roadKind[i] = b.getInt(); roads[i] = new float[n * 3]; for (int k = 0; k < n * 3; k++) roads[i][k] = b.getFloat(); roads[i] = unjog(unloop(roads[i])); if (TESTKINDS != null && TESTKINDS.length() > 0) roadKind[i] = TESTKINDS.charAt(i % TESTKINDS.length()) == 'x' ? roadKind[i] == 0 ? 3 : roadKind[i] == 2 ? 4 : roadKind[i] : roadKind[i]; } run = new float[nr][]; for (int i = 0; i < nr; i++) { float[] p = roads[i], a = new float[p.length / 3]; for (int k = 1; k < a.length; k++) a[k] = a[k - 1] + (float) Math.hypot(p[k * 3] - p[k * 3 - 3], p[k * 3 + 1] - p[k * 3 - 2]); run[i] = a; } wide = new float[nr][]; for (int i = 0; i < nr; i++) wide[i] = wider(roads[i], roadKind[i]);
+        int nr = b.getInt(); roads = new float[nr][]; roadKind = new int[nr]; for (int i = 0; i < nr; i++) { int n = b.getInt(); roadKind[i] = b.getInt(); roads[i] = new float[n * 3]; for (int k = 0; k < n * 3; k++) roads[i][k] = b.getFloat(); roads[i] = grade(unjog(unloop(roads[i])), roadKind[i]); if (TESTKINDS != null && TESTKINDS.length() > 0) roadKind[i] = TESTKINDS.charAt(i % TESTKINDS.length()) == 'x' ? roadKind[i] == 0 ? 3 : roadKind[i] == 2 ? 4 : roadKind[i] : roadKind[i]; } run = new float[nr][]; for (int i = 0; i < nr; i++) { float[] p = roads[i], a = new float[p.length / 3]; for (int k = 1; k < a.length; k++) a[k] = a[k - 1] + (float) Math.hypot(p[k * 3] - p[k * 3 - 3], p[k * 3 + 1] - p[k * 3 - 2]); run[i] = a; } wide = new float[nr][]; for (int i = 0; i < nr; i++) wide[i] = wider(roads[i], roadKind[i]);
         int ns = b.getInt(); sites = new Site[ns]; for (int i = 0; i < ns; i++) { Site s = new Site(); byte[] nm = new byte[16]; b.get(nm); s.name = new String(nm, "UTF-8").replace("\0", ""); s.x = b.getFloat(); s.z = b.getFloat(); s.y = b.getFloat(); s.kind = b.getInt(); sites[i] = s; }
         @SuppressWarnings("unchecked") ArrayList<Integer>[] sc = new ArrayList[SN * SN];
         for (int i = 0; i < nr; i++) for (int k = 0; k + 5 < roads[i].length; k += 3) { float[] p = roads[i]; int x0 = (int) ((Math.min(p[k], p[k + 3]) - 18) / SC), x1 = (int) ((Math.max(p[k], p[k + 3]) + 18) / SC), z0 = (int) ((Math.min(p[k + 1], p[k + 4]) - 18) / SC), z1 = (int) ((Math.max(p[k + 1], p[k + 4]) + 18) / SC); for (int z = Math.max(0, z0); z <= Math.min(SN - 1, z1); z++) for (int x = Math.max(0, x0); x <= Math.min(SN - 1, x1); x++) { if (sc[z * SN + x] == null) sc[z * SN + x] = new ArrayList<Integer>(); sc[z * SN + x].add(i << 16 | k / 3); } }
@@ -128,6 +128,12 @@ public final class World {
             for (int i = 6; i < n - 6; i++) { float net = 0, most = 0; for (int k = -5; k <= 5; k++) { net += t[i + k]; most = Math.max(most, Math.abs(t[i + k])); } if (most < .5f || Math.abs(net) > .95f) continue; for (int c = 0; c < 2; c++) p[i * 3 + c] += .5f * ((p[i * 3 - 3 + c] + p[i * 3 + 3 + c]) / 2 - p[i * 3 + c]); } }
         return p;
     }
+    /** Points pushed closer together keep their heights, which makes a ramp of a gentle climb: such a climb is shared out over more of the road. Both ends stay as they are. */
+    static float[] grade(float[] p, int kind) {
+        float g = new float[]{.11f, .165f, .27f, .10f, .29f}[kind]; int n = p.length / 3; float[] l = new float[n]; boolean steep = false; for (int i = 1; i < n; i++) { l[i] = Math.max(.01f, (float) Math.hypot(p[i * 3] - p[i * 3 - 3], p[i * 3 + 1] - p[i * 3 - 2])); steep |= l[i] < 5 && Math.abs(p[i * 3 + 2] - p[i * 3 - 1]) > g * 1.28f * l[i]; } if (!steep) return p;
+        float[] a = new float[n], b = new float[n]; for (int i = 0; i < n; i++) a[i] = b[i] = p[i * 3 + 2]; for (int i = 1; i < n; i++) { a[i] = Math.max(a[i], a[i - 1] - g * l[i]); b[i] = Math.min(b[i], b[i - 1] + g * l[i]); } for (int i = n - 2; i >= 0; i--) { a[i] = Math.max(a[i], a[i + 1] - g * l[i + 1]); b[i] = Math.min(b[i], b[i + 1] + g * l[i + 1]); }
+        float e0 = p[2], e1 = p[n * 3 - 1], s = 0; for (int i = 0; i < n; i++) { s += l[i]; p[i * 3 + 2] = Math.max(e0 - g * s, Math.min(e0 + g * s, (a[i] + b[i]) / 2)); } s = 0; for (int i = n - 1; i >= 0; i--) { p[i * 3 + 2] = Math.max(e1 - g * s, Math.min(e1 + g * s, p[i * 3 + 2])); s += l[i]; } return p;
+    }
     /** A road drawn as a loop over itself has two heights in one place. Such a loop becomes a plain hairpin, and the climb is shared out along the way before and after it. */
     static float[] unloop(float[] p) {
         int n = p.length / 3, a = -1, b = 0; for (int i = 2; i < n - 8 && a < 0; i++) for (int j = i + 4; j < Math.min(n - 3, i + 24); j++) { float ax = p[i * 3], az = p[i * 3 + 1], ux = p[i * 3 + 3] - ax, uz = p[i * 3 + 4] - az, bx = p[j * 3], bz = p[j * 3 + 1], vx = p[j * 3 + 3] - bx, vz = p[j * 3 + 4] - bz, d = ux * vz - uz * vx; if (Math.abs(d) < 1e-4f) continue; float s = ((bx - ax) * vz - (bz - az) * vx) / d, t = ((bx - ax) * uz - (bz - az) * ux) / d; if (s >= 0 && s < 1 && t >= 0 && t < 1) { a = i - 1; b = j + 2; break; } }
@@ -153,6 +159,13 @@ public final class World {
         int cx = (int) (x / SC), cz = (int) (z / SC); if (cx < 0 || cz < 0 || cx >= SN || cz >= SN) return false; if (segCell[cz * SN + cx] == null) return true;
         for (int s : segCell[cz * SN + cx]) { int i = s >> 16, k = s & 0xffff; float[] p = roads[i]; float ax = p[k * 3], az = p[k * 3 + 1], bx = p[k * 3 + 3] - ax, bz = p[k * 3 + 4] - az, l2 = bx * bx + bz * bz, t = l2 > 0 ? ((x - ax) * bx + (z - az) * bz) / l2 : 0; t = t < 0 ? 0 : t > 1 ? 1 : t; float dx = x - ax - bx * t, dz = z - az - bz * t, m = HW[roadKind[i]] + wide[i][k] + room; if (dx * dx + dz * dz < m * m) return false; } return true;
     }
+    /** the same, leaving out road own */
+    boolean clear(float x, float z, float room, int own) {
+        int cx = (int) (x / SC), cz = (int) (z / SC); if (cx < 0 || cz < 0 || cx >= SN || cz >= SN) return false; if (segCell[cz * SN + cx] == null) return true;
+        for (int s : segCell[cz * SN + cx]) { int i = s >> 16, k = (s & 0xffff) * 3; if (i == own) continue; float[] p = roads[i]; float ax = p[k], az = p[k + 1], bx = p[k + 3] - ax, bz = p[k + 4] - az, l2 = bx * bx + bz * bz, t = l2 > 0 ? ((x - ax) * bx + (z - az) * bz) / l2 : 0; t = t < 0 ? 0 : t > 1 ? 1 : t; float dx = x - ax - bx * t, dz = z - az - bz * t, m = HW[roadKind[i]] + room; if (dx * dx + dz * dz < m * m) return false; } return true;
+    }
+    /** trees keep this far from the edge of a road: well off sealed ones, close to a trail */
+    private static float strip(int kind, float least) { return kind == 3 ? 7 : kind == 0 ? 6.4f : kind == 1 ? Math.max(3.4f, least) : least; }
     /** height of the finished land beside a road, near enough to stand things on */
     float stand(float x, float z, float[] q) { float y = wild(x, z); if (!road(x, z, q)) return y; float hw = HW[(int) q[2]], c = q[2] == 3 ? 1 - ss(hw + 1.6f, hw + 7, q[0]) : 1 - ss(hw + .5f, hw + 5, q[0]); return y * (1 - c) + q[1] * c; }
     /** roads go over water and gullies on a deck where the ground on both sides lies well below them */
@@ -216,13 +229,13 @@ public final class World {
         for (int a = 0; a < G; a++) for (int b = 0; b < G; b++) {
             float x = ox + (b + .1f + .8f * r.nextFloat()) * gs, z = oz + (a + .1f + .8f * r.nextFloat()) * gs, pr = r.nextFloat(), sz = .75f + .6f * r.nextFloat(), yaw = r.nextFloat() * 6.2832f, kd = r.nextFloat(), kd2 = r.nextFloat(); float d = plane(P_DENS, x, z), sa = plane(P_SAND, x, z), g = vn(x, z, 88, 21), h = vn(x, z, 41, 22);
             float open = vn(x, z, 60, 23); d *= open > .50f ? .12f : open < -.2f ? 1.25f : 1; if (sa > .45f) d = Math.max(d, ss(.15f, .6f, h) * .11f); else if (d < .12f && plane(P_ROCK, x, z) < .5f && coarse(x, z) < 300) d = Math.max(d, ss(.12f, .65f, h) * .13f);   // copses in open country
-            if (pr > d * .48f || s.n >= TCAP - 150) continue; if (road(x, z, q) && q[0] < HW[(int) q[2]] + 2.4f) continue;     // clearings, and thicker stands between them
+            if (pr > d * .48f || s.n >= TCAP - 150) continue; if (road(x, z, q) && q[0] < HW[(int) q[2]] + strip((int) q[2], 2.4f) || side.wired(x, z)) continue;     // clearings, and thicker stands between them
             float sn = plane(P_SNOW, x, z), we = plane(P_WET, x, z), y = wild(x, z), wa = waterAt(x, z); if (y < wa + .1f) continue; int t = species(g, h, kd, sn, we, sa, y, wa > .5f ? y - wa : sa > .45f && y < 7 ? 1 : 99); if (y > 190) sz *= .8f; if (t == 7 || t == 21) sz *= .8f + kd2; if ((t == 16 || t == 9 || t == 20) && road(x, z, q) && q[0] < HW[(int) q[2]] + 4.6f) sz *= .7f;
             tree(s, x, z, sz, yaw, t, y);
         }
         // young trees and bushes between them, thickest inside the woods and along their edges
         java.util.Random u = new java.util.Random(bx * 6151L + bz * 86243L + 17); for (int e = 0; e < 1500 && s.n < TCAP - 70; e++) {
-            float x = ox + u.nextFloat() * BL, z = oz + u.nextFloat() * BL, pr = u.nextFloat(), k = u.nextFloat(), sz = .24f + .36f * u.nextFloat() * u.nextFloat(), yaw = u.nextFloat() * 6.2832f; float d = plane(P_DENS, x, z); if (pr > .34f * d * (1.35f - .5f * d)) continue; boolean tall = d > .30f && u.nextFloat() < .34f; if (tall) sz = .72f + .62f * u.nextFloat(); if (road(x, z, q) && q[0] < HW[(int) q[2]] + (tall ? 3.4f : 2.0f)) continue;
+            float x = ox + u.nextFloat() * BL, z = oz + u.nextFloat() * BL, pr = u.nextFloat(), k = u.nextFloat(), sz = .24f + .36f * u.nextFloat() * u.nextFloat(), yaw = u.nextFloat() * 6.2832f; float d = plane(P_DENS, x, z); if (pr > .34f * d * (1.35f - .5f * d)) continue; boolean tall = d > .30f && u.nextFloat() < .34f; if (tall) sz = .72f + .62f * u.nextFloat(); if (road(x, z, q) && q[0] < HW[(int) q[2]] + (tall ? strip((int) q[2], 3.4f) : paved((int) q[2]) ? 3.2f : 2.0f) || tall && side.wired(x, z)) continue;
             float sn = plane(P_SNOW, x, z), sa = plane(P_SAND, x, z), we = plane(P_WET, x, z), y = wild(x, z); if (sa > .3f || y < waterAt(x, z) + .1f) continue; float g = vn(x, z, 88, 21); int t = we > .4f ? k < .4f ? 24 : k < .6f ? 14 : k < .75f ? 3 : 7 : sn > .10f ? k < .45f ? 0 : k < .70f ? 10 : k < .85f ? 1 : 4 : g > .2f ? k < .3f ? 6 : k < .5f ? 17 : k < .75f ? 25 : 7 : k < .42f ? 5 : k < .55f ? 12 : k < .72f ? 25 : 7; if (t == 7 || t == 25 || t == 24) sz = Math.min(1.15f, sz * 1.9f); else if (t == 10 && !tall) sz += .25f;
             tree(s, x, z, sz, yaw, t, y);
         }
@@ -232,7 +245,7 @@ public final class World {
             if (above > -.45f && above < .5f && sn < .08f && plane(P_ICE, x, z) < .01f && waterAt(x, z) > .5f) { if (g > .0f && k < .55f) tree(s, x, z, .55f + .5f * k2, yaw, 24, y); }
             else if (above < .1f) continue;
             else if (sa > .45f && y > 3) { if (g > .25f && k < .16f) tree(s, x, z, .35f + .7f * k2, yaw, k2 > .8f ? 7 : 21, y); }
-            else if (k < .05f && plane(P_DENS, x, z) > .28f && (q[0] > 7 || !road(x, z, q))) tree(s, x, z, .8f + .4f * k2, yaw, k < .022f ? 22 : 23, y);
+            else if (k < .05f && plane(P_DENS, x, z) > .28f && (!road(x, z, q) || q[0] > HW[(int) q[2]] + strip((int) q[2], 3.6f)) && !side.wired(x, z)) tree(s, x, z, .8f + .4f * k2, yaw, k < .022f ? 22 : 23, y);
         }
         for (int i = 0; i < 150 && s.rn < RCAP; i++) {
             float x = ox + r.nextFloat() * BL, z = oz + r.nextFloat() * BL, pr = r.nextFloat(), sz = r.nextFloat(), yaw = r.nextFloat() * 6.2832f, k = r.nextFloat(); float rk = plane(P_ROCK, x, z), sa = plane(P_SAND, x, z), g = vn(x, z, 27, 25); if (i >= 60 && rk < .06f && pr > .02f) continue;

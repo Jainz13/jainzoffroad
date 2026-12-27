@@ -48,6 +48,7 @@ public final class Vehicle {
     public Vehicle(World w, Spec s) { this.w = w; this.s = s; fuel = s.fuelL; mat(); }
 
     public void place(float x, float z, float yaw) {
+        if (w.side != null) w.side.open(x, z, fragile && !passive ? 3 + s.length / 2 : 16);     // no rail may stand in it, and one that waits to be pulled out needs a way
         q[0] = 0; q[1] = (float) Math.sin(yaw / 2); q[2] = 0; q[3] = (float) Math.cos(yaw / 2); mat();
         // rest on the highest of the wheels, tilted to the slope
         float hf = 0, hb = 0, hl = 0, hr = 0, top = -1e9f;
@@ -391,6 +392,21 @@ public final class Vehicle {
             pillar(tx, tz, r, hw, zf, zb);
         }
         for (float[] c : w.solids) { float ddx = c[0] - p[0], ddz = c[1] - p[2], rr = c[2] + 4; if (ddx * ddx + ddz * ddz < rr * rr) pillar(c[0], c[1], c[2], hw, zf, zb); } if (w.side != null) for (float[] c : w.side.posts(p[0], p[2])) { float ddx = c[0] - p[0], ddz = c[1] - p[2], rr = c[2] + 4; if (ddx * ddx + ddz * ddz < rr * rr) pillar(c[0], c[1], c[2], hw, zf, zb); }
+        rub *= .9f; if (w.side != null) for (float[] c : w.side.walls()) wall(c, hw, zf, zb, dt);
+    }
+    /** rubbing along a rail: metres a second, where, and true for wood or concrete, which give dust and no sparks */
+    public float rub, rubX, rubY, rubZ; public boolean dusty; private static final float[] AT = {0, .33f, .67f, 1};
+    /** A rail is a smooth wall between two points. The side the middle of the car is on is the side it is held on, so it slides along and never catches on a joint. */
+    private void wall(float[] c, float hw, float zf, float zb, float dt) {
+        float dx = p[0] - c[0], dz = p[2] - c[1], along = dx * c[2] + dz * c[3], reach = 4.5f + s.length * .5f; if (along < -reach || along > c[4] + reach) return; float d0 = dx * c[3] - dz * c[2]; if (d0 > reach || d0 < -reach) return; float sd = d0 > 0 ? 1 : -1, nx = c[3] * sd, nz = -c[2] * sd; int id = (int) c[7]; boolean bent = false;
+        for (int i = 0; i < 8; i++) {
+            float lx = (i & 1) == 0 ? hw : -hw, lz = zb + (zf - zb) * AT[i >> 1], x = p[0] + lx * m[0] + lz * m[6], z = p[2] + lx * m[2] + lz * m[8], t = (x - c[0]) * c[2] + (z - c[1]) * c[3]; if (t < -.02f || t > c[4] + .02f) continue; float d = ((x - c[0]) * c[3] - (z - c[1]) * c[2]) * sd, pen = c[8] - d; if (pen <= 0 || pen > 1.1f) continue;
+            float ry = c[5] + c[6] * t + .55f, yb = p[1] + lx * m[1] + lz * m[7]; if (yb + s.belly > ry + .3f || yb + s.height < ry - .4f) continue; if (w.side.strike(id, 0, 1)) return;
+            float y = Math.max(yb - .35f, Math.min(yb, ry)), ex = x - p[0], ey = y - p[1], ez = z - p[2], vx = v[0] + om[1] * ez - om[2] * ey, vy = v[1] + om[2] * ex - om[0] * ez, vz = v[2] + om[0] * ey - om[1] * ex, vn = vx * nx + vz * nz;
+            if (vn < -2.2f && !bent) { bent = true; if (w.side.strike(id, -vn, s.mass)) { float k = s.mass * 1.6f / dt; force(nx * k, 0, nz * k, x, y, z); bang(-vn * .7f, x, y, z); return; } }
+            float f = Math.max(0, s.mass * 170f * Math.min(pen, .25f) - s.mass * 7f * Math.min(0, vn) - s.mass * 1.5f * Math.max(0, vn)), tx = vx - vn * nx, tz = vz - vn * nz, tv = (float) Math.sqrt(tx * tx + tz * tz + vy * vy), k = tv > .001f ? Math.min((c[8] > .2f ? .26f : .17f) * f, tv * s.mass) / tv : 0; force(nx * f - tx * k, -vy * k, nz * f - tz * k, x, y, z);
+            if (tv > 1.5f) { if (tv > rub) { rub = tv; rubX = x; rubY = y; rubZ = z; dusty = c[8] > .2f || w.side.kind[id] == Roadside.WOOD; } scrape = Math.max(scrape, Math.min(1, tv * .09f)); if (fragile) damage = Math.min(1, damage + tv * s.tough * .00035f * dt); } if (vn < -1f) bang(-vn, x, y, z);
+        }
     }
     private void pillar(float tx, float tz, float r, float hw, float zf, float zb) {
         // work in the plan view of the body at a height the trunk really has
