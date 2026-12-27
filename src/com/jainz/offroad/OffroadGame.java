@@ -18,7 +18,7 @@ public class OffroadGame extends ApplicationAdapter implements InputProcessor {
     // ---- controls
     float steerT, steer, gasT, gas, brkT, brk; boolean hand, pull, letOut; final int[] own = new int[12]; final float[] dx0 = new float[12], px = new float[12], py = new float[12]; static final int C_NONE = 0, C_STEER = 1, C_GAS = 2, C_BRAKE = 3, C_CAM = 4, C_PULL = 5, C_LEFT = 6, C_RIGHT = 7, C_OUT = 8;
     boolean kL, kR, kU, kD; public Runnable script; float offYaw, offPitch, offIdle = 9, camYaw, camDist = 6.6f, shake; final float[] cp = new float[3], cl = new float[3]; boolean camInit;
-    double acc; float time, frameMs = 16, slowT, fastT, stuckT, msgT; String msg = ""; float hintT; float mudOn, snowOn, wetOn; int hintMask; float saveT; int mapTex; float turn; float fpsShow; boolean showFps; float fixed;
+    double acc; float time, frameMs = 16, stuckT, msgT; String msg = ""; float hintT; float mudOn, snowOn, wetOn; int hintMask; float saveT; int mapTex; float turn; float fpsShow; boolean showFps; float fixed, paced, mayMs = 16.7f;
 
     public OffroadGame(Platform p) { platform = p; }
     /** for the desktop test build: fixed time per frame */
@@ -29,7 +29,7 @@ public class OffroadGame extends ApplicationAdapter implements InputProcessor {
             pref = Gdx.app.getPreferences("offroad"); car = pref.getInteger("car", 0) % specs.length; paint = pref.getInteger("paint", 0) % PAINT.length; qual = Math.min(2, pref.getInteger("quality", 1)); tod = pref.getInteger("time", 0) % 3; steerMode = pref.getInteger("steer", 0); weather = pref.getInteger("weather", 0) % 4; sound = pref.getBoolean("sound", true); damageOn = pref.getBoolean("damage", true); found = pref.getInteger("sites", 0); home = pref.getInteger("home", 0); camMode = pref.getInteger("cam", 0) % 3; showFps = pref.getBoolean("fps", false);
             if (safe) { qual = 0; quals[0] = Quality.safe(); } platform.log("graphics " + Gdx.gl.glGetString(GL20.GL_RENDERER) + ", " + Gdx.gl.glGetString(GL20.GL_VERSION) + ", " + Gdx.graphics.getWidth() + "x" + Gdx.graphics.getHeight() + ", GL30 " + (Gdx.gl30 != null)); if (Gdx.gl30 == null) throw new RuntimeException("This phone offers no OpenGL ES 3");
             ui = new Ui(); w = new World(); platform.log("letters drawn"); Gdx.input.setInputProcessor(this); Gdx.input.setCatchKey(Input.Keys.BACK, true);
-            Thread t = new Thread("world") { public void run() { try { w.load(Gdx.files.internal("world.bin").read(1 << 16)); w.setRocks(Models.rockTops(new DataInputStream(Gdx.files.internal("rocks.bin").read()))); jobs = new Jobs(w); worldReady = true; } catch (Throwable e) { bad = e; } } }; t.start();
+            Thread t = new Thread("world") { public void run() { try { w.load(Gdx.files.internal("world.bin").read(1 << 16)); w.setRocks(Models.rockTops(new DataInputStream(Gdx.files.internal("rocks.bin").read()))); jobs = new Jobs(w); int at = home < w.sites.length && w.sites[home].kind == 1 ? home : 0; w.centre(jobs.places.all[at].bx, jobs.places.all[at].bz, false); worldReady = true; } catch (Throwable e) { bad = e; } } }; t.start();
         } catch (Throwable e) { fail(e); }
     }
     private void fail(Throwable e) { if (dead) return; dead = true; java.io.StringWriter s = new java.io.StringWriter(); e.printStackTrace(new java.io.PrintWriter(s)); String t = s.toString(); Gdx.app.error("offroad", t); String gl = ""; try { gl = Gdx.gl.glGetString(GL20.GL_RENDERER) + "\n"; } catch (Throwable x) { /* no graphics yet */ } platform.fatal(gl + (t.length() > 1500 ? t.substring(0, 1500) : t)); }
@@ -37,7 +37,7 @@ public class OffroadGame extends ApplicationAdapter implements InputProcessor {
 
     private void frame() throws Exception {
         if (checkGl) { checkGl = false; if (r != null && r.tHgt != 0 && !Gdx.gl.glIsTexture(r.tHgt)) rebuild(); }
-        float dt = fixed > 0 ? fixed : Math.min(.05f, Gdx.graphics.getDeltaTime()); time += dt; if (state == LOAD) { loading(); return; } if (state == TRAVEL) { travelling(); return; }
+        float dt = fixed > 0 ? fixed : Math.min(.05f, paced > 0 ? paced : Gdx.graphics.getDeltaTime()); time += dt; if (state == LOAD) { loading(); return; } if (state == TRAVEL) { travelling(); return; }
         if (fixed <= 0) adapt(); if (script != null) script.run(); if (demo != null) demo(dt);
         if (state != TRAVEL && ++tick % 8 == 0) w.centre(v.p[0], v.p[2], false); w.install(2); if (w.broken != null) throw new RuntimeException(w.broken); jobs.places.near(v.p[0], v.p[2]);
         if (state == DRIVE) drive(dt); else if (state == GARAGE) garage(dt); 
@@ -81,7 +81,7 @@ public class OffroadGame extends ApplicationAdapter implements InputProcessor {
     @Override public void dispose() { if (snd != null) snd.stop(); }
 
     /** keep it smooth: draw fewer pixels when the phone can't keep up */
-    private void adapt() { float ms = Gdx.graphics.getDeltaTime() * 1000; frameMs += (Math.min(100, ms) - frameMs) * .05f; if (frameMs > 19.5f) { slowT += ms; fastT = 0; } else { slowT = 0; if (frameMs < 17.2f) fastT += ms; else fastT = 0; } if (slowT > 1500 && r.dynScale > .56f) { r.dynScale -= .08f; slowT = 0; } if (fastT > 25000 && r.dynScale < .99f) { r.dynScale += .08f; fastT = 0; } }
+    private void adapt() { float ms = (paced > 0 ? paced : Gdx.graphics.getDeltaTime()) * 1000; frameMs += (Math.min(100, ms) - frameMs) * .05f; if (state == DRIVE) r.pace.adapt(r, ms, mayMs); }
 
     // ------------------------------------------------------------------ driving
     private void drive(float dt) {

@@ -167,6 +167,7 @@ public final class World {
         for (int bz = d - BW / 2; bz < d + BW / 2; bz++) for (int bx = c - BW / 2; bx < c + BW / 2; bx++) if (have[(bz & BW - 1) * BW + (bx & BW - 1)] != key(bx, bz) && !asked.containsKey(key(bx, bz))) need.add(new int[]{bx, bz, 0, (bx - c) * (bx - c) + (bz - d) * (bz - d)});
         for (int bz = d - TB / 2; bz < d + TB / 2; bz++) for (int bx = c - TB / 2; bx < c + TB / 2; bx++) if (tHave[(bz & TB - 1) * TB + (bx & TB - 1)] != key(bx, bz) && !asked.containsKey(-key(bx, bz))) need.add(new int[]{bx, bz, 1, (bx - c) * (bx - c) + (bz - d) * (bz - d) + 3});
         java.util.Collections.sort(need, new java.util.Comparator<int[]>() { public int compare(int[] a, int[] b) { return a[3] - b[3]; } });
+        int hands = need.size() > 40 ? Math.max(2, Math.min(4, Runtime.getRuntime().availableProcessors() - 2)) : 2; if (hands > pool.getCorePoolSize()) { pool.setMaximumPoolSize(hands); pool.setCorePoolSize(hands); } else if (hands < pool.getCorePoolSize() && need.size() > 0) { pool.setCorePoolSize(hands); pool.setMaximumPoolSize(hands); }
         for (final int[] n : need) { asked.put(n[2] == 0 ? key(n[0], n[1]) : -key(n[0], n[1]), true); pool.execute(new Runnable() { public void run() { try { if (n[2] == 0) done.add(make(n[0], n[1])); else tDone.add(grow(n[0], n[1])); } catch (Throwable e) { broken = e; } } }); }
         if (wait) while (busy()) { install(1000); try { Thread.sleep(2); } catch (InterruptedException e) { return; } if (broken != null) throw new RuntimeException(broken); }
     }
@@ -177,7 +178,7 @@ public final class World {
     public boolean ready(float x, float z) { int bx = (int) Math.floor(x / BL), bz = (int) Math.floor(z / BL); return have[(bz & BW - 1) * BW + (bx & BW - 1)] == key(bx, bz); }
     /** put finished pieces in place; call from the main thread */
     public void install(int max) {
-        int c = Math.round(cx / BL), d = Math.round(cz / BL);
+        takeTiles();        int c = Math.round(cx / BL), d = Math.round(cz / BL);
         for (Block k; max > 0 && (k = done.poll()) != null; max--) { asked.remove(key(k.bx, k.bz)); if (k.bx < c - BW / 2 || k.bx >= c + BW / 2 || k.bz < d - BW / 2 || k.bz >= d + BW / 2) { spare.add(k); continue; } byte[][] P = {snow, mud, rock, packed, ice, thaw, sand, grass, tar, ao, sun}; int ox = k.bx * BL & WM, oz = k.bz * BL & WM; for (int z = 0; z < BL; z++) { int o = (oz + z) * WN + ox; System.arraycopy(k.h, z * BL, h, o, BL); for (int i = 0; i < 11; i++) System.arraycopy(k.p[i], z * BL, P[i], o, BL); } have[(k.bz & BW - 1) * BW + (k.bx & BW - 1)] = key(k.bx, k.bz);
             for (int z = k.bz * 8; z < k.bz * 8 + 8; z++) for (int x = k.bx * 8; x < k.bx * 8 + 8; x++) if (x >= 0 && z >= 0 && x < TN && z < TN) { Tile t = tiles[z * TN + x]; if (t != null && !t.used) { tiles[z * TN + x] = null; tileCount--; } } if (listener != null) listener.block(k); spare.add(k); }
         for (Scatter s; max > 0 && (s = tDone.poll()) != null; max--) { asked.remove(-key(s.bx, s.bz)); if (s.bx < c - TB / 2 || s.bx >= c + TB / 2 || s.bz < d - TB / 2 || s.bz >= d + TB / 2) continue; int slot = (s.bz & TB - 1) * TB + (s.bx & TB - 1); tHave[slot] = key(s.bx, s.bz); treeN[slot] = s.n; rockN[slot] = s.rn; System.arraycopy(s.t, 0, trees, slot * TCAP * 6, s.n * 6); System.arraycopy(s.r, 0, rocks, slot * RCAP * 5, s.rn * 5); System.arraycopy(s.ry, 0, rockY, slot * RCAP, s.rn); tLo[slot] = 1e9f; tHi[slot] = -1e9f; for (int i = 0; i < s.n; i++) { tLo[slot] = Math.min(tLo[slot], s.t[i * 6 + 5] - 1); tHi[slot] = Math.max(tHi[slot], s.t[i * 6 + 5] + 17); }
@@ -228,6 +229,12 @@ public final class World {
         t.stamp = ++clock;
         return t;
     }
+    private final ConcurrentLinkedQueue<Object[]> tDoneFine = new ConcurrentLinkedQueue<Object[]>(); private final java.util.BitSet tAsked = new java.util.BitSet();
+    /** the fine layer for drawing: null when it isn't there yet, and then it is made in the background. The wheels use tile(), which waits. */
+    Tile tileSoon(final int tx, final int tz) {
+        final int k = tz * TN + tx; Tile t = tiles[k]; if (t != null) { t.stamp = ++clock; return t; } if (!tAsked.get(k)) { tAsked.set(k); final Integer land = have[(tz >> 3 & BW - 1) * BW + (tx >> 3 & BW - 1)]; pool.execute(new Runnable() { public void run() { Tile n = null; try { n = makeTile(tx, tz); } catch (Throwable e) { broken = e; } tDoneFine.add(new Object[]{k, land, n}); } }); } return null;
+    }
+    private void takeTiles() { for (Object[] o; (o = tDoneFine.poll()) != null; ) { int k = (Integer) o[0], tx = k % TN, tz = k / TN; tAsked.clear(k); if (o[2] == null || tiles[k] != null || have[(tz >> 3 & BW - 1) * BW + (tx >> 3 & BW - 1)] != (Integer) o[1]) continue; if (tileCount > 1600) evict(); tiles[k] = (Tile) o[2]; tiles[k].stamp = ++clock; tileCount++; } }
     /** Keep memory in check: drop the oldest tiles, untouched ones first. */
     private void evict() {
         for (int pass = 0; pass < 2 && tileCount > 1300; pass++) {
