@@ -10,7 +10,7 @@ public final class Makers {
     public static final Maker JOYOTA = new Maker("Joyota", "Dull for decades. Still running.", "Joyota began with rice cookers. The first one still works, and nobody knows how to switch it off.", new float[]{.16f, .33f, .62f, 1}, new String[]{"suv", "wagon", "heavy", "grand"},
         new String[]{"Head office says this can't happen", "It has only ever done this once", "The driver is still in shock"}, new String[]{"It could wait there for years", "The engine is fine. The mud won", "The driver has made tea"});
     /** eager, sporty, slightly too confident */
-    public static final Maker JITSUBISHI = new Maker("Jitsubishi", "Confidence fitted as standard.", "Jitsubishi once came ninth in a rally with nine cars. The trophy cabinet is still being extended.", new float[]{.36f, .62f, .20f, 1}, new String[]{"pickup", "mini", "short", "comfy"},
+    public static final Maker JITSUBISHI = new Maker("Jitsubishi", "Confidence fitted as standard.", "Jitsubishi once came ninth in a rally with nine cars. The trophy cabinet is still being extended.", new float[]{.36f, .62f, .20f, 1}, new String[]{"pickup", "mini", "short", "comfy", "own"},
         new String[]{"The driver blames the finish line", "It was winning until then", "The driver calls it a pit stop"}, new String[]{"The driver saw a short cut", "It looked much faster on the map", "The driver says it was on purpose"});
     public static final Maker[] ALL = {JOYOTA, JITSUBISHI};
 
@@ -29,7 +29,7 @@ public final class Makers {
      * Jitsubishi: revs on for longer, quicker and wider steering, stiffer, stronger brakes, a little easier to dent.
      */
     static Spec tune(Spec s) {
-        Maker m = s.maker(); int n = s.curve.length;
+        Maker m = s.maker(); int n = s.curve.length; if (s.id.equals("own")) return s;   // drives by its own figures, untouched
         if (m == JOYOTA) {
             s.kF *= .94f; s.kR *= .94f; s.cF *= 1.06f; s.cR *= 1.06f; s.fuelL = Math.round(s.fuelL * 1.15f / 5) * 5; s.tough = .75f;
             int top = 0; for (int i = 0; i < n; i++) if (s.curve[i] > s.curve[top]) top = i; for (int i = 1; i < top; i++) s.curve[i] = Math.min(s.curve[top], s.curve[i] * (1 + .14f * (1 - i / (float) top)));

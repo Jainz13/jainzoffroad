@@ -22,6 +22,7 @@ public final class Spec {
     public float bedY, bedZ;                     // where goods lie on an open bed; bedZ 0: it has no bed
     public float gripMud, gripSnow, gripSand;    // extra bite of better tyres, 0: the standard ones
     public float rope = 30, winchV = .75f, guard = 1, tough = 1, quick = 1;   // winch rope, m, and winding speed, m/s; how much of a blow from below does harm, how much of any blow, how fast the wheels turn to the side
+    public float rollLoss = 1;                   // how much a rolling tyre holds back at speed; below 1 for road tyres that run cool
     public boolean mudTyres, snorkel, bigWinch, plate;   // parts from the workshop that show on the vehicle
     public int price;                            // what the garage asks for it; 0: it is yours from the start
     public Makers.Maker maker() { return Makers.of(id); }
@@ -157,6 +158,20 @@ public final class Spec {
         s.pts = box(.98f, 2.54f, -2.74f, -.46f, -.26f, 1.16f, s.zFront, s.zRear()); s.bonnetY = .50f; s.bonnetZ = .80f; s.helm = new float[]{.40f, .475f, .40f};
         return s;
     }
+    /** The player's own car: a long five-door with a big petrol V6 and independent springs all round, calm at any speed. Its numbers are public figures for a car of this size, see README.md. */
+    public static Spec own() {
+        Spec s = new Spec(); s.id = "own"; s.name = "Yamaneko"; s.blurb = "Seven leather seats and a smooth V6. Expects to win every rally, with the shopping on board.";
+        s.mass = 2215; s.ix = 3300; s.iy = 3700; s.iz = 900;
+        s.wheelbase = 2.78f; s.zFront = 1.30f; s.track = 1.57f; s.hubY = -.362f;
+        s.R = .388f; s.W = .265f; s.wheelI = 2.0f; s.unsprung = 48;
+        s.kF = 28e3f; s.kR = 30e3f; s.cF = 3150; s.cR = 3250; s.droop = .15f; s.bump = .13f; s.arbF = 12e3f; s.arbR = 7e3f;
+        s.curve = new float[]{0, 165, 228, 272, 304, 325, 329, 324, 318, 313, 308, 303, 297, 262, 0}; s.redline = 6300; s.idle = 700;   // 329 Nm near 2750, 250 hp at 6000
+        s.gears = new float[]{3.789f, 2.057f, 1.421f, 1.0f, .731f}; s.reverse = 3.865f; s.fin = 4.300f; s.low = 1.900f;
+        s.lock = .62f; s.brakeN = 5600; s.drag = .20f; s.fuelL = 88; s.winchN = 40e3f; s.quick = 1.12f; s.rollLoss = .15f;
+        s.length = 4.90f; s.width = 1.875f; s.height = 1.87f; s.belly = -.40f; s.zBack = -2.77f; s.intakeY = .30f;
+        s.pts = box(.90f, 2.12f, -2.60f, -.44f, -.25f, 1.04f, s.zFront, s.zRear()); s.bonnetY = .50f; s.bonnetZ = .72f; s.helm = new float[]{.37f, .457f, .235f};
+        return s;
+    }
     /** Two-axle flatbed trailer. The coupling is at its front end. */
     public static Spec trailer() {
         Spec s = new Spec(); s.id = "trailer"; s.name = "Trailer"; s.mass = 640; s.ix = 1150; s.iy = 1250; s.iz = 330; s.wheelbase = .92f; s.zFront = .28f; s.track = 1.78f; s.hubY = -.26f; s.R = .36f; s.W = .235f; s.wheelI = 1.3f; s.unsprung = 34;
@@ -169,5 +184,5 @@ public final class Spec {
         s.kF = 105e3f; s.kR = 125e3f; s.cF = 9000; s.cR = 9500; s.droop = .10f; s.bump = .11f; s.arbF = 25e3f; s.arbR = 20e3f; s.curve = new float[]{0, 260, 430, 560, 580, 540, 430, 0}; s.redline = 2900; s.idle = 650; s.gears = new float[]{5.4f, 3.2f, 1.9f, 1.25f, 1f}; s.reverse = 5; s.fin = 4.6f; s.low = 1; s.lock = .62f; s.brakeN = 11000; s.drag = 2.2f; s.fuelL = 100; s.winchN = 1;
         s.length = 6.35f; s.width = 2.12f; s.height = 2.9f; s.belly = -.42f; s.zBack = -3.25f; s.intakeY = .6f; s.pts = box(1.02f, 3.10f, -3.25f, -.45f, -.35f, 1.95f, s.zFront, s.zRear()); s.bonnetY = 1; s.bonnetZ = 2; return s;
     }
-    public static Spec[] all() { Spec[] a = {suv(), pickup(), mini(), shorty(), wagon(), heavy(), comfy(), grand()}; for (Spec s : a) Makers.tune(s); return a; }
+    public static Spec[] all() { Spec[] a = {suv(), pickup(), mini(), shorty(), wagon(), heavy(), comfy(), grand(), own()}; for (Spec s : a) Makers.tune(s); return a; }
 }
