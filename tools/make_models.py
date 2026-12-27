@@ -1339,6 +1339,143 @@ def rd_para():
     for z in(.42,.72,1.1): box((0,1.5,z),(.07,3,.07),'rdzinc',0)
 RD=(rd_lamp,rd_lamp2,rd_pole,rd_pylon,rd_wire,rd_wireh,rd_delin,rd_snowp,rd_rail,rd_median,rd_km,rd_board,rd_warn,rd_chev,rd_fence,rd_culv,rd_deck,rd_deckh,rd_pier,rd_para)
 
+# ---- the denser map: houses, farm, forest and harbour things. Front to +Y, origin on the ground. Few triangles, since a village shows many at once.
+MP_M=dict(leaf=(.075,.16,.035,.85,0,0,0), rice=(.22,.33,.06,.85,0,0,0), plaster=(.62,.57,.47,.85,0,0,0), clad=(.30,.36,.36,.7,0,0,0), tile=(.10,.115,.14,.6,.1,0,0), tilered=(.30,.095,.055,.7,0,0,0), straw=(.52,.40,.16,.9,0,0,0), rust=(.24,.10,.045,.85,.2,0,0), concrete=(.40,.39,.37,.88,0,0,0), film=(.55,.62,.62,.35,0,0,0))
+for _k,_v in MP_M.items(): M[_k]=_v; MI.append(_k)
+def mp_roof(w,d,z,rise,mat,over=.5,t=.12):
+    """gable roof, ridge along X"""
+    y=d/2+over; x=w/2+over*.7
+    for s in(-1,1): add([(-x,s*y,z-rise*over/(d/2)),(x,s*y,z-rise*over/(d/2)),(x,0,z+rise),(-x,0,z+rise),(-x,s*y,z-rise*over/(d/2)+t),(x,s*y,z-rise*over/(d/2)+t),(x,0,z+rise+t),(-x,0,z+rise+t)],[(0,1,2,3),(4,5,6,7),(0,1,5,4),(2,3,7,6),(0,3,7,4),(1,2,6,5)],mat)
+def mp_gable(w,d,z,rise,mat):
+    for s in(-1,1): add([(s*w/2,-d/2,z),(s*w/2,d/2,z),(s*w/2,0,z+rise),(s*w/2-s*.1,-d/2,z),(s*w/2-s*.1,d/2,z),(s*w/2-s*.1,0,z+rise)],[(0,1,2),(3,4,5),(0,1,4,3),(1,2,5,4),(2,0,3,5)],mat)
+def mp_win(x,y,z,w,h,ax='y',s=1,mat='wood'):
+    """window or door leaf on a wall: ax y = on the front or back, x = on a side"""
+    if ax=='y': box((x,y+s*.03,z),(w+.16,.06,h+.16),mat,0); box((x,y+s*.07,z),(w,.03,h),'window',0); box((x,y+s*.09,z),(.05,.02,h),mat,0)
+    else: box((x+s*.03,y,z),(.06,w+.16,h+.16),mat,0); box((x+s*.07,y,z),(.03,w,h),'window',0); box((x+s*.09,y,z),(.02,.05,h),mat,0)
+def mp_house(wall='plaster',roof='tile',w=8.4,d=6.6,up=False):
+    H=2.7; box((0,0,-.35),(w+.3,d+.3,1.1),'concrete',0); box((0,0,.2+H/2),(w,d,H),wall,0); box((0,d/2+.02,.55),(w,.05,.7),'wood2',0)
+    mp_roof(w,d,.2+H,1.5,roof,.7); mp_gable(w,d,.2+H,1.5,wall)
+    if up: box((-.9,0,4.1),(w*.62,d*.72,2.6),wall,0); n=len(PARTS); mp_roof(w*.62,d*.72,5.4,1.15,roof,.5); mp_gable(w*.62,d*.72,5.4,1.15,wall); [o.data.transform(Matrix.Translation((-.9,0,0))) for o in PARTS[n:]]; mp_win(-2.1,d*.36,4.2,1.1,1.); mp_win(.3,d*.36,4.2,1.1,1.)
+    box((1.6,d/2+.03,1.2),(1.1,.08,2.),'wood',0); mp_win(-2.2,d/2,1.6,1.9,1.1); mp_win(w/2,-.6,1.6,1.4,1.,'x'); mp_win(-w/2,.4,1.6,1.4,1.,'x',-1); mp_win(0,-d/2,1.6,1.5,.9,'y',-1)
+    box((1.6,d/2+.9,2.45),(2.4,1.8,.09),roof,0,(-.12,0,0)); both_=[cyl((x,d/2+1.65,0),(x,d/2+1.65,2.35),.06,'wood',6) for x in(.55,2.65)]; box((-w/2+.7,-d/2+1.1,3.9),(.5,.5,1.4),'concrete',0); box((-w/2-.35,1.9,.55),(.5,.9,.9),'can2',.02)
+def mp_house2(): mp_house('clad','tilered',7.2,6.2)
+def mp_house3(): mp_house('plaster','tilered',9.6,7.,True)
+def mp_shop():
+    """a shop with a wide front and awning"""
+    w,d,H=9.,7.,3.5; box((0,0,H/2-.2),(w,d,H+.4),'plaster',0); box((0,0,H+.25),(w+.2,d+.2,.35),'concrete',0); box((0,d/2+.05,1.35),(6.6,.08,2.1),'wood2',0)
+    for x in(-2.3,-.75,.8): box((x,d/2+.1,1.4),(1.35,.04,1.8),'window',0)
+    box((2.5,d/2+.1,1.25),(1.1,.05,2.2),'wood',0); box((0,d/2+.85,2.75),(8.,1.7,.08),'red',0,(-.16,0,0)); box((0,d/2+.1,3.25),(7.4,.12,.62),'white',.01); [box((x,d/2+.17,3.25),(.7,.03,.3),'blue',0) for x in(-2.4,-1.3,-.2,.9,2.)]; box((-3.6,d/2+.7,.35),(1.,.8,.7),'wood',.01); box((2.6,-1.5,H+.8),(1.6,1.2,.8),'steel',.02)
+def mp_shrine():
+    """a small wooden hall on stone, no signs on it"""
+    box((0,0,-.2),(6.4,6.4,1.2),'stone',.03); [box((0,3.3+k*.35,.28-k*.18),(2.4,.36,.2),'stone',.01) for k in range(3)]; box((0,-.4,1.9),(3.8,3.6,2.6),'wood2',0); [cyl((x,y,.4),(x,y,3.2),.13,'wood',8) for x in(-2.4,2.4) for y in(-2.4,2.4)]; box((0,1.43,1.6),(1.5,.06,1.9),'wood',0); mp_roof(5.4,5.4,3.3,2.,'roofm',1.1,.16); mp_gable(5.,4.8,3.3,1.8,'wood'); box((0,0,5.4),(6.4,.35,.3),'wood2',.02)
+    for x in(-2.6,2.6): box((x,5.4,.35),(.5,.5,.9),'stone',.03); box((x,5.4,1.05),(.62,.62,.5),'stone',.02); box((x,5.4,1.42),(.9,.9,.16),'stone',.03,taper=(.5,.5)); box((x,5.68,1.05),(.22,.08,.22),'window',0)
+def mp_barn():
+    w,d,H=11.,8.4,3.6; box((0,0,H/2-.2),(w,d,H+.4),'red',0); mp_roof(w,d,H,2.6,'roofm',.6); mp_gable(w,d,H,2.6,'red'); [box((x,s*(d/2+.02),H/2),(.12,.06,H),'wood2',0) for x in np.linspace(-w/2+.1,w/2-.1,9) for s in(-1,1)]
+    box((0,d/2+.06,1.55),(3.4,.08,3.1),'dark',0); [box((s*2.6,d/2+.14,1.55),(1.75,.09,3.1),'wood',.01) for s in(-1,1)]; [box((s*2.6,d/2+.2,1.55),(.12,.03,3.3),'white',0,(0,s*.5,0)) for s in(-1,1)]; box((w/2+.04,0,4.4),(.06,1.2,1.2),'wood',0); box((w/2+.05,0,1.3),(.06,2.2,2.4),'wood',0)
+def mp_silo():
+    cyl((0,0,-.3),(0,0,8.5),1.75,'can2',18); cyl((0,0,8.5),(0,0,9.9),1.8,'steel',18,.25); [cyl((0,0,z),(0,0,z+.08),1.79,'steel',18) for z in np.arange(1,8.5,1.25)]; [cyl((x,1.85,.2),(x,1.85,8.6),.03,'steel',5) for x in(-.22,.22)]; [box((0,1.85,z),(.44,.03,.03),'steel',0) for z in np.arange(.5,8.5,.5)]
+def mp_glass():
+    """tunnel greenhouse, 6 x 18 m"""
+    for k in range(9):
+        a,b=math.pi*k/9,math.pi*(k+1)/9; p=[(3*math.cos(t),2.9*math.sin(t)) for t in(a,b)]; add([(p[0][0],-9,p[0][1]),(p[1][0],-9,p[1][1]),(p[1][0],9,p[1][1]),(p[0][0],9,p[0][1])],[(0,1,2,3)],'film')
+    for y in np.linspace(-9,9,8): tube([(3.02*math.cos(t),y,2.93*math.sin(t)) for t in np.linspace(0,math.pi,8)],.035,'steel',4)
+    for s in(-1,1): add([(3*math.cos(t),s*9,2.9*math.sin(t)) for t in np.linspace(0,math.pi,10)],[tuple(range(10))],'film'); box((0,s*9.04,1.05),(1.6,.06,2.1),'white',0)
+def mp_tower():
+    for x,y in((1,1),(-1,1),(-1,-1),(1,-1)): cyl((x*2.1,y*2.1,-.3),(x*1.4,y*1.4,9),.11,'steel',6)
+    for z in(.6,3.4,6.2):
+        q=2.1-.078*z; r_=2.1-.078*(z+2.8); c=[(q,q),(-q,q),(-q,-q),(q,-q)]; e=[(r_,r_),(-r_,r_),(-r_,-r_),(r_,-r_)]; [cyl((*c[i],z),(*e[(i+1)%4],z+2.8),.04,'steel',4,cap=False) for i in range(4)]; [cyl((*c[i],z),(*c[(i+1)%4],z),.05,'steel',4,cap=False) for i in range(4)]
+    cyl((0,0,9),(0,0,9.2),2.7,'steel',18); cyl((0,0,9.2),(0,0,12.4),2.3,'can2',18); cyl((0,0,12.4),(0,0,13.5),2.45,'rust',18,.15); cyl((0,0,0),(0,0,9),.14,'steel',8); [cyl((0,0,z),(0,0,z+.1),2.34,'rust',18) for z in(9.8,11.6)]
+def mp_crane():
+    """yard gantry crane, 14 m wide"""
+    for x in(-6.5,6.5):
+        for y in(-2.2,2.2): cyl((x,y,.1),(x,y*.35,7.4),.16,'yellow',6); box((x,y,.2),(.5,.9,.5),'black',.02)
+        box((x,0,.5),(.35,5,.35),'yellow',.01)
+    for y in(-.8,.8): box((0,y,7.6),(15.6,.3,.7),'yellow',.01)
+    box((2,0,8.1),(1.6,2,.7),'steel',.02); [cyl((2+q,0,3.4),(2+q,0,7.8),.025,'dark',4) for q in(-.25,.25)]; box((2,0,3.1),(.8,.35,.6),'red',.03); box((-6.1,1.8,5.2),(1.2,1.4,1.7),'clad',.02); box((-5.47,1.8,5.4),(.04,1.1,.8),'window',0)
+def mp_hangar():
+    n=14; L=16.; R=8.6; k=.72; P_=[(R*math.cos(t),R*k*math.sin(t)) for t in np.linspace(0,math.pi,n)]
+    for a,b in zip(P_,P_[1:]): add([(a[0],-L/2,a[1]),(b[0],-L/2,b[1]),(b[0],L/2,b[1]),(a[0],L/2,a[1]),(a[0]*.985,-L/2,a[1]*.985),(b[0]*.985,-L/2,b[1]*.985),(b[0]*.985,L/2,b[1]*.985),(a[0]*.985,L/2,a[1]*.985)],[(0,1,2,3),(4,5,6,7),(2,3,7,6),(0,1,5,4)],'can2')
+    for y in np.linspace(-L/2,L/2,7): tube([(p[0]*1.006,y,p[1]*1.006) for p in P_],.07,'steel',4)
+    add([(p[0],-L/2+.05,p[1]) for p in P_],[tuple(range(n))],'clad'); [box((s*7.1,L/2-.2,2.2),(2.8,.12,4.4),'clad',.01) for s in(-1,1)]; box((0,L/2-.1,5.75),(6,.12,.6),'yellow',.01); box((0,0,.02),(16.6,16,.1),'concrete',0); box((-6,-5,.8),(1.6,3,1.4),'red',.03); box((5.8,-5.6,.6),(2,1.4,1.1),'wood',.02)
+def mp_stack():
+    """a long pile of trunks, 6 m wide"""
+    R=random.Random(9)
+    for row,n in enumerate((9,8,6)):
+        for i in range(n): x=(i-(n-1)/2)*.62+R.uniform(-.04,.04); r=R.uniform(.26,.32); z=.28+row*.52; y=3+R.uniform(-.25,.25); cyl((x,-y,z),(x,y,z),r,'wood2',8); [cyl((x,s*(y+.005),z),(x,s*(y+.02),z),r*.9,'cut',8) for s in(-1,1)]
+    for y in(-1.9,1.9): [cyl((x,y,0),(x+math.copysign(.15,x),y,1.9),.07,'steel',6) for x in(-3.05,3.05)]
+def mp_pipes():
+    for row,n in enumerate((5,4,3)):
+        for i in range(n): x=(i-(n-1)/2)*.98; z=.55+row*.85; cyl((x,-5.6,z),(x,5.6,z),.47,('rust','can2','steel')[(i+row)%3],12,cap=False); [cyl((x,s*5.4,z),(x,s*5.58,z),.40,'dark',12) for s in(-1,1)]
+    [box((0,y,.05),(5.4,.25,.16),'wood',0) for y in(-4,0,4)]
+def mp_run():
+    """a stretch of pipeline on trestles, 12 m along Y"""
+    for x in(-.42,.42): cyl((x,-6,1.5),(x,6,1.5),.33,'can2' if x>0 else 'rust',12)
+    for y in(-4,0,4): [cyl((s*.95,y,-.4),(s*.8,y,1.9),.07,'steel',6) for s in(-1,1)]; box((0,y,1.12),(1.9,.16,.12),'steel',0); [cyl((x,y+.6,1.5),(x,y+.75,1.5),.42,'steel',12) for x in(-.42,.42)]
+def mp_wreck():
+    """what is left of an old lorry, sunk to the axles"""
+    box((0,.1,.55),(.9,6.,.18),'rust',.01,(.05,.0,0)); box((0,2.3,1.35),(2.,1.7,1.5),'rust',.12,(.05,.07,.0),seg=1); box((0,3.17,1.6),(1.6,.06,.6),'dark',0,(.05,.07,0)); [box((s*1.01,2.35,1.65),(.05,1.,.55),'dark',0,(.05,.07,0)) for s in(-1,1)]; box((0,3.5,.75),(1.7,1.,.7),'rust',.1,(.12,.07,0),seg=1)
+    box((0,-1.3,1.0),(2.05,3.9,.14),'wood2',.01,(.06,.05,.02)); box((-1.,-1.3,1.45),(.07,3.8,.8),'rust',0,(.06,-.16,0)); [cyl((s*.85,y,.25),(s*1.1,y,.3),.45,'rubber',12) for s,y in((1,2.4),(-1,2.4),(-1,-2.2))]; cyl((1.9,-1.7,.12),(2.0,-1.7,.32),.42,'rust',12)
+def mp_boat():
+    """fishing boat drawn up on the shore, 7 m"""
+    st=[(-3.3,.95,.45),(-1.5,1.2,.25),(.6,1.2,.2),(2.3,.8,.35),(3.6,.06,.75)]; v=[];f=[]
+    for y,w,z in st: v+=[(-w,y,1.35+.05*(y+1)**2*.3),(-w*.62,y,z),(w*.62,y,z),(w,y,1.35+.05*(y+1)**2*.3)]
+    for i in range(4): f+=[(i*4+j,i*4+j+1,i*4+j+5,i*4+j+4) for j in range(3)]
+    add(v,f+[(0,1,2,3)],'white'); add([(p[0]*.96,p[1],p[2]-.18) for k,p in enumerate(v) if k%4 in(0,3)],[(i*2,i*2+1,i*2+3,i*2+2) for i in range(4)],'wood'); box((0,-1.2,2.),(1.5,1.6,1.5),'clad',.04); box((0,-.37,2.25),(1.2,.05,.6),'window',0); box((0,-1.2,2.8),(1.8,2.,.1),'blue',.01); cyl((0,-2.2,1.2),(0,-2.2,4.4),.05,'wood',6); [box((s*.9,q,.1),(.4,.3,.6),'wood2',.01) for s in(-1,1) for q in(-1.8,1.4)]
+def mp_jetty():
+    """5 m wide wooden quay, 16 m out along Y"""
+    for y in np.arange(-7.7,8,.62): box((0,y,1.05),(3.2,.56,.1),'wood' if int(y*3)%2 else 'wood2',0)
+    for y in np.arange(-7.5,8,3): [cyl((s*1.5,y,-3),(s*1.5,y,1.9),.13,'wood2',7) for s in(-1,1)]; box((0,y,.92),(3.3,.16,.16),'wood2',0)
+def mp_wall():
+    """dry stone wall, 6 m along X"""
+    R=random.Random(5)
+    for z,h,w in((.05,.42,.62),(.42,.36,.52),(.75,.26,.44)):
+        x=-3.
+        while x<2.95: l=min(R.uniform(.42,.95),3-x); box((x+l/2,R.uniform(-.04,.04),z),(l-.02,w,h),'stone' if R.random()<.7 else 'concrete',.05,seg=1); x+=l
+def mp_fence():
+    for x in(-3,-1,1,3): cyl((x,0,-.4),(x,0,1.15),.055,'wood2',6)
+    for z in(.45,.9): box((0,.05,z),(6.1,.04,.12),'wood',0)
+def mp_light():
+    """lighthouse with its keeper's room, 17 m"""
+    cyl((0,0,-.6),(0,0,.5),3.,'concrete',20); cyl((0,0,.5),(0,0,13.4),2.05,'white',20,1.35); [cyl((0,0,z),(0,0,z+2.),2.07-(z-.5)*.0543,'red',20,2.07-(z+1.5)*.0543,cap=False) for z in(4.,9.)]; cyl((0,0,13.4),(0,0,13.6),2.1,'black',20); cyl((0,0,13.6),(0,0,15.4),1.05,'window',12); [cyl((2*math.cos(a),2*math.sin(a),13.6),(2*math.cos(a),2*math.sin(a),14.5),.03,'black',4) for a in np.linspace(0,6.283,12,endpoint=False)]; cyl((0,0,14.5),(0,0,14.55),2.02,'black',20); cyl((0,0,15.4),(0,0,16.5),1.4,'red',16,.1); box((0,2.05,1.55),(.95,.3,2.1),'blue',.02); [box((0,1.95-.054*z*.98,z+.4),(.5,.25,.8),'window',0) for z in(5.,9.)]
+    n=len(PARTS); box((3.9,-1.2,1.4),(3.9,4.4,3.2),'white',0); mp_roof(3.9,4.4,3.,1.1,'tilered',.35); [o.data.transform(Matrix.Translation((3.9,-1.2,0))) for o in PARTS[n+1:]]; mp_win(3.9,1.,1.6,1.1,.9)
+def mp_crop(mat='leaf',h=.75,wd=.5):
+    """a 16 x 16 m piece of a planted field, rows along Y"""
+    R=random.Random(3)
+    for i in range(10):
+        x=-7.2+i*1.6; v=[];f=[]; n=9
+        for k in range(n): y=-8+16*k/(n-1); q=h*R.uniform(.8,1.15); c=R.uniform(-.1,.1); v+=[(x-wd+c,y,-.25),(x-wd*.55+c,y,q*.8),(x+c,y,q),(x+wd*.6+c,y,q*.75),(x+wd+c,y,-.25)]
+        for k in range(n-1): f+=[(k*5+j,k*5+j+1,k*5+j+6,k*5+j+5) for j in range(4)]
+        add(v,f,mat,ang=80)
+def mp_corn(): mp_crop('rice',1.15,.6)
+def mp_bale():
+    for x,y,z in((-.75,0,.62),(.75,0,.62),(0,0,1.72)): cyl((x,-.6,z),(x,.6,z),.62,'straw',14); [cyl((x,s*.601,z),(x,s*.61,z),.40,'cut',12) for s in(-1,1)]
+def mp_adit():
+    """way into the old mine: timber frame in a stone face"""
+    box((0,-2.,1.9),(8.4,3.,4.8),'stone',.25,seg=1); box((-3.2,-.6,1.),(2.4,1.8,3.),'stone',.3,(.1,.1,.2),seg=1); box((3.3,-.7,.8),(2.2,1.7,2.6),'stone',.3,(-.1,0,-.3),seg=1); box((0,-.42,1.35),(2.7,.2,2.9),'dark',0); [box((s*1.5,-.1,1.4),(.3,.4,3.),'wood',.02) for s in(-1,1)]; box((0,-.1,2.95),(3.7,.45,.35),'wood',.02); box((0,.05,1.3),(3.2,.08,.28),'wood2',0,(0,.5,0)); box((0,.1,1.3),(3.2,.08,.28),'wood2',0,(0,-.45,0)); [box((s*.4,2.6,.06),(.07,5.4,.1),'rust',0) for s in(-1,1)]; [box((0,y,.0),(1.3,.18,.1),'wood2',0) for y in np.arange(.4,5.3,.7)]; box((0,3.7,.75),(1.1,1.7,.8),'rust',.03,taper=(1.15,1.05))
+def mp_rig():
+    H=15.
+    for x,y in((1,1),(-1,1),(-1,-1),(1,-1)): cyl((x*2.4,y*2.4,1.),(x*.5,y*.5,H),.10,'red',6)
+    for k in range(6):
+        z=1+k*2.33; q=2.4-1.9*k/6; e=2.4-1.9*(k+1)/6; c=[(q,q),(-q,q),(-q,-q),(q,-q)]; d=[(e,e),(-e,e),(-e,-e),(e,-e)]; [cyl((*c[i],z),(*d[(i+1)%4],z+2.33),.035,'steel',4,cap=False) for i in range(4)]; [cyl((*c[i],z),(*c[(i+1)%4],z),.045,'white',4,cap=False) for i in range(4)]
+    box((0,0,.5),(6.4,6.4,1.),'steel',.02); cyl((0,0,1),(0,0,H-1),.09,'dark',6); box((0,0,H),(1.4,1.4,.4),'yellow',.02); box((-4.6,0,.9),(2.4,3.4,1.8),'blue',.04); cyl((4.6,-1.6,1.),(4.6,1.6,1.),.9,'can2',14); ball((0,0,H+.4),.14,'tail',8)
+def mp_stall():
+    for x in(-1.5,1.5): [cyl((x,y,0),(x,y,2.3+(.35 if y<0 else 0)),.045,'wood',6) for y in(-1,1)]
+    box((0,0,2.5),(3.4,2.5,.06),'red',0,(.17,0,0)); [box((x,0,2.54),(.42,2.5,.05),'white',0,(.17,0,0)) for x in(-1.1,0,1.1)]; box((0,.5,.8),(2.9,1.1,.08),'wood',0); [box((-1.05+i*.7,.5,.95),(.6,.9,.24),('straw','leaf','red','amber')[i],.03,seg=1) for i in range(4)]; box((0,.95,.4),(2.8,.05,.75),'wood2',0)
+def mp_scrap():
+    """crushed bodies, three high"""
+    R=random.Random(8)
+    for z in range(3):
+        for x in(-1.1,1.1): box((x+R.uniform(-.15,.15),R.uniform(-.2,.2),.45+z*.78),(1.9,3.9,.7),R.choice(('rust','can2','blue','red','clad')),.12,(0,R.uniform(-.04,.04),R.uniform(-.1,.1)),seg=1)
+def mp_belt():
+    """gravel conveyor with its heap"""
+    box((0,.5,2.6),(.9,9.4,.25),'black',0,(.46,0,0)); [box((s*.5,.5,2.6),(.08,9.4,.35),'yellow',0,(.46,0,0)) for s in(-1,1)]; [cyl((s*.6,y,0),(s*.6,y,2.35+(y-.5)*.49),.07,'steel',6) for s in(-1,1) for y in(0.,3.2)]; box((0,-4.,1.2),(2.4,2.2,1.7),'yellow',.03,taper=(1.35,1.35)); cyl((0,6.4,-.2),(0,6.4,3.2),4.2,'stone',14,.35); cyl((4.4,3.6,-.2),(4.4,3.6,1.9),2.8,'concrete',12,.3)
+def mp_dam():
+    """weir with its sluice house, 22 m along X"""
+    box((0,0,-1.3),(22,2.2,4.6),'concrete',.05); [box((x,1.5,-1.),(.8,1.6,5.),'concrete',.03) for x in(-8,-4,0,4,8)]; [box((x,.2,1.6),(2.6,.12,1.7),'rust',0) for x in(-6,-2,2)]; box((6.8,0,2.9),(4.6,3.8,3.6),'plaster',0); n=len(PARTS); mp_roof(4.6,3.8,4.7,1.1,'tile',.4); [o.data.transform(Matrix.Translation((6.8,0,0))) for o in PARTS[n:]]; mp_win(6.8,1.9,3.2,1.2,1.); [cyl((x,-.9,1.),(x,-.9,2.),.04,'steel',5) for x in np.arange(-10.5,4.5,2)]; box((-3.2,-.9,2.),(14.8,.05,.05),'steel',0)
+def mp_sock():
+    cyl((0,0,0),(0,0,5.4),.06,'white',8); cyl((0,.05,5.1),(0,1.9,4.7),.32,'amber',10,.16,cap=False)
+MP=[('house',mp_house),('house2',mp_house2),('house3',mp_house3),('shop',mp_shop),('shrine',mp_shrine),('barn',mp_barn),('silo',mp_silo),('glasshouse',mp_glass),('watertower',mp_tower),('crane',mp_crane),('hangar',mp_hangar),('stack',mp_stack),('pipes',mp_pipes),('pipeline',mp_run),('wreck',mp_wreck),('boat',mp_boat),('jetty',mp_jetty),('wall',mp_wall),('fence',mp_fence),('lighthouse',mp_light),('crop',mp_crop),('corn',mp_corn),('bale',mp_bale),('adit',mp_adit),('rig',mp_rig),('stall',mp_stall),('scrap',mp_scrap),('belt',mp_belt),('weir',mp_dam),('sock',mp_sock)]
+
 def bake(name,off=(0,0,0),ao=True,keep=1.0,occl=None):
     """turn the parts so far into one vertex list with per-vertex occlusion"""
     dg=bpy.context.evaluated_depsgraph_get(); V=[];N=[];C=[];A=[];T=[]; allv=[];allf=[]
@@ -1425,7 +1562,7 @@ def rocks():
                 t.append(r[0].z if r[0] is not None and r[0].z>-.3 else -9.)
         tops.append(t); bake(f'rock{v}')
     open(ROOT+'/assets/rocks.bin','wb').write(b''.join(struct.pack(f'<{RH*RH}f',*t) for t in tops))
-ALL=['suv','pickup','mini','short','wagon','heavy','comfy','grand','own','kit','trailer','lorry','props','yard','road','rocks']
+ALL=['suv','pickup','mini','short','wagon','heavy','comfy','grand','own','kit','trailer','lorry','props','yard','road','map','rocks']
 if __name__=='__main__':
     clear(); which=sys.argv[1:] or ALL
     for n,fn in(('suv',suv),('pickup',pickup),('mini',mini),('short',short),('wagon',wagon),('heavy',heavy),('comfy',comfy),('grand',grand),('own',own)):
@@ -1451,6 +1588,8 @@ if __name__=='__main__':
     if 'suv' in which: helm(); bake('helm')
     if 'yard' in which:
         for fn in(crates,logs,barrels,shed,container,tent,mast,pier): fn(); bake(fn.__name__)
+    if 'map' in which:
+        for n,fn in MP: fn(); bake(n)
     if 'props' in which: cabin(); bake('cabin'); pump(); bake('pump'); flagpole(); bake('flag')
     if 'road' in which:
         for fn in RD: fn(); bake(fn.__name__,ao=False)
