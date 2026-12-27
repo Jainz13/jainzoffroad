@@ -9,7 +9,22 @@ public class FeelTest {
     static void roll(Vehicle v, float sp, float wheel) { v.place(500, 500, 0); v.v[2] = sp; for (int i = 0; i < 4; i++) { v.touch[i] = true; v.spin[i] = wheel / v.s.R; } v.outTorque = 0; v.rpm = 2000; }
     static Feel run(Vehicle v, float secs, float tar) { Feel f = new Feel(); f.stiff = 3; f.vibe = 3; for (int i = 0; i < secs * 60; i++) f.update(v, tar, 1 / 60f); return f; }
     static int sum(int[] a) { int s = 0; for (int x : a) s += x; return s; }
+    static void row(String n, Vehicle v, Feel f, float kmh, float secs, float brake, float[] road, int k) {
+        double g = 0, b = 0, h = 0, l = 0, r = 0; int hm = 0, lm = 0, tr = 0, mo = 0, pulse = 0, N = 0; Feel.Out old = f.out; float worst = 9;
+        for (float t = 0; t < secs; t += 1 / 60f) {
+            if (road != null) { float bd = 1e9f; for (int i = k; i < road.length / 3 && i < k + 40; i++) { float d = (float) Math.hypot(road[i * 3] - v.p[0], road[i * 3 + 1] - v.p[2]); if (d < bd) { bd = d; k = i; } } int q = Math.min(road.length / 3 - 1, k + 1 + (int) (Math.abs(v.speed()) * .15f)); float e = (float) Math.atan2(road[q * 3] - v.p[0], road[q * 3 + 1] - v.p[2]) - v.yaw(); v.steerIn = Math.max(-1, Math.min(1, 2 * (float) Math.atan2(Math.sin(e), Math.cos(e)))); }
+            v.throttle = brake > 0 ? 0 : Math.max(0, Math.min(1, (kmh / 3.6f - v.speed()) * .4f + .25f)); v.brake = brake; if ((N & 15) == 0) v.w.centre(v.p[0], v.p[2], false); v.w.install(4); for (int i = 0; i < 4; i++) v.step(); f.update(v, World.b(v.w.tar, v.p[0], v.p[2]), 1 / 60f); Feel.Out o = f.out; N++;
+            g += sum(o.gasZ); b += sum(o.brakeZ); h += o.heavy; l += o.light; r += f.rough; hm = Math.max(hm, o.heavy); lm = Math.max(lm, o.light); if (!o.triggers(old)) tr++; else if (!o.same(old)) mo++; old = o; if (o.brake == Feel.Out.PULSE) pulse++; }
+        System.out.printf("%-30s %3.0f km/h  gas %4.1f  brake %4.1f of 8, beating %2.0f%%  heavy %3.0f (most %d)  light %3.0f (most %d)  springs %.2f  trigger changes %.1f and motor changes %.1f a second%n", n, v.speed() * 3.6, g / N / 10, b / N / 10, 100. * pulse / N, h / N, hm, l / N, lm, r / N, tr / secs, mo / secs);
+    }
+    /** the real car on real ground: how strong it all is and how many messages it makes */
+    static void drive(int car) throws Exception {
+        World w = new World(); w.load(new java.io.FileInputStream("assets/world.bin")); w.setRocks(Models.rockTops(new java.io.DataInputStream(new java.io.FileInputStream("assets/rocks.bin")))); String[] nm = {"sealed road", "gravel road", "trail", "highway", "side track"};
+        boolean[] had = new boolean[9]; for (int i = 0; i < w.roads.length; i++) { int kd = w.roadKind[i]; float[] p = w.roads[i]; if (had[kd] || p.length < 180) continue; had[kd] = true; int k = 20; w.centre(p[k * 3], p[k * 3 + 1], true); Vehicle v = new Vehicle(w, Spec.all()[car]); v.place(p[k * 3], p[k * 3 + 1], (float) Math.atan2(p[k * 3 + 3] - p[k * 3], p[k * 3 + 4] - p[k * 3 + 1])); Feel f = new Feel(); f.stiff = f.vibe = 3; row(nm[kd] + ", setting off", v, f, kd == 0 ? 60 : kd == 1 ? 40 : 22, 5, 0, p, k); row(nm[kd] + ", rolling", v, f, kd == 0 ? 60 : kd == 1 ? 40 : 22, 8, 0, p, k); row(nm[kd] + ", hard brake", v, f, 0, 1.2f, 1, p, k); row(nm[kd] + ", standing", v, f, 0, 3, .3f, p, k); }
+        float[][] at = {{2150, 6100}, {6100, 6100}, {5500, 2300}, {2700, 1900}}; String[] an = {"marsh", "dunes", "snow", "mountain"}; for (int i = 0; i < 4; i++) { w.centre(at[i][0], at[i][1], true); Vehicle v = new Vehicle(w, Spec.all()[car]); v.place(at[i][0], at[i][1], 1); Feel f = new Feel(); f.stiff = f.vibe = 3; row(an[i] + ", full throttle", v, f, 90, 8, 0, null, 0); }
+    }
     public static void main(String[] a) throws Exception {
+        if (a.length > 0) { drive(Integer.parseInt(a[0])); System.exit(0); }
         java.util.zip.CRC32 c = new java.util.zip.CRC32(); c.update("123456789".getBytes()); eq("standard check value of this checksum", Long.toHexString(c.getValue()), "cbf43926");
         String z24 = "000000000000000000000000000000000000000000000000";
         // both packed and signed by a separate program, tools of another language

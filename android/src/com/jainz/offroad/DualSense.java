@@ -16,7 +16,8 @@ import java.util.*;
 final class DualSense implements BluetoothProfile.ServiceListener {
     static final int ASK = 3105; private static final int HID_HOST = 4;
     private final Activity a; private volatile boolean want, refused; private boolean asked; private volatile BluetoothProfile proxy; private volatile BluetoothDevice pad; private volatile Method send; private BluetoothAdapter ad; private int seq, bad, sent; private long looked;
-    volatile String state = "Off", answer = "Nothing sent yet";
+    private static final String OFF = "Off. Choose Light or more to try them"; private boolean bound;
+    volatile String state = OFF, answer = "Nothing sent yet";
 
     DualSense(Activity a) { this.a = a; }
 
@@ -25,7 +26,7 @@ final class DualSense implements BluetoothProfile.ServiceListener {
 
     /** from the settings. The permission is asked for only when the player has just switched it on. */
     void on(boolean on, boolean ask) {
-        want = on; if (!on) { state = "Off"; return; } refused = false; bad = 0; looked = 0;
+        if (on && want && refused) return; want = on; if (!on) { state = OFF; return; } refused = false; bad = 0; looked = 0; pad = null;
         if (Build.VERSION.SDK_INT < 31) { refuse("Needs Android 12 or newer", "Not asked"); return; }
         if (!allowed()) { state = "Android has not allowed Bluetooth yet"; answer = "Allow Nearby devices for this game in the phone's settings, or switch stiff triggers off and on"; if (ask && !asked) { asked = true; a.runOnUiThread(new Runnable() { public void run() { try { a.requestPermissions(new String[]{Manifest.permission.BLUETOOTH_CONNECT}, ASK); } catch (Throwable e) { refuse("Android did not ask for permission", say(e)); } } }); } return; }
         state = "Looking for the controller";
@@ -35,6 +36,7 @@ final class DualSense implements BluetoothProfile.ServiceListener {
     private void refuse(String s, String why) { refused = true; pad = null; state = s; answer = why; App.log("triggers: " + s + ", " + why); }
     private static String say(Throwable e) { if (e instanceof InvocationTargetException && e.getCause() != null) e = e.getCause(); String m = e.getMessage(); return e.getClass().getSimpleName() + (m == null ? "" : ": " + (m.length() > 110 ? m.substring(0, 110) : m)); }
 
+    boolean open() { return pad != null; }
     boolean wanted() { return want && !refused; }
     /** is there a controller to send to? Looks for one every two seconds while there isn't, and checks on it now and then */
     boolean ready() {
@@ -42,7 +44,7 @@ final class DualSense implements BluetoothProfile.ServiceListener {
         try {
             if (!allowed()) { pad = null; return false; }
             if (ad == null) ad = ((BluetoothManager) a.getSystemService(Context.BLUETOOTH_SERVICE)).getAdapter(); if (ad == null || !ad.isEnabled()) { pad = null; state = "Bluetooth is off"; return false; }
-            if (proxy == null) { if (send == null && !ad.getProfileProxy(a.getApplicationContext(), this, HID_HOST)) refuse("This phone doesn't let games reach the controller's Bluetooth link", "Android gave no access to the service"); return false; }
+            if (proxy == null) { if (!bound) { bound = true; if (!ad.getProfileProxy(a.getApplicationContext(), this, HID_HOST)) { bound = false; refuse("This phone doesn't let games reach the controller's Bluetooth link", "Android gave no access to the service"); } } return false; }
             if (send == null) try { send = proxy.getClass().getMethod("sendData", BluetoothDevice.class, String.class); } catch (NoSuchMethodException e) { refuse("Android keeps the trigger command closed to this game", "Refused: the command is not open to apps on this phone"); return false; }
             BluetoothDevice d = find(); if (d == null) { pad = null; state = there() ? "The controller is not on Bluetooth" : "No PS5 controller connected"; return false; }
             if (pad == null || !d.equals(pad)) { pad = d; bad = 0; state = "Open, over Bluetooth"; answer = "Controller found"; raw(PadReport.build(seq++, PadReport.off(), PadReport.off(), -1, -1, -1)); }

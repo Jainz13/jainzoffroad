@@ -50,11 +50,11 @@ public final class Feel {
         // ---- brake: firmer with speed and braking, soft while standing, beating when a wheel stops turning on the move
         boolean lock = v.brake > .2f && locked > 0 && n > 0; if (lock) absT = .16f; else absT -= dt; abs = absT > 0;
         float hold = 0; for (int i = 0; i < 4; i++) if (v.touch[i]) hold += Math.max(0, -Math.signum(sp) * v.tyreF[i]); hold = in(hold / (s.mass * 7f));
-        float want = .34f + .26f * in(as / 16) + .40f * v.brake * Math.max(hold, in(as / 10) * .5f); if (n == 0) want = .3f; brakeS = to(brakeS, want, dt * 9);
+        float want = .48f + .22f * in(as / 16) + .45f * v.brake * Math.max(hold, in(as / 10) * .5f); if (n == 0) want = .4f; brakeS = to(brakeS, want, dt * 9);
         // ---- accelerator: what the engine has to push against
         float climb = in(v.m[7] * Math.signum(v.gearMode == 0 ? 1 : v.gearMode) / .42f), eng = v.engineOn ? v.thrEff * in(v.outTorque * Math.signum(v.outTorque) / (s.mass * 1.9f)) : 0, tow = v.trailer != null ? .16f : v.roped != null && v.ropeF > 300 ? .2f : 0;
         spinning = turning > 0 && v.throttle > .15f; spinS = to(spinS, spinning ? in(slip / Math.max(1, turning) / 5 + .35f) * turning / (four ? 4f : 2f) : 0, dt * (spinning ? 12 : 5));
-        want = .26f + .30f * climb + .34f * soft + .24f * eng + tow; want *= 1 - .72f * in(spinS * 1.4f); if (!v.engineOn || n == 0) want = .1f; gasS = to(gasS, want, dt * (want < gasS ? 14 : 7));
+        want = .46f + .40f * climb + .36f * soft + .34f * eng + tow; want = Math.min(1, want) * (1 - .70f * in(spinS * 1.4f)); if (!v.engineOn || n == 0) want = .14f; gasS = to(gasS, want, dt * (want < gasS ? 14 : 7));
         // the road knocks on both feet; ripples come from the real movement of the springs, much less on sealed road
         float road = kick * .30f + in(rough * .55f - .03f) * .16f * (float) Math.sin(t * (18 + as * 1.1f)) * in(as / 3) * (1 - .8f * tar);
         gasPush = in(gasS + road * (1 - .5f * spinS)); brakePush = in(brakeS + road);

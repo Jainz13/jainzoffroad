@@ -15,18 +15,18 @@ final class Shake implements Runnable {
 
     Shake(Activity a) { pad = new DualSense(a); phone = (Vibrator) a.getSystemService(Context.VIBRATOR_SERVICE); th.setDaemon(true); th.start(); h = new Handler(th.getLooper()); live = this; }
 
-    void feel(Feel.Out o, boolean strong) { told = SystemClock.uptimeMillis(); want = o; this.strong = strong; if (!busy && !away && (!o.still() || pad.wanted())) { busy = true; h.post(this); } }
+    void feel(Feel.Out o, boolean strong) { told = SystemClock.uptimeMillis(); want = o; this.strong = strong; if (!busy && !away && (!o.still() || pad.wanted())) { busy = true; h.removeCallbacks(this); h.post(this); } }
     void stiff(boolean on, boolean ask) { pad.on(on, ask); if (!on) h.post(new Runnable() { public void run() { pad.release(); done = null; } }); }
-    String info(int i) { return i == 0 ? pad.state : i == 1 ? route + (rawMotors ? ", boosted past Android" : "") : pad.answer; }
+    String info(int i) { return i == 0 ? pad.state : i == 1 ? route + (rawMotors ? ", boosted past Android" : strong && !pad.open() ? ", the boost only works while the triggers are open" : "") : pad.answer; }
 
     @Override public void run() {
         if (dead) return; long now = SystemClock.uptimeMillis(); Feel.Out o = away || now - told > 500 ? Feel.NOTHING : want;
         try {
             boolean open = pad.ready(), raw = strong && open;
             if (open) { boolean stop = rawMotors && !raw; if (done == null || stop || !o.triggers(done) || raw && (!rawMotors || o.heavy != done.heavy || o.light != done.light) || !o.still() && now - doneAt > 1500) { pad.set(o, raw ? o.heavy : stop ? 0 : -1, raw ? o.light : stop ? 0 : -1); done = o; doneAt = now; rawMotors = raw; } } else { done = null; rawMotors = false; }
-            motors(raw ? 0 : o.heavy, raw ? 0 : o.light, now);
+            if (raw && !o.still()) route = "Controller, both motors"; motors(raw ? 0 : o.heavy, raw ? 0 : o.light, now);
         } catch (Throwable e) { App.log("feel " + e); }
-        if (away || o.still() && !pad.wanted() && !on) { busy = false; return; } h.postDelayed(this, pad.wanted() || !o.still() ? BEAT : 200);
+        if (away || o.still() && !pad.wanted() && !on) { busy = false; return; } h.removeCallbacks(this); h.postDelayed(this, pad.wanted() || !o.still() ? BEAT : 200);
     }
 
     // ------------------------------------------------------------------ Android's own vibration
