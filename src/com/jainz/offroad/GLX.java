@@ -26,7 +26,10 @@ final class GLX {
             int v = sh(GL20.GL_VERTEX_SHADER, d + "precision highp float;precision highp int;precision highp sampler2D;\n" + read(vert)), f = sh(GL20.GL_FRAGMENT_SHADER, d + "precision highp float;precision highp int;precision highp sampler2D;\n" + (common ? read("common.glsl") : "") + extra + read(frag));
             id = g.glCreateProgram(); g.glAttachShader(id, v); g.glAttachShader(id, f); g.glLinkProgram(id); I1.clear(); g.glGetProgramiv(id, GL20.GL_LINK_STATUS, I1);
             if (I1.get(0) == 0) throw new RuntimeException("Link " + name + ": " + g.glGetProgramInfoLog(id)); g.glDeleteShader(v); g.glDeleteShader(f);
+            // Textures of different kinds may never share a slot, even ones a program declares and does not read: phones refuse to draw then.
+            g.glUseProgram(id); for (int i = 0; i < SLOT.length; i++) i(SLOT[i], SLOTN[i]);
         }
+        private static final String[] SLOT = {"uSky", "uShadow0", "uShadow1", "uNoise", "uWin", "uFar", "uGA", "uGN", "uBr", "uImp", "uDepth", "uHgt", "uHgtF", "uFine", "uWL", "uLug", "uRefl"}; private static final int[] SLOTN = {0, 1, 2, 3, 4, 13, 10, 11, 5, 5, 5, 5, 7, 6, 8, 9, 12};
     static int dumpN;
         private int sh(int type, String src) { String dump = System.getProperty("offroad.dump"); if (dump != null) Gdx.files.absolute(dump + "/" + (dumpN++) + (type == GL20.GL_VERTEX_SHADER ? ".vert" : ".frag")).writeString(src, false); int s = g.glCreateShader(type); g.glShaderSource(s, src); g.glCompileShader(s); I1.clear(); g.glGetShaderiv(s, GL20.GL_COMPILE_STATUS, I1); if (I1.get(0) == 0) throw new RuntimeException("Shader " + name + ": " + g.glGetShaderInfoLog(s)); return s; }
         int loc(String n) { Integer i = u.get(n); if (i == null) { i = g.glGetUniformLocation(id, n); u.put(n, i); } return i; }

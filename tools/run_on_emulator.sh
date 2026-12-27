@@ -14,4 +14,5 @@ ok=1; for i in $(seq 1 100); do sleep 10; L=$(adb logcat -d -s offroad:* | tail 
   if adb logcat -d -s offroad:* | grep -q "DEMO DONE"; then ok=0; break; fi
   if adb logcat -d -s offroad:* | grep -q "CRASH"; then break; fi; if [ $i -gt 3 ] && [ -z "$(adb shell pidof com.jainz.offroad)" ]; then echo "the game is gone"; break; fi; done
 adb exec-out screencap -p > result/last.png; adb logcat -d > result/logcat.txt; adb logcat -d -s offroad:* AndroidRuntime:E DEBUG:F libc:F > result/summary.txt; adb shell dumpsys activity exit-info com.jainz.offroad >> result/summary.txt 2>/dev/null
+grep -q "GL ERROR\|gl error [1-9]" result/summary.txt && ok=1; grep "left out" result/summary.txt
 [ $ok = 0 ] && echo "PASSED on Android $API" | tee -a result/summary.txt || echo "FAILED on Android $API" | tee -a result/summary.txt; exit $ok
