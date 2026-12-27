@@ -36,7 +36,7 @@ public final class Vehicle {
     public boolean fragile = true;
     // ---- load on board, things joined to this vehicle
     public float cargo, cargoY, cargoZ; public boolean passive; public Vehicle roped; public float rx_, ry_, rz_;       // rope end on the other vehicle, its own axes
-    public Vehicle trailer; float tug; int rest; float join; private final float[] ext = new float[6];
+    public Vehicle trailer; float tug; boolean chocks; int rest; float join; private final float[] ext = new float[6];
 
     private final World.Soil soil = new World.Soil();
     private final float[] F = new float[3], M = new float[3];
@@ -99,6 +99,7 @@ public final class Vehicle {
 
         drivetrain(dt, fwd);
 
+        chocks = winchCmd > 0 && winchOn && (handbrake || brake > .5f) && Math.abs(fwd) < .8f;      // winching with the brake on: chocks under the wheels
         for (int i = 0; i < 4; i++) wheel(i, dt, fwd);
         // sway bars and springs work on pairs, done after both hubs moved
         for (int i = 0; i < 4; i++) {
@@ -230,7 +231,7 @@ public final class Vehicle {
                     float give = 0;
                     if (over > 0 && rr < 1.25f) give = Math.min(pen * .5f, over / soil.eta * dt);
                     // a spinning tyre throws soil out from under itself
-                    if (wsp > .5f && rr < 1.45f && CA[a] > .75f) give += DG * soil.slipGain * Math.min(6, wsp) * .035f * dt * (1.45f - rr) * Math.min(1, f / 200f);
+                    if (wsp > .5f && rr < 1.45f && CA[a] > .75f) give += (tug > 0 ? .4f : 1) * DG * soil.slipGain * Math.min(6, wsp) * .035f * dt * (1.45f - rr) * Math.min(1, f / 200f);
                     if (give > 0) {
                         w.press(px, pz, give, give * 14f + dt * .6f); dig += give;
                         float spill = give * (.16f * soil.mud + .08f * soil.snow);
@@ -243,7 +244,7 @@ public final class Vehicle {
             }
         }
         float N = (float) Math.sqrt(Fx * Fx + Fy * Fy + Fz * Fz); back[i] = -(Fx * m[6] + Fy * m[7] + Fz * m[8]);
-        if (tug > 0 && back[i] > 0) { float ease = -(passive ? EZ : EZ * .7f) * Math.min(1, soil.T * 14) * Math.min(0, Fx * fx + Fy * fy + Fz * fz); Fx += fx * ease; Fy += fy * ease; Fz += fz * ease; }
+        if (tug > 0 && back[i] > 0) { float ease = -EZ * Math.min(1, soil.T * 14) * Math.min(0, Fx * fx + Fy * fy + Fz * fz); Fx += fx * ease; Fy += fy * ease; Fz += fz * ease; }
         load[i] = N; dug[i] = dig; wheelMud[i] = soil.mud; wheelSnow[i] = soil.snow; wheelIce[i] = soil.ice; wheelWater[i] = Math.max(0, soil.water > 0 ? soil.waterY - (hyw - R) : 0); wheelSand[i] = soil.sand; wheelTar[i] = soil.packed;
         touch[i] = N > 40; tyreF[i] = 0;
         float I = s.wheelI + (drive == H2 && front ? 0 : gearI);
@@ -265,7 +266,7 @@ public final class Vehicle {
                 float fade = 1 - (soil.ice > .5f ? .35f : .24f) * Math.min(1, ss / 2.5f);
                 float paddle = (1 - rockW) * (soil.mud * .16f + soil.snow * .10f) * Math.min(1, Math.max(0, Math.abs(spin[i]) * R - 1) / 6f);
                 // walls of the rut help sideways and a bit forwards
-                float cap = N * (mu * fade + paddle) + Math.min(.3f, sink[i]) * s.mass * .5f;
+                float cap = N * (mu * fade + paddle) + Math.min(.3f, sink[i]) * s.mass * .5f; if (chocks) cap *= 1.7f;
                 float kt = s.mass * 52f, ct = s.mass * .24f, relax = Math.min(.5f, Math.abs(spin[i]) * R / .16f * dt);
                 zx[i] += sl * dt; zy[i] += vb * dt;
                 float fl = -(kt * zx[i] + ct * sl), fb = -(kt * zy[i] + ct * vb), ff = (float) Math.sqrt(fl * fl + fb * fb);
