@@ -42,6 +42,9 @@ void main(){
   if(wg>.01){mediump vec4 a2,n1;ground(7.,.40,a2,n1);vec3 gc=a2.rgb*1.5*mix(vec3(1.18,1.02,.62),vec3(.74,.92,.60),smoothstep(.35,.65,big*.7+nz.b*.3));alb=mix(alb,gc,wg);dt=mix(dt,vec3(n1.xy*2.-1.,a2.a),wg);rough=mix(rough,n1.z,wg);mao=mix(mao,n1.w,wg);}
   float wood=uQ>0&&dist<220.?texture(uFar,vec3((p+2.)/8192.,3.)).b*(1.-pack):0.,wl=smoothstep(.16,.48,wood+(nz.g-.5)*.5)*(1.-tar)*(1.-.5*wg)*.9;
   if(wl>.01){mediump vec4 a2,n1;ground(9.,.45,a2,n1);alb=mix(alb,a2.rgb*mix(.75,1.15,nz.b),wl);dt=mix(dt,vec3(n1.xy*2.-1.,a2.a),wl);rough=mix(rough,n1.z,wl);mao=mix(mao,n1.w,wl);}
+  // ---- grass standing on the ground, for where plants thin out and beyond: their colours and the shade between them
+  float gfar=smoothstep(uQ>0?18.:6.,uQ>0?110.:46.,dist)*(1.-smoothstep(.08,.24,pack))*(1.-smoothstep(.01,.06,tar))*(1.-smoothstep(.25,.45,rock+slope*.7))*(1.-smoothstep(.22,.40,sand))*(1.-smoothstep(.02,.12,snow))*(1.-ice);
+  if(gfar>.01){float gcov=clamp(.50+grass*.45+thaw*.30+(n2.g-.5)*1.1+(nz.r-.5)*.7,0.,1.)*gfar,gk=smoothstep(.30,.70,nz.b*.55+big*.45);vec3 gt=mix(mix(vec3(.150,.106,.030),vec3(.128,.114,.022),gk),vec3(.104,.082,.022),smoothstep(.30,.60,thaw));gt*=mix(.62,1.22,smoothstep(.25,.75,n2.r*.6+n2.b*.4))*1.75;alb=mix(alb,gt,gcov*.9);dt=mix(dt,vec3(dt.xy*.5,.7),gcov);rough=mix(rough,.95,gcov);mao=mix(mao,.92,gcov);}
   float wa=smoothstep(.22,.60,sand+(nz.r-.5)*.45);
   if(wa>.01){mediump vec4 a2,n1;float cv=clamp(max(churn*1.2,pack),0.,1.);vec2 hp=hop;hop=patchId*vec2(.5,-1./11.);ground(6.,.21,a2,n1);hop=hp;vec3 sc=a2.rgb*mix(.86,1.12,big)*mix(vec3(1.),vec3(.88,.86,.84),cv);alb=mix(alb,sc,wa);dt=mix(dt,vec3((n1.xy*2.-1.)*(1.-cv*.8),a2.a),wa);rough=mix(rough,n1.z,wa);mao=mix(mao,mix(n1.w,1.,cv),wa);}
   float pan=uQ>0?wa*smoothstep(.60,.68,big+(nz.r-.5)*.15)*(1.-smoothstep(.01,.05,slope))*(1.-churn)*(1.-pack):0.; // clay flats between the dunes

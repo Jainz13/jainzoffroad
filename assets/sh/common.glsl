@@ -41,7 +41,7 @@ float sunShadow(vec3 p,vec3 n,float baked){
   float w0=1.-smoothstep(.86,.97,m);
   float s=1.;
   vec4 d=uSM1*vec4(p+n*.16,1.); vec3 f=abs(d.xyz*2.-1.); float m1=max(f.x,f.y);
-  if(w0<1.){ float w1=1.-smoothstep(.85,.98,m1); s=w1>0.?mix(1.,pcf(uShadow1,vec3(d.xy,d.z-.0012),uShadowP.x*1.7,a),w1):1.; }
+  if(w0<1.){ float w1=(1.-smoothstep(.85,.98,m1))*(1.-smoothstep(68.,112.,distance(p,uCam))); s=w1>0.?mix(1.,pcf(uShadow1,vec3(d.xy,d.z-.0012),uShadowP.x*1.7,a),w1):1.; }
   if(w0>0.) s=mix(s,pcf(uShadow0,vec3(c.xy,c.z-.0011),uShadowP.x*uShadowP.y,a),w0);
   return s*hill;
 }

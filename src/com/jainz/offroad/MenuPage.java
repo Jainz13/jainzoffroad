@@ -27,6 +27,7 @@ final class MenuPage {
         add(new Row(DRIVING, "Grip and stability help") { String value() { return on(g.help); } void tap() { g.help = !g.help; note = g.help ? "" : "Off is for experts: wheels lock and spin"; } });
         add(new Row(DRIVING, "Steering") { String value() { return OffroadGame.STEER[g.steerMode]; } void tap() { boolean none = g.steerMode == 1 && !g.platform.canTilt(); g.steerMode = none ? 0 : (g.steerMode + 1) % 3; if (none) note = "This phone has no tilt sensor"; g.tilt.centre(); } });
         add(new Row(DRIVING, "Tilt sensitivity") { String value() { return TiltSteer.FEEL[g.tilt.feel]; } void tap() { g.tilt.feel = (g.tilt.feel + 1) % 3; } });
+        add(new Row(DRIVING, "Wheel display") { String value() { return on(g.wheels.on); } void tap() { g.wheels.on = !g.wheels.on; note = g.wheels.on ? "Four wheels beside the speed show the grip" : ""; } });
         add(new Row(DRIVING, "Damage") { String value() { return on(g.damageOn); } void tap() { g.damageOn = !g.damageOn; g.v.fragile = g.damageOn; } });
         add(new Row(CONTROLS, "Controller") { String value() { return "Open"; } void tap() { g.pads.open(); } });
         add(new Row(CONTROLS, "Vibration and triggers") { String value() { return "Open"; } void tap() { g.feelPage.open(); } });

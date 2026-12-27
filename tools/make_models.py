@@ -1361,6 +1361,9 @@ RD=(rd_raile,rd_railb,rd_wood,rd_woode,rd_woodb,rd_block,rd_blockb,rd_blocke,rd_
 # ---- the denser map: houses, farm, forest and harbour things. Front to +Y, origin on the ground. Few triangles, since a village shows many at once.
 MP_M=dict(leaf=(.075,.16,.035,.85,0,0,0), rice=(.22,.33,.06,.85,0,0,0), plaster=(.62,.57,.47,.85,0,0,0), clad=(.30,.36,.36,.7,0,0,0), tile=(.10,.115,.14,.6,.1,0,0), tilered=(.30,.095,.055,.7,0,0,0), straw=(.52,.40,.16,.9,0,0,0), rust=(.24,.10,.045,.85,.2,0,0), concrete=(.40,.39,.37,.88,0,0,0), film=(.55,.62,.62,.35,0,0,0))
 for _k,_v in MP_M.items(): M[_k]=_v; MI.append(_k)
+# surfaces of buildings, agreed for 0.7: kinds 20 and up are drawn with their own pictures in model.frag
+BUILD=dict(b_plast=(.62,.58,.50,.85,0,20,.3),b_clad=(.42,.44,.42,.70,0,21,.3),b_cladr=(.36,.09,.06,.70,0,21,.3),b_cladb=(.14,.22,.30,.70,0,21,.3),b_cladw=(.70,.69,.64,.70,0,21,.3),b_brick=(.34,.14,.09,.88,0,22,.3),b_block=(.42,.41,.39,.90,0,23,.3),b_conc=(.40,.39,.37,.90,0,24,.3),b_corr=(.42,.44,.46,.45,.6,25,.4),b_corrr=(.36,.13,.08,.60,.2,25,.6),b_corrg=(.10,.20,.15,.55,.2,25,.4),b_tile=(.10,.11,.13,.55,0,26,.2),b_tiler=(.36,.13,.07,.65,0,26,.2),b_shing=(.19,.17,.15,.85,0,27,.2),b_thatch=(.36,.28,.14,.95,0,28,.2),b_plank=(.24,.16,.10,.85,0,29,.3),b_stone=(.33,.32,.30,.90,0,30,.3),b_pave=(.36,.35,.33,.90,0,31,.4))
+for _k,_v in BUILD.items(): M[_k]=_v; MI.append(_k)
 def mp_roof(w,d,z,rise,mat,over=.5,t=.12):
     """gable roof, ridge along X"""
     y=d/2+over; x=w/2+over*.7

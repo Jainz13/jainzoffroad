@@ -6,6 +6,8 @@ public final class Roadside {
     public static final String[] MODEL = {"rd_lamp", "rd_lamp2", "rd_pole", "rd_pylon", "rd_wire", "rd_wireh", "rd_delin", "rd_snowp", "rd_rail", "rd_median", "rd_km", "rd_board", "rd_warn", "rd_chev", "rd_fence", "rd_culv", "rd_deck", "rd_deckh", "rd_pier", "rd_para", "rd_wood", "rd_block", "rd_raile", "rd_woode", "rd_blocke", "rd_railb", "rd_woodb", "rd_blockb", "rd_gone"};
     /** metres up to which each is drawn */
     public static final float[] FAR = {520, 620, 420, 1500, 330, 1100, 130, 170, 230, 420, 150, 320, 230, 230, 150, 90, 900, 900, 900, 420, 230, 260, 200, 180, 240, 230, 230, 260, 0};
+    /** how deep each sinks into the ground by then, so nothing appears all at once; 0 stays */
+    static final float[] TALL = {9.5f, 9.5f, 9, 0, 0, 0, 1.2f, 2.2f, 1, 1.1f, 1.2f, 4, 3, 2.4f, 1.4f, .8f, 0, 0, 0, 0, 1.1f, 1, 1, 1.1f, 1, 1, 1.1f, 1, 0};
     /** size of a round post a car can hit; 0 stands in no one's way, below 0 bends over */
     private static final float[] HARD = {.16f, .18f, .19f, 0, 0, 0, -.12f, -.12f, 0, 0, -.12f, 0, -.15f, -.15f, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0};
     public static final int F = 6, CELL = 128, CN = World.SIZE / CELL;

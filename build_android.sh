@@ -10,7 +10,7 @@ CJAR=${COMPILE_JAR:-lib/android/android-all-14.jar}
 ASM="--add-exports java.base/jdk.internal.org.objectweb.asm=ALL-UNNAMED"
 OUT=$(mktemp -d /tmp/offroad-apk-XXXXXX); mkdir -p "$OUT/cls" "$OUT/apk/lib" "$OUT/t"
 aapt package -f -m -M android/AndroidManifest.xml -S android/res -I "$CJAR" -F "$OUT/base.apk" 2>&1 | grep -v -E "WARN|warning" || true
-javac -nowarn -source 8 -target 8 -bootclasspath "$CJAR:$PLAT" -cp lib/desktop/gdx-1.14.2.jar:lib/desktop/gdx-jnigen-loader-2.5.2.jar:lib/android/gdx-backend-android.jar -d "$OUT/cls" $(find src android/src -name '*.java') 2>&1 | grep -v -E "^warning|warnings$|^Note" || true
+javac -nowarn -source 8 -target 8 -bootclasspath "$CJAR:$PLAT" -cp lib/desktop/gdx-1.14.2.jar:lib/desktop/gdx-jnigen-loader-2.5.2.jar:lib/android/gdx-backend-android.jar -d "$OUT/cls" $(find src android/src -name '*.java') > "$OUT/javac.txt" 2>&1 || { grep -A3 "error:" "$OUT/javac.txt"; echo "STOP: the code does not compile"; exit 1; }
 # the libraries are turned into Android code once and kept in lib/android
 LIBS=lib/android/libs-dex-2.jar
 if [ ! -f "$LIBS" ]; then
