@@ -419,7 +419,7 @@ public final class Vehicle {
         float rx = x - p[0], ry = y - p[1], rz = z - p[2], vx = v[0] + om[1] * rz - om[2] * ry, vy = v[1] + om[2] * rx - om[0] * rz, vz = v[2] + om[0] * ry - om[1] * rx, vr = vx * dx + vy * dy + vz * dz; if (roped != null) { roped.velAt(ax, ay, az, vb); vr -= vb[0] * dx + vb[1] * dy + vb[2] * dz; }
         float ext = d - ropeL, f = 0;
         if (ext > 0) f = Math.max(0, s.mass * 38f * ext - s.mass * 2.2f * vr);
-        if (winchCmd > 0 && ropeL > 1.6f) { if (f < s.winchN) ropeL -= .75f * (1 - .55f * f / s.winchN) * dt; if (ropeL > d + .1f) ropeL -= 2.5f * dt; }
+        if (winchCmd > 0 && ropeL > 1.6f) { if (f < s.winchN) ropeL -= s.winchV * (1 - .55f * f / s.winchN) * dt; if (ropeL > d + .1f) ropeL -= 2.5f * dt; }
         if (winchCmd < 0) ropeL = Math.min(s.rope + 2, ropeL + 1.5f * dt);
         if (f > s.winchN * 1.25f) { ropeL += (f - s.winchN * 1.25f) / (s.mass * 38f) * .2f; f = s.winchN * 1.25f; }    // the drum slips before it breaks
         ropeF = f; if (f > 0) { force(dx * f, dy * f, dz * f, x, y, z); if (roped != null) roped.ext(-dx * f, -dy * f, -dz * f, ax, ay, az); }
