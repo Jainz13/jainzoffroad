@@ -342,6 +342,7 @@ final class Renderer implements World.Listener {
     private void gatherNear() {
         float R = q.trees * 1.25f, plain = q.trees * .42f; gN = 0; int n0 = slots(pl, cam[0], cam[2], R); float vx = 0, vz = 0, vl = 0; if (veh != null) { vx = body[12] - cam[0]; vz = body[14] - cam[2]; vl = (float) Math.sqrt(vx * vx + vz * vz) + .01f; }
         for (int s = 0; s < n0; s++) { int b0 = slot[s] * World.TCAP * 6; for (int k = b0, e = b0 + w.treeN[slot[s]] * 6; k < e && gN < 3000; k += 6) { float a = T[k], d = T[k + 1], dx = a - cam[0], dz = d - cam[2], dd = dx * dx + dz * dz; if (dd > R * R || !M4.sees(pl, a - 5, T[k + 5], d - 5, a + 5, T[k + 5] + 20, d + 5)) continue; int t = (int) T[k + 4]; float ts = T[k + 2]; if (ts < .75f && t != 7 && veh != null) { float al = (dx * vx + dz * vz) / vl, la = Math.abs(dx * vz - dz * vx) / vl; if (al > -1 && al < vl - veh.s.length * .35f) { ts *= Math.max(0, Math.min(1, (la - 1.0f) / 1.1f)); if (ts < .03f) continue; } }
+            if (dd < 20 && ts >= .75f && t < 21 && veh != null && dx * vx + dz * vz > -.5f * vl) { ts *= Math.max(0, Math.min(1, ((float) Math.sqrt(dd) - 2.9f) / 1.5f)); if (ts < .05f) continue; } /* a tree the camera stands in would hide the car */
             dd = (float) Math.sqrt(dd); put(a, T[k + 5], d, ts, T[k + 3], t, t * 2 + (dd > plain || (ts < .62f && dd > 7) ? 1 : 0), dd / R); } }
         if (q.grass > 0) undergrowth(); order(); System.arraycopy(gAt, 0, nearAt, 0, GK + 1); nearTotal = gN; System.arraycopy(gOut, 0, nearData, 0, gN * 6); nearReady = false;
     }
