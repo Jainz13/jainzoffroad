@@ -1,14 +1,15 @@
-# Jainz Offroad 0.4
+# Jainz Offroad 0.5
 
-An open-world off-road game for Android: 8 x 8 km island, six 4x4s, a workshop, hauling, towing and rescue jobs.
+An open-world off-road game for Android: 8 x 8 km island, eight 4x4s from two invented makers, a workshop, hauling, towing and rescue jobs.
 
 ## Install
-Copy `JainzOffroad-0.4.apk` to the phone and open it. Allow installs from that app when Android asks. Needs Android 8 or newer.
+Copy `JainzOffroad-0.5.apk` to the phone and open it. Allow installs from that app when Android asks. Needs Android 8 or newer.
 A later version installs over an older one only if it is signed with the same key. The key is private and is not in the GitHub repository, so an app built there is for testing.
 
 If the game ever stops by itself, the next start shows the error with a Copy report button and a Safe start.
 
 ## Changes
+- **0.5**: two invented car makers, Joyota and Jitsubishi, each with a badge, a slogan and its own way of driving. New texts in the garage, workshop and jobs. Older saves keep their vehicles, parts and money.
 - **0.4**: more vehicles to buy, windows you can see through with seats inside, a workshop with parts to buy, easier towing, steadier speed, a mini map with a waypoint, tilt steering, cruise control and auto drive.
 - **0.3**: weather (clear, mist, storm, or changing by itself), rain and wet ground with puddles, storm sky with lightning and thunder, valley mist, snowstorms in the snow regions, fuller woods with young trees and bushes, bark relief, worn paint and rust. Rain takes some grip away.
 - **0.2**: fixes the crash at opening in 0.1. The library's Java lambdas were packed in a form Android can't run; `tools/Desugar.java` now converts them. Adds an error screen, a start-up log, a safe start, and effects that switch themselves off if a phone refuses them.
@@ -17,7 +18,9 @@ If the game ever stops by itself, the next start shows the error with a Copy rep
 ## What is in it
 - **Map**: snowy forest and frozen lake, mountains to about 350 m, marsh, farmland, dunes and canyon, 47 km of roads (sealed, gravel, trails), 15 places. It loads in 128 m pieces around the player.
 - **Scale**: real distances are halved. It is one number, `SCALE = .5` in `tools/bake_world.py`.
-- **Vehicles**: six, with two more on the way. Kumado (long SUV), Takibi (double-cab pickup) and Mameko (small 4x4) are yours from the start. The others cost money you earn from jobs. All are own designs with invented names. The windows are see-through and there are seats inside.
+- **Joyota** (rice ball badge, "Dull for decades. Still running."): Kumado (long SUV), Ganseki (work wagon), Omoni (heavy flatbed), Taiju (three-row wagon). Softer, more pull at low revs, about 15% more fuel, a quarter less damage.
+- **Jitsubishi** (frog badge, "Confidence fitted as standard."): Takibi (double-cab pickup), Mameko (small 4x4), Kogarashi (short three-door), Hidamari (comfortable five-door). Revs higher, steers faster, stiffer, stronger brakes, dents a little easier.
+- **Vehicles**: Kumado, Takibi and Mameko are yours from the start. The others cost money you earn from jobs. The makers are a joke and have nothing to do with any real company; all vehicles are own designs with invented names, and everything about the makers is in `Makers.java`. The windows are see-through and there are seats inside.
 - **Workshop**: open it in a garage. Better tyres, raised suspension, stronger winch, snorkel, engine, bigger fuel tank and underbody guard. Tap once to see the price, tap again to buy. The money is only the pay from jobs in the game.
 - **Jobs**: haul goods (on board or on a trailer), pull stuck cars and lorries to the road, tow broken-down cars to a garage, bring in lost trailers.
 - **Driving**: sinking, ruts, wheelspin, 2H/4H/4L, diff locks, winch, water, damage, fuel.
