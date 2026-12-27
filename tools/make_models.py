@@ -394,7 +394,7 @@ def jo_house(bz,tz,f0,f1,b0,b1,w0,w1,side,back,bow=.05,bul=.014,a=.055,ft=.075,w
     for m,L,wins,rad in((S[0],f0-b0,side,.050),(S[1],f0-b0,side,.050),(F,2*w0,[(a,1-a,a,1-a)],.055),(K,2*w0,back,.055)):
         for m,o,h,lp in wall(m,L,wins,cellsof(wins,0,1),v1=1-ft,rad=rad):
             jo_loft(m,[o,h,[(u,v,t-.012) for u,v,d in h]],frame,False,50); jo_loft(m,[lp(-.004,t-.004),lp(.002,t+.002),lp(.020,t-.002),lp(.025,-.006)],rub,False,50)
-            LAY[0]='fine'; q=jo_loft(m,[[(u,v,-.024) for u,v,d in o],[(u,v,-.024) for u,v,d in h],[(u,v,-.004) for u,v,d in h]],'trim2',False,50); q.data.flip_normals(); LAY[0]='body'
+            LAY[0]='fine'; q=jo_loft(m,[[(u,v,-.024) for u,v,d in o],[(u,v,-.024) for u,v,d in h],lp(.024,-.008)],'trim2',False,50); q.data.flip_normals(); LAY[0]='body'
     # pillars at the corners, rounded from wall to wall
     V=(-.07,0,.25,.5,.75,1.0)
     for s in(0,1):
