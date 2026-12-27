@@ -8,7 +8,7 @@ public final class Upgrades {
     private static final String[] ID = {"tyres", "lift", "winch", "snorkel", "engine", "tank", "guard"}, NAME = {"Tyres", "Suspension", "Winch", "Snorkel", "Engine", "Fuel tank", "Underbody guard"};
     /** one name and one plain line for each level that can be bought */
     private static final String[][] KIND = {{"All-terrain tyres", "Mud tyres"}, {"Raised suspension", "High suspension"}, {"Strong winch", "Heavy winch"}, {"Snorkel"}, {"Tuned engine", "Turbo engine"}, {"Long-range tank"}, {"Underbody guard"}}, WHAT = {
-        {"More grip in mud, snow and sand", "Deep tread for the worst mud. Rolls a little heavier"}, {"Longer springs lift the belly over ruts and rocks", "Even more room below. Leans more in fast bends"}, {"Pulls harder and reaches further", "For lorries and deep holes"}, {"The engine breathes at roof height, for deep water"},
+        {"More grip in mud, snow and sand", "Deep tread for the worst mud. Rolls a little heavier"}, {"Longer springs lift the belly over ruts and rocks", "Even more room below. Leans more in fast bends"}, {"Winds the rope faster, pulls harder and reaches further", "Twice as fast as the first one, and the longest rope"}, {"The engine breathes at roof height, for deep water"},
         {"More pull at all engine speeds", "Much more pull for hills and trailers"}, {"Half again as much fuel on board"}, {"Steel plates halve the harm from rocks and hard landings"}};
     private static final int[][] COST = {{450, 1100}, {500, 1000}, {400, 900}, {350}, {800, 1600}, {300}, {400}};
 
@@ -41,7 +41,7 @@ public final class Upgrades {
         Spec s = null; for (Spec a : Spec.all()) if (a.id.equals(id)) s = a; if (s == null) return Spec.suv();
         if (l[TYRES] > 0) { boolean mud = l[TYRES] > 1; s.gripMud += mud ? .38f : .18f; s.gripSnow += mud ? .28f : .16f; s.gripSand += mud ? .20f : .12f; s.W *= mud ? 1.10f : 1.05f; s.drag *= mud ? 1.08f : 1.03f; }
         if (l[LIFT] > 0) { float up = l[LIFT] > 1 ? .09f : .05f; s.hubY -= up; s.droop += up * .6f; s.bump += up * .3f; s.cF *= 1 + up * 2; s.cR *= 1 + up * 2; }
-        if (l[WINCH] > 0) { s.winchN *= l[WINCH] > 1 ? 1.8f : 1.35f; s.rope = l[WINCH] > 1 ? 45 : 38; }
+        if (l[WINCH] > 0) { s.winchN *= l[WINCH] > 1 ? 1.8f : 1.35f; s.rope = l[WINCH] > 1 ? 45 : 38; s.winchV *= l[WINCH] > 1 ? 2 : 1.45f; }
         if (l[SNORKEL] > 0) s.intakeY = Math.max(s.intakeY, 1.05f);
         if (l[ENGINE] > 0) { s.curve = s.curve.clone(); for (int i = 0; i < s.curve.length; i++) s.curve[i] *= l[ENGINE] > 1 ? 1.28f : 1.13f; }
         if (l[TANK] > 0) s.fuelL = Math.round(s.fuelL * 1.5f);
@@ -54,8 +54,8 @@ public final class Upgrades {
         switch (u) {
             case TYRES: return "Mud grip +" + Math.round(s.gripMud * 100) + "%";
             case LIFT: return "Clearance " + Math.round((s.R - s.hubY + s.belly) * 100) + " cm";
-            case WINCH: return String.format(java.util.Locale.US, "Pulls %.1f t over %d m", s.winchN / 9810, Math.round(s.rope));
-            case SNORKEL: return String.format(java.util.Locale.US, "Air from %.1f m up", s.R - s.hubY + s.intakeY);
+            case WINCH: return String.format(java.util.Locale.US, "Rope %d m, winds %.1f m/s", Math.round(s.rope), s.winchV);
+            case SNORKEL: return String.format(java.util.Locale.US, "Air intake %.1f m up", s.R - s.hubY + s.intakeY);
             case ENGINE: return Math.round(pull(s)) + " Nm";
             case TANK: return Math.round(s.fuelL) + " litres";
             default: return "Harm from below " + Math.round(s.guard * 100) + "%";
