@@ -10,7 +10,7 @@ import java.io.DataInputStream;
 import java.nio.ByteBuffer;
 
 public class OffroadGame extends ApplicationAdapter implements InputProcessor {
-    static final int LOAD = 0, GARAGE = 1, DRIVE = 2, MAP = 3, MENU = 4, TRAVEL = 5, JOBS = 6; Jobs jobs; int home, listDone = -1; private Runnable arrive; private int askMax, tick; private String travelText = "";
+    static final int LOAD = 0, GARAGE = 1, DRIVE = 2, MAP = 3, MENU = 4, TRAVEL = 5, JOBS = 6; Jobs jobs; int home, listDone = -1; private Runnable arrive; private int askMax; int tick; private String travelText = "";
     final Platform platform; int state = LOAD; int back = GARAGE; World w; Renderer r; Ui ui; Sound snd; Particles parts; Vehicle v; Spec[] specs = Spec.all(); int car; Preferences pref; private volatile Throwable bad; private volatile boolean worldReady; int loadStep = -1; boolean dead;
     static final float[][] PAINT = {{.42f, .055f, .02f}, {.62f, .60f, .55f}, {.035f, .10f, .055f}, {.03f, .085f, .20f}, {.50f, .33f, .10f}, {.05f, .052f, .058f}}; int paint;
     static final float[] WHITE = {1, 1, 1, 1}, INK = {.035f, .05f, .085f, 1}, AMBER = {1, .60f, .20f, 1}, ICE = {.62f, .80f, .96f, 1}, RED = {.95f, .25f, .18f, 1}, GREEN = {.45f, .86f, .55f, 1};
