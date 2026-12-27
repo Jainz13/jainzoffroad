@@ -141,6 +141,8 @@ public final class World {
         for (int s : segCell[cz * SN + cx]) { float[] p = roads[s >> 16]; int k = (s & 0xffff) * 3; float ax = p[k], az = p[k + 1], bx = p[k + 3] - ax, bz = p[k + 4] - az, l2 = bx * bx + bz * bz, t = l2 > 0 ? ((x - ax) * bx + (z - az) * bz) / l2 : 0; t = t < 0 ? 0 : t > 1 ? 1 : t; float dx = x - ax - bx * t, dz = z - az - bz * t, d = dx * dx + dz * dz; if (d < best) { best = d; out[1] = p[k + 2] + (p[k + 5] - p[k + 2]) * t; out[2] = roadKind[s >> 16]; out[3] = bx * dz - bz * dx > 0 ? 1 : -1; } }
         out[0] = (float) Math.sqrt(best); return best < 400;
     }
+    /** metres this road is wider here, in a bend */
+    float extra(int i, int k) { return wide[i][Math.min(k, wide[i].length - 1)]; }
     /** no road, with this much room beside its edge, at this spot */
     boolean clear(float x, float z, float room) {
         int cx = (int) (x / SC), cz = (int) (z / SC); if (cx < 0 || cz < 0 || cx >= SN || cz >= SN) return false; if (segCell[cz * SN + cx] == null) return true;
@@ -152,7 +154,7 @@ public final class World {
     private void findBridges() {
         bridge = new float[roads.length][][]; for (int i = 0; i < roads.length; i++) { int kd = roadKind[i]; if (rutted(kd)) continue; float[] p = roads[i]; int n = p.length / 3, from = -1; float bed = 0; ArrayList<float[]> o = new ArrayList<float[]>();
             for (int k = 3; k < n - 3; k++) { float x = p[k * 3], z = p[k * 3 + 1], y = p[k * 3 + 2], ux = p[k * 3 + 3] - p[k * 3 - 3], uz = p[k * 3 + 4] - p[k * 3 - 2], l = Math.max(.01f, (float) Math.hypot(ux, uz)), off = HW[kd] + 14; float a = coarse(x + uz / l * off, z - ux / l * off), b = coarse(x - uz / l * off, z + ux / l * off), w = waterAt(x, z), hi = Math.max(a, b); boolean site = false; for (Site s : sites) if (Math.hypot(s.x - x, s.z - z) < 60) site = true;
-                boolean on = !site && plane(P_ICE, x, z) < .1f && y - hi > 1.5f && (w > hi + .3f && w < y - .5f || y - hi > 3.4f); if (on) { if (from < 0) { from = k; bed = 1e9f; } bed = Math.min(bed, Math.min(Math.min(a, b), w > hi ? w - 1.2f : 1e9f)); }
+                boolean on = !site && wide[i][k] < .1f && plane(P_ICE, x, z) < .1f && y - hi > 1.5f && (w > hi + .3f && w < y - .5f || y - hi > 3.4f); if (on) { if (from < 0) { from = k; bed = 1e9f; } bed = Math.min(bed, Math.min(Math.min(a, b), w > hi ? w - 1.2f : 1e9f)); }
                 if ((!on || k == n - 4) && from >= 0) { int len = k - from; if (len >= 2 && len <= 22) o.add(new float[]{run[i][from] - 5, run[i][k - 1] + 5, bed}); from = -1; } }
             if (o.size() > 0) bridge[i] = o.toArray(new float[0][]); }
     }
