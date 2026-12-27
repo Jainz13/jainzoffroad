@@ -121,7 +121,8 @@ def wheel(R,W,rim,style,lugs=26,deep=0):
         for j in range(k-1): f.append((i*k+j,i*k+j+1,((i+1)%n)*k+j+1,((i+1)%n)*k+j))
     add(v,f,m,ang=35)
     cyl((-.20*W,0,0),(-.14*W,0,0),rim*.93,'dark',24); cyl((-.12*W,0,0),(-.02*W,0,0),rim*.62,'steel',24)     # back and brake disc
-    if style=='five':      # five broad spokes, dished
+    if style.startswith('jo'): jo_rim(R,W,rim,style,m)
+    elif style=='five':      # five broad spokes, dished
         for i in range(5):
             t=2*math.pi*i/5; e=lambda r,q,x:(x,r*math.cos(t+q),r*math.sin(t+q)); ro=rim-.018
             add([e(.05,-.55,.16*W),e(.05,.55,.16*W),e(ro,.27,.24*W),e(ro,-.27,.24*W),e(.05,-.55,.24*W),e(.05,.55,.24*W),e(ro*.55,.20,.33*W),e(ro,.21,.36*W),e(ro,-.21,.36*W),e(ro*.55,-.20,.33*W)],[(3,2,1,0),(4,5,6,9),(9,6,7,8),(0,1,5,4),(1,2,7,6,5),(3,0,4,9,8),(2,3,8,7)],m,.006,1)
@@ -267,58 +268,242 @@ def under(F,B,floor,tank=-1,ex=(-.6,-2.5),x=.40):
 def lights_row(y,z,xs,s,mat): 
     for x in xs: both((x,y,z),s,mat,.012)
 
+# ---- Joyota family: helpers. Surfaces are maps (a,b,d) -> point: a along, b up, d out of the panel
+def jo_obj(v,f,mat,ang=40,merge=0):
+    """like add(), but keeps the winding it is given, so open panels face the right way"""
+    me=bpy.data.meshes.new('m'); me.from_pydata([tuple(p) for p in v],[],[tuple(q) for q in f])
+    bm=bmesh.new(); bm.from_mesh(me)
+    if merge: bmesh.ops.remove_doubles(bm,verts=bm.verts[:],dist=merge)
+    bmesh.ops.dissolve_degenerate(bm,dist=1e-5,edges=bm.edges[:]); bm.to_mesh(me); bm.free()
+    o=bpy.data.objects.new('o',me); bpy.context.scene.collection.objects.link(o); o['mat']=MI.index(mat); o['ang']=ang; o['smooth']=True; o['lay']=LAY[0]; PARTS.append(o); return o
+def jo_flip(m,a,b):
+    p=Vector(m(a,b,0)); e=.004; return (Vector(m(a+e,b,0))-p).cross(Vector(m(a,b+e,0))-p).dot(Vector(m(a,b,e))-p)<0
+def jo_rr(cx,cy,w,h,r,d,k=4,nx=0):
+    """rounded rectangle, counter clockwise; nx more points along its top and foot, so wide ones can follow a curve"""
+    r=min(r,w/2-1e-4,h/2-1e-4); o=[]
+    for i,(sx,sy) in enumerate(((1,1),(-1,1),(-1,-1),(1,-1))):
+        o+=[(cx+sx*(w/2-r)+r*math.cos(t),cy+sy*(h/2-r)+r*math.sin(t),d) for t in [math.pi/2*(i+j/(k-1)) for j in range(k)]]
+        if i in(0,2): o+=[(cx+sx*(w/2-r)*(1-2*(j+1)/(nx+1)),cy+sy*h/2,d) for j in range(nx)]
+    return o
+def jo_loft(m,loops,mat,cap=True,ang=40):
+    """skin through loops from the outside in; cap closes the last one"""
+    n=len(loops[0]); v=[m(*p) for l in loops for p in l]; f=[(k*n+i,k*n+(i+1)%n,(k+1)*n+(i+1)%n,(k+1)*n+i) for k in range(len(loops)-1) for i in range(n)]
+    if cap: e=(len(loops)-1)*n; f+=[(e+i,e+i+1,e+n-2-i,e+n-1-i) for i in range(n//2-1)] if abs(loops[-1][0][0]+loops[-1][n//2][0]-loops[-1][n-1][0]-loops[-1][n//2-1][0])<1e-6 and abs(loops[-1][0][0]-loops[-1][n-1][0])<1e-6 else [tuple(e+i for i in range(n))]
+    if jo_flip(m,loops[-1][0][0],loops[-1][0][1]): f=[q[::-1] for q in f]
+    return jo_obj(v,f,mat,ang)
+def jo_btn(m,cx,cy,w,h,r,d0,d1,mat,e=.006,k=3): q=7 if w>.5 else 0; return jo_loft(m,[jo_rr(cx,cy,w,h,r,d0,k,q),jo_rr(cx,cy,w,h,r,d1-e,k,q),jo_rr(cx,cy,w-1.4*e,h-1.4*e,r,d1,k,q)],mat)
+def jo_text(m,s,cx,cy,width,mat,d0,d1,res=2,high=None):
+    c=bpy.data.curves.new('t','FONT'); c.body=s; c.resolution_u=res; c.extrude=.5; c.align_x='CENTER'; c.space_character=1.12; o=bpy.data.objects.new('t',c); bpy.context.scene.collection.objects.link(o)
+    me=bpy.data.meshes.new_from_object(o.evaluated_get(bpy.context.evaluated_depsgraph_get())); P=[p.co.copy() for p in me.vertices]; F=[tuple(p.vertices) for p in me.polygons]; bpy.data.objects.remove(o,do_unlink=True)
+    x0,x1=min(p.x for p in P),max(p.x for p in P); y0,y1=min(p.y for p in P),max(p.y for p in P); k=width/(x1-x0); q=high/(y1-y0) if high else k
+    o=add([m(cx+(p.x-(x0+x1)/2)*k,cy+(p.y-(y0+y1)/2)*q,d0 if p.z<0 else d1) for p in P],F,mat,ang=20)
+    bm=bmesh.new(); bm.from_mesh(o.data); bmesh.ops.remove_doubles(bm,verts=bm.verts[:],dist=1e-4); bmesh.ops.recalc_face_normals(bm,faces=bm.faces); bm.to_mesh(o.data); bm.free(); return o
+def jo_tri(cx,cy,s,d,top=9,k=4):
+    """rounded triangle with bowed sides, point up"""
+    out=[]; r=.30*s
+    for i,(x,y) in enumerate(((0,.34),(-.30,-.20),(.30,-.20))):
+        a0=[math.radians(30),math.radians(150),math.radians(270)][i]
+        for j in range(k): t=a0+math.radians(120)*j/(k-1); out.append((cx+x*s+r*math.cos(t),min(cy+y*s+r*math.sin(t),cy+top*s),d))
+    return out
+def jo_badge(m,cx,cy,s,d=0):
+    """our rice ball: white rice in a bright rim, dark band at the foot, a red J"""
+    jo_loft(m,[jo_tri(cx,cy,s,d),jo_tri(cx,cy,s,d+.014),jo_tri(cx,cy,s*.94,d+.018),jo_tri(cx,cy,s*.86,d+.014)],'chrome'); jo_loft(m,[jo_tri(cx,cy,s*.86,d+.012),jo_tri(cx,cy,s*.80,d+.019)],'white')
+    jo_loft(m,[jo_tri(cx,cy,s*.87,d+.013,-.22),jo_tri(cx,cy,s*.83,d+.022,-.23)],'dark'); jo_text(m,'J',cx-.01*s,cy+.10*s,s*.26,'red',d+.016,d+.025,2,s*.46)
+def jo_shape(hw,sill,shz,belt,yf,yr,tf=.09,tr=.05,bow=.06,crown=.03,step=.035,L=.55):
+    """section and plan of the family: straight shoulder with a hollow under it, full doors, sills and corners tucked in"""
+    c=lambda t:max(0,min(1,t))
+    def sh(x,y,z):
+        X=x/hw; q=shz-.050
+        if z>=shz: s=1-step*c((z-shz)/(belt-shz))**1.2
+        elif z>=q: s=1-.030*c((shz-z)/.050)
+        else: t=c((q-z)/(q-sill)); s=.970+.016*math.sin(math.pi*min(1,t*1.25)) if t<.8 else .970-.030*(t-.8)/.2
+        s-=tf*c((y-(yf-L))/L)**2.2+tr*c((yr+.45-y)/.45)**2.2
+        return (x*s,y-bow*X*X*c((y-(yf-.40))/.40)+.7*bow*X*X*c((yr+.30-y)/.30),z-crown*X*X*c((z-shz)/(belt-shz)))
+    return sh
+def jo_hull(prof,hw,bevel,sh,zs,ys):
+    """body with cuts along and across, so sides, nose and tail all curve"""
+    n=len(prof); bm=bmesh.new(); a=[bm.verts.new((-hw,y,z)) for y,z in prof]; b=[bm.verts.new((hw,y,z)) for y,z in prof]; bm.faces.new(a); bm.faces.new(b[::-1])
+    for i in range(n): j=(i+1)%n; bm.faces.new((a[i],a[j],b[j],b[i]))
+    for ax,vals in ((2,zs),(1,ys),(0,[-hw*.85,-hw*.55,0,hw*.55,hw*.85])):
+        for q in vals: co=[0,0,0]; no=[0,0,0]; co[ax]=q; no[ax]=1; bmesh.ops.bisect_plane(bm,geom=bm.verts[:]+bm.edges[:]+bm.faces[:],plane_co=co,plane_no=no,dist=.004)
+    bm.verts.index_update(); v=[sh(*p.co) for p in bm.verts]; f=[[q.index for q in g.verts] for g in bm.faces]; bm.free(); return add(v,f,'paint',bevel,3)
+def jo_maps(sh,hw,yf,yr):
+    """front, rear and the two sides as maps; read from outside, a runs to the right (sides: a is y)"""
+    fr=lambda a,b,d:(-a,sh(-a,yf,b)[1]+d,b); re=lambda a,b,d:(a,sh(a,yr,b)[1]-d,b); sd=[(lambda a,b,d,s=s:(s*(sh(hw,a,b)[0]+d),a,b)) for s in(-1,1)]; return fr,re,sd
+def jo_arch(yc,r,top,z0,c=.42):
+    """squared wheel opening with rounded corners, front to back"""
+    c*=r; w=r*.93; return [(yc+r,z0),(yc+r*.97,z0+(top-c-z0)*.6)]+[(yc+w-c+c*math.cos(t),top-c+c*math.sin(t)) for t in [math.pi/2*j/4 for j in range(5)]]+[(yc-w+c+c*math.cos(t),top-c+c*math.sin(t)) for t in [math.pi/2*(1+j/4) for j in range(5)]]+[(yc-r*.97,z0+(top-c-z0)*.6),(yc-r,z0)]
+def jo_flare(sd,yc,r,top,z0,out,mat='black',w=.075):
+    P=[(0,-.07),(0,out-.008),(.10,out),(.42,out),(.62,out*.80),(1,.0)]
+    for m in sd:
+        rows=[[(y,z,d) for y,z in jo_arch(yc,r+w*t,top+w*t,z0)] for t,d in P]; n=len(rows[0]); v=[m(*p) for q in rows for p in q]; f=[(k*n+i,(k+1)*n+i,(k+1)*n+i+1,k*n+i+1) for k in range(len(P)-1) for i in range(n-1)]
+        f=f if not jo_flip(m,yc,top) else [q[::-1] for q in f]; jo_obj(v,f,mat,42)
+        for e in(0,n-1): add([v[k*n+e] for k in range(len(P))]+[(v[k*n+e][0]*.98,v[k*n+e][1],v[k*n+e][2]+.012) for k in range(len(P))],[tuple(range(len(P)))],mat)
+def jo_seam(ms,pts,w=.009,mat='dark',d=.003,n=4):
+    """panel gap: a thin dark line that follows the surface"""
+    for m in ms:
+        v=[];f=[]
+        for (a,b),(A,B) in zip(pts,pts[1:]):
+            l=math.hypot(A-a,B-b); p,q=-(B-b)/l*w/2,(A-a)/l*w/2; k=len(v)
+            for i in range(n+1): t=i/n; x,z=a+(A-a)*t,b+(B-b)*t; v+=[m(x+p,z+q,d),m(x-p,z-q,d)]
+            f+=[(k+2*i,k+2*i+1,k+2*i+3,k+2*i+2) for i in range(n)]
+        jo_obj(v,f if not jo_flip(ms[0] if len(ms)==1 else m,pts[0][0],pts[0][1]) else [q[::-1] for q in f],mat)
+def jo_handle(sd,y,z,mat='black'):
+    for m in sd: jo_loft(m,[jo_rr(y,z,.185,.066,.03,.003,3),jo_rr(y,z,.165,.05,.022,.001,3)],'dark'); jo_btn(m,y,z+.006,.165,.026,.012,.002,.026,mat,.007)
+def jo_grid(fn,us,vs,mat,ang=50,flip=False):
+    v=[fn(a,b) for b in vs for a in us]; n=len(us); f=[(j*n+i,j*n+i+1,(j+1)*n+i+1,(j+1)*n+i) for j in range(len(vs)-1) for i in range(n-1)]; return jo_obj(v,f if not flip else [q[::-1] for q in f],mat,ang)
+JO_U=(-1,-.995,-.97,-.92,-.80,-.60,-.40,-.32,-.15,0,.15,.32,.40,.60,.80,.92,.97,.995,1)
+def jo_bonnet(sh,hw,zt,y0,y1,w,bulge=.02,mat='paint',e=.60):
+    """bonnet: a crowned lid with rolled edges and a raised middle; zt(y) is the body under it"""
+    s=lambda t:max(0,min(1,t))**2*(3-2*max(0,min(1,t)))
+    def fn(a,b):
+        t=(b+1)/2; y=y1+(y0-y1)*t; x=a*w*(1-.07*t); p=sh(x,y,zt(y)); k=(1-abs(a)**18)*(1-max(0,b)**22); return (x,p[1]-.05*(1-k)*0,p[2]-.006+.026*k**.6+bulge*(1-s((abs(a)-.36)/.10*.5+.25))*(1-s((b-.55)/.45)))
+    jo_grid(fn,JO_U,(-1,-.6,-.2,.2,.5,.7,.85,.94,.98,.995,1),mat)
+def jo_roof(tz,f1,b1,w1,h,bow,mat='paint',lin=True,r=.022,rb=.022,p=3.2):
+    """crowned roof with rounded edges and a rain gutter all round"""
+    def out(a,b,g=0): y=(b1-rb-g)+(f1+r+g-(b1-rb-g))*(b+1)/2; return (a*(w1+r+g),y+bow*(1-a*a)*max(0,b),0)
+    def fn(a,b): x,y,_=out(a,b); return (x,y,tz+.004+h*max(0,1-abs(a)**p)**.62*max(0,1-abs(b)**9)**.55)
+    U=(-1,-.992,-.97,-.92,-.80,-.55,-.28,0,.28,.55,.80,.92,.97,.992,1); jo_grid(fn,U,(-1,-.994,-.975,-.93,-.80,-.4,0,.4,.80,.93,.975,.994,1),mat)
+    R=[(a,1) for a in U[::-1]]+[(-1,b) for b in(.5,0,-.5)]+[(a,-1) for a in U]+[(1,b) for b in(-.5,0,.5)]; n=len(R); q=[]
+    for g,z in((0,.006),(.012,.006),(.014,-.008),(.004,-.018),(-.03,-.018)):
+        for a,b in R: x,y,_=out(a,b,g); q.append((x,y,tz+z))
+    jo_obj(q,[(k*n+i,(k+1)*n+i,(k+1)*n+(i+1)%n,k*n+(i+1)%n) for k in range(4) for i in range(n)],mat,30)
+    if lin: LAY[0]='fine'; jo_grid(lambda a,b:(out(a,b,-.03)[0],out(a,b,-.03)[1],tz-.004),(-1,-.5,0,.5,1),(-1,0,1),'trim2',flip=True); LAY[0]='body'
+def jo_house(bz,tz,f0,f1,b0,b1,w0,w1,side,back,bow=.05,bul=.014,a=.055,ft=.075,wip=(.10,.52),frame='paint',rub='black',t=.020):
+    """the cabin top: curved walls with round cornered windows, rubber seals, pillars and glass set behind them
+    side: windows (u0,u1,U0,U1): u of the lower corners and of the upper ones, 0 rear 1 front. back: the same across"""
+    H=tz-bz; W=lambda v:w0+(w1-w0)*v+bul*4*max(0,v)*(1-v); by=lambda v:b0+(b1-b0)*v; fy=lambda v:f0+(f1-f0)*v; sl=(f0-f1)/H; nf=math.hypot(1,sl); sb=(b1-b0)/H; bb=.4*bow
+    S=[(lambda u,v,d,s=s:(s*(W(v)+d),by(v)+(fy(v)-by(v))*u,bz+H*v)) for s in(-1,1)]
+    F=lambda u,v,d:((1-2*u)*W(v),fy(v)+bow*(1-(1-2*u)**2)+d/nf,bz+H*v+d*sl/nf); K=lambda u,v,d:((2*u-1)*W(v),by(v)-bb*(1-(1-2*u)**2)-d,bz+H*v+d*sb)
+    def wall(m,L,wins,cells,lo=-.07,v0=.085,v1=.90,rad=.045):
+        nx=5 if m in(F,K) else 0; ix=[(c,j) for c in range(4) for j in list(range(5))+[9]*(nx if c in(0,2) else 0)]
+        for (u0,u1,U0,U1),(c0,c1,C0,C1) in zip(wins,cells):
+            def lp(g,d,k=5):
+                o=[]; r=max(.008,rad-g)
+                h0=v0+g/H; h1=v1-g/H
+                for x,y,_ in jo_rr(.5*(u1-u0)*L,.5*(h1-h0)*H,(u1-u0)*L-2*g,(h1-h0)*H,r,0,k,nx): v=h0+y/H; q=x/((u1-u0)*L); e=(v-v0)/(v1-v0); o.append((u0+(U0-u0)*e+q*((u1-u0)*(1-e)+(U1-U0)*e),v,d))
+                return o
+            h=lp(0,t); o=[]
+            for i,(u,v,d) in enumerate(h):
+                c,j=ix[i]; lft=c in(1,2); top=c in(0,1); ev=1.0 if top else lo; e=lambda vv:(C0+(0) if 0 else (c0+(C0-c0)*max(0,vv)) if lft else (c1+(C1-c1)*max(0,vv)))
+                onside=(j<2 if c in(0,2) else 2<j<9); o.append((e(ev),ev,t) if j==2 else (e(v),v,t) if onside else (u,ev,t))
+            yield m,o,h,lp
+    walls=[]
+    def cellsof(wins,e0,e1):
+        n=len(wins); L=[e0]+[(wins[i][1]+wins[i+1][0])/2 for i in range(n-1)]+[e1]; T=[e0]+[(wins[i][3]+wins[i+1][2])/2 for i in range(n-1)]+[e1]; return [(L[i],L[i+1],T[i],T[i+1]) for i in range(n)]
+    for m,L,wins,rad in((S[0],f0-b0,side,.050),(S[1],f0-b0,side,.050),(F,2*w0,[(a,1-a,a,1-a)],.055),(K,2*w0,back,.055)):
+        for m,o,h,lp in wall(m,L,wins,cellsof(wins,0,1),v1=1-ft,rad=rad):
+            jo_loft(m,[o,h,[(u,v,t-.012) for u,v,d in h]],frame,False,50); jo_loft(m,[lp(-.004,t-.004),lp(.002,t+.002),lp(.012,t-.002),lp(.016,-.006)],rub,False,50)
+            LAY[0]='fine'; q=jo_loft(m,[[(u,v,-.024) for u,v,d in o],[(u,v,-.024) for u,v,d in h],[(u,v,-.004) for u,v,d in h]],'trim2',False,50); q.data.flip_normals(); LAY[0]='body'
+    # pillars at the corners, rounded from wall to wall
+    V=(-.07,0,.25,.5,.75,1.0)
+    for s in(0,1):
+        for M_,uu,ux,g in((F,1-s,1,1),(K,s,0,-1)):
+            rows=[]
+            for v in V: p=Vector(S[s](ux,v,t)); q=Vector(M_(uu,v,t)); c=Vector(S[s](ux,v,0)); r1=(p-c); r2=(q-c); rows.append([p]+[c+r1*math.cos(x)+r2*math.sin(x) for x in(.4,.8,1.2)]+[q])
+            v=[p for r_ in rows for p in r_]; f=[(j*5+i,j*5+i+1,(j+1)*5+i+1,(j+1)*5+i) for j in range(len(V)-1) for i in range(4)]
+            jo_obj(v,f if (s==1)==(g>0) else [q[::-1] for q in f],frame,60)
+    LAY[0]='glass'
+    for m in S+[F,K]: n=8 if m is F else 4; G=jo_grid(lambda a,b:m(a,b,-.002),[.012+.976*i/n for i in range(n+1)],(.0,.25,.5,.75,.985),'glass'); (G.data.flip_normals() if jo_flip(m,.5,.5) else None)
+    LAY[0]='fine'
+    for x in wip:      # wiper arms and blades
+        for (p,q,w,d) in(((x,.045),(x+.20,.16),.012,.040),((x+.03,.125),(x+.36,.185),.010,.026)): cyl(F(1-p[0],p[1],d),F(1-q[0],q[1],d),w*.7,'black',5)
+    LAY[0]='body'; return S,F,K
+def jo_lamp(m,cx,cz,w,h,kind='square',d=.006):
+    """headlamp: bright bezel, a deep reflector and the lens behind it"""
+    r=.022 if kind=='square' else min(w,h)/2; k=4 if kind=='square' else 7
+    jo_loft(m,[jo_rr(cx,cz,w,h,r,d,k),jo_rr(cx,cz,w,h,r,d+.034,k),jo_rr(cx,cz,w-.012,h-.012,r,d+.040,k),jo_rr(cx,cz,w-.022,h-.022,r,d+.034,k),jo_rr(cx,cz,w*.74,h*.70,r,d+.012,k)],'chrome',False); jo_loft(m,[jo_rr(cx,cz,w*.75,h*.71,r,d+.012,k),jo_rr(cx,cz,w*.62,h*.56,r,d+.020,k)],'lamp')
+def jo_face(m,cz,w,h,frame,bar,nb,lw,lamps,badge,rad=.05,mesh=True,bh=.6,fd=.05):
+    """upright face: wide frame, thick level bars, square lamps set into the frame, badge in the middle"""
+    jo_loft(m,[jo_rr(0,cz,w,h,rad,-.02,5,9),jo_rr(0,cz,w,h,rad,fd-.012,5,9),jo_rr(0,cz,w-.022,h-.022,rad,fd,5,9),jo_rr(0,cz,w-.060,h-.060,rad*.8,fd,5,9),jo_rr(0,cz,w-.074,h-.074,rad*.7,fd-.010,5,9),jo_rr(0,cz,w-.078,h-.078,rad*.7,.004,5,9)],frame,False); jo_loft(m,[jo_rr(0,cz,w-.07,h-.07,rad*.7,.009,5,11)],'dark')
+    iw,ih=w-.078,h-.078; gw=iw-2*lw-.05
+    for s in(-1,1): 
+        lx=s*(iw/2-lw/2-.004); jo_btn(m,s*(gw/2+.012),cz,.024,ih,.004,.004,fd-.006,frame)
+        if lamps=='square2': [jo_lamp(m,lx+q*lw*.25,cz,lw*.48,ih*.90) for q in(-1,1)]
+        elif lamps=='stack': [jo_lamp(m,lx,cz+q*ih*.245,lw*.94,ih*.46) for q in(-1,1)]
+        elif lamps=='round': jo_btn(m,lx,cz,lw*.98,ih*.98,.03,.004,.012,frame); jo_lamp(m,lx,cz,min(lw,ih)*.90,min(lw,ih)*.90,'round',.012)
+        else: jo_lamp(m,lx,cz+ih*.10,lw*.94,ih*.74); jo_btn(m,lx,cz-ih*.39,lw*.92,ih*.15,.01,.004,.030,'amber')
+    if mesh:
+        LAY[0]='fine'
+        for x in np.linspace(-gw/2+.03,gw/2-.03,int(gw/.036)): jo_btn(m,x,cz,.006,ih,.002,.004,.014,'black',.002,2)
+        LAY[0]='body'
+    p=ih/nb
+    for i in range(nb): jo_btn(m,0,cz-ih/2+p*(i+.5),gw,p*bh,.012,.006,fd-.012,bar,.010)
+    if badge: jo_badge(m,0,cz-.012,badge,fd-.014)
+def jo_nose(yf,z0,z1,w,mat,d=.20,bow=.13,rise=.05,xs=12,seg=3,bev=.030):
+    """front bumper: full rounded section, ends swept back round the corners"""
+    h=z1-z0; return prism([(yf-d,z0),(yf-.05,z0),(yf,z0+h*.22),(yf,z0+h*.74),(yf-.045,z1),(yf-d,z1)],-w,w,mat,bev,lambda x,y,z:(x,y-bow*(abs(x)/w)**2.6,z+rise*max(0,(abs(x)/w-.55)/.45)*(1 if z<z0+h*.3 else 0)),seg,xs=xs)
+def jo_tail(m,cx,cz,w,h,parts,bez='black'):
+    """tail lamp: a dark housing with separate lenses standing in it"""
+    jo_loft(m,[jo_rr(cx,cz,w,h,.022,-.02),jo_rr(cx,cz,w,h,.022,.024),jo_rr(cx,cz,w-.014,h-.014,.018,.030),jo_rr(cx,cz,w-.024,h-.024,.015,.024),jo_rr(cx,cz,w-.026,h-.026,.015,.010)],bez); z=cz+h/2-.014; H=h-.028
+    for mat,f in parts: q=H*f; jo_loft(m,[jo_rr(cx,z-q/2,w-.032,q-.006,.010,.010),jo_rr(cx,z-q/2,w-.032,q-.006,.010,.022),jo_rr(cx,z-q/2,w-.060,q-.026,.008,.029)],mat); z-=q
+def jo_plate(m,cx,cz):
+    jo_btn(m,cx,cz,.36,.125,.012,.0,.012,'black'); jo_btn(m,cx,cz,.335,.10,.008,.010,.016,'white',.002); jo_text(m,'RICE 1',cx,cz,.24,'dark',.014,.018,1)
+def jo_mirror(x,y,z,s=(.17,.10,.19),mat='black'):
+    """door mirror: rounded shell on an arm"""
+    for q in(-1,1):
+        m=lambda a,b,d,q=q:(q*(x+a),y-d,z+b); jo_loft(m,[jo_rr(0,0,s[0]*.45,s[2]*.5,.05,-s[1]*.62,4),jo_rr(0,0,s[0]*.85,s[2]*.86,.05,-s[1]*.42,4),jo_rr(0,0,s[0],s[2],.045,-s[1]*.05,4),jo_rr(0,0,s[0],s[2],.045,s[1]*.45,4),jo_rr(0,0,s[0]-.02,s[2]-.02,.038,s[1]*.5,4),jo_rr(0,0,s[0]-.028,s[2]-.028,.034,s[1]*.42,4)],mat)
+        k=jo_loft(m,[jo_rr(0,0,s[0]*.45,s[2]*.5,.05,-s[1]*.62,4)],mat); k.data.flip_normals(); jo_loft(m,[jo_rr(0,0,s[0]-.034,s[2]-.034,.032,s[1]*.44,4)],'silver')
+    both((x-.10,y+.01,z-s[2]*.30),(.15,.05,.040),'black',.012,seg=1)
+def jo_steps(x,y0,y1,z,w=.18):
+    """running board with a grip strip and brackets"""
+    both((x,(y0+y1)/2,z),(w,y0-y1,.045),'black',.016); LAY[0]='fine'; both((x+.01,(y0+y1)/2,z+.024),(w*.6,(y0-y1)*.92,.008),'steel',.003,seg=1); [both((x-.10,y,z+.03),(.12,.05,.04),'dark',.006,seg=1) for y in(y0-.2,y1+.2)]; LAY[0]='body'
+def jo_wraps(sd,yf,cz,h,y=.085,w=.10,mat='amber'):
+    for m in sd: jo_btn(m,yf-y,cz,w,h,.015,-.01,.014,mat,.008)
+def jo_rim(R,W,rim,style,m):
+    """wheel centres of the family. jo6: six broad flat spokes. jo10: five pairs of slim spokes"""
+    n=6 if style=='jo6' else 5
+    def spoke(t,h0,h1,x0,x1,r0,r1):
+        e=lambda r,q,x:(x,r*math.cos(t)-q*math.sin(t),r*math.sin(t)+q*math.cos(t)); v=[]
+        for r,h,x in((r0,h0,x0),((r0+r1)*.5,(h0+h1)*.47,(x0+x1)*.5+.012),(r1*.93,h1,x1),(r1,h1*1.25,x1-.008)): v+=[e(r,-h,x-.050),e(r,-h,x-.008),e(r,-h*.70,x),e(r,h*.70,x),e(r,h,x-.008),e(r,h,x-.050)]
+        add(v,[(k*6+i,k*6+(i+1)%6,(k+1)*6+(i+1)%6,(k+1)*6+i) for k in range(3) for i in range(6)]+[tuple(range(6)),tuple(range(23,17,-1))],m,ang=35)
+    ro=rim-.016
+    for i in range(n):
+        t=2*math.pi*i/n
+        if style=='jo6': spoke(t,.040,.040,.26*W,.36*W,.045,ro)
+        else: [spoke(t+s*.17,.017,.020,.27*W,.37*W,.050,ro) for s in(-1,1)]
+    cyl((.05*W,0,0),(.27*W,0,0),.082,m,20,.076,.006)
+def jo_wins(bz,tz,f0,f1,b0,b1,ft,ys):
+    """side windows given by their y at the foot and at the top"""
+    u=lambda y,v:(y-(b0+(b1-b0)*v))/((f0+(f1-f0)*v)-(b0+(b1-b0)*v)); return [(u(a,.085),u(b,.085),u(A,1-ft),u(B,1-ft)) for a,b,A,B in ys]
 def suv():
-    z0=.60; F=1.32; B=-1.48; top=.99; r=.56; hw=.905
-    low=[(2.20,.70),(2.23,1.00),(2.16,1.115),(1.95,1.15),(.66,1.205),(-2.28,1.19),(-2.34,1.10),(-2.32,.70),(-2.24,z0)]+arch(B,r,top,z0)[::-1]+[(B+r+.06,.50),(F-r-.06,.50)]+arch(F,r,top,z0)[::-1]+[(2.12,z0)]
-    def sh(x,y,z): return (x*(1-.045*max(0,(.80-z)/.3)-.03*max(0,(z-1.0)/.2)-.035*max(0,(y-1.7)/.5)),y,z)
-    o=hull(low,hw,.028,sh,(.80,.92,1.06),(-1.9,-.78,-.42,.10,.60,1.7,2.0)); tub(o,.80,.60,-2.24,.64,B+r+.05,top+.05)
-    box((0,1.38,.72),(1.36,1.34,.44),'dark',.02); box((0,B-.02,.72),(1.36,1.24,.44),'dark',.02)                                        # inner body behind the arches
-    # shoulder crease and lower cladding
-    both((.905,-.08,.60),(.05,1.62,.16),'black',.02); both((.93,-.08,.43),(.10,1.66,.07),'black',.025)
-    for y in(-.6,.45): both((.86,y,.45),(.12,.05,.05),'dark',.01)
-    both((.907,-.06,1.02),(.018,4.05,.030),'black',.006)
-    # bonnet: raised middle with a step, vents
-    prism([(2.08,1.118),(2.0,1.158),(.74,1.232),(.70,1.18)],-.56,.56,'paint',.02); both((.36,1.02,1.222),(.20,.34,.012),'black',.005,(-.058,0,0))
-    # cabin walls
-    bz,tz=1.19,1.80; f0,f1=.62,.14; b0,b1=-2.30,-2.20; w0,w1=.875,.755
-    house(bz,tz,f0,f1,b0,b1,w0,w1,[(0,1,-.02,.07),(0,1,.93,1.02),(0,.05,0,1),(.285,.33,0,1),(.60,.635,0,1,.020,'black'),(.955,1.0,0,1),(.05,.285,.07,.10,.012,'black'),(.33,.955,.07,.10,.012,'black')],[(0,.07,0,1),(.93,1,0,1),(0,1,.9,1.02),(0,1,-.02,.12),(.56,.60,0,1,.018)])
-    inside('suv',.80,f0,b0,.64,1.19,w1,tz,f1,b1,'leather',[(-.12,2),(-.60,'bench')],[(.50,-.40),(-.44,-.84)],rear=(-.88,b0+.08,top+.05))
-    both((w1+.016,(f1+b1)/2,tz-.002),(.030,f1-b1+.05,.018),'black',0); box((0,f1+.022,tz+.001),(2*w1+.04,.03,.020),'black',.006,seg=1)
-    prism([(f1+.02,tz),(f1-.06,tz+.055),(-.9,tz+.085),(b1+.06,tz+.07),(b1-.02,tz+.01)],-w1-.012,w1+.012,'paint',.03,lambda x,y,z:(x*(1-.10*max(0,(z-tz)/.08)),y,z))
-    # roof rack with a spare can, box and light bar
-    for x in(.62,-.62): tube([(x,-.05,1.93),(x,-2.05,1.93)],.016,'black',6)
-    for y in np.linspace(-.05,-2.05,8): cyl((-.62,y,1.93),(.62,y,1.93),.012,'black',6)
-    for y in(-.1,-1.05,-2.0): both((.62,y,1.895),(.03,.04,.08),'black',.004)
-    box((.28,-1.35,2.02),(.62,.95,.16),'black',.03); box((-.33,-1.62,2.00),(.30,.42,.13),'can',.03); box((-.33,-1.05,1.985),(.42,.52,.10),'canvas',.04)
-    box((0,.02,1.965),(1.18,.07,.085),'black',.015); 
-    for x in np.linspace(-.52,.52,10): box((x,.058,1.965),(.095,.02,.06),'bar',.004)
-    # face: recessed band, three slats, paired lamps
-    box((0,2.205,.925),(1.60,.07,.235),'black',.02); 
-    for z in(.865,.925,.985): box((0,2.247,z),(.86,.022,.026),'steel',.006)
-    box((0,2.252,.925),(.10,.03,.19),'steel',.012)
-    for x in(.53,.70): both((x,2.238,.925),(.145,.035,.165),'dark',.015); both((x,2.255,.925),(.118,.02,.138),'lamp',.02)
-    both((.845,2.17,.925),(.075,.09,.15),'amber',.02); both((.845,2.17,.80),(.08,.07,.05),'black',.01)
-    # steel bumpers, winch, hooks
-    prism([(2.18,.50),(2.40,.55),(2.42,.74),(2.36,.80),(2.16,.80)],-.93,.93,'black',.022,lambda x,y,z:(x,y-.16*max(0,(abs(x)-.55)/.4),z+.05*max(0,(abs(x)-.55)/.4)*(1 if z<.6 else 0)),xs=8)
-    box((0,2.425,.655),(.52,.03,.13),'steel',.008); box((0,2.445,.655),(.26,.03,.055),'dark',.01); both((.42,2.44,.60),(.05,.08,.08),'red',.012); both((.70,2.36,.665),(.15,.05,.085),'dark',.01); both((.70,2.38,.665),(.115,.02,.06),'lamp',.01)
-    tube([(-.46,2.36,.80),(-.46,2.34,1.03),(.46,2.34,1.03),(.46,2.36,.80)],.024,'black',8)
-    prism([(2.17,.42),(2.30,.50),(2.10,.52),(1.86,.44)],-.55,.55,'steel',.01)
-    prism([(-2.30,.56),(-2.47,.58),(-2.47,.76),(-2.30,.78)],-.92,.92,'black',.02); both((.45,-2.475,.60),(.05,.06,.07),'red',.012)
-    # rear door with wheel, lamps, ladder
-    both((.80,-2.345,.98),(.11,.03,.30),'black',.01); both((.80,-2.362,1.06),(.085,.02,.12),'tail',.01); both((.80,-2.362,.955),(.085,.02,.05),'amber',.008); both((.80,-2.362,.89),(.085,.02,.05),'rev',.008)
-    box((.14,-2.335,.95),(.012,.012,.50),'dark',.002); box((-.62,-2.345,1.05),(.04,.03,.14),'black',.01); box((.42,-2.345,.86),(.34,.012,.12),'steel',.006)
-    # door lines, handles, mirrors, filler, exhaust, flaps
-    for y in(.60,-.42,-1.02): both((.904,y,.86),(.012,.010,.50),'dark',.002)
-    both((.899,-.42+.51,.62),(.01,1.02,.008),'dark',.001)
-    for y in(-.28,-.90+.03): both((.905,y,1.085),(.03,.16,.03),'black',.01)
-    both((1.00,.50,1.27),(.17,.09,.19),'black',.03); both((.90,.52,1.21),(.12,.05,.04),'black',.01)
-    both((1.0,.453,1.275),(.135,.008,.15),'glass',.004)
-    box((-.90,-1.72,1.09),(.012,.15,.13),'dark',.004); 
-    under(F,B,.50+.10,-1,(-.62,-2.50))
-    both((.80,B-.60,.52),(.25,.018,.26),'rubber',.004); both((.80,F-.61,.50),(.22,.018,.20),'rubber',.004)
-    flare(F,r,top,z0,.895,.075); flare(B,r,top,z0,.895,.075)
-    both((.40,0,.50),(.09,4.2,.12),'dark',.01)
-    return dict(R=.415,W=.285,rim=.225,style='alloy',track=1.60,F=F,B=B,hub=.415,com=.775,spare=((.0-.20,-2.50,1.02),'y'))
+    """Joyota Kumado: the family long one. Dark cladding, body colour bumpers, six spoke alloys, roof rack, covered spare on the tail"""
+    z0=.60; F=1.32; B=-1.48; top=.99; r=.56; hw=.905; yf,yr=2.215,-2.335
+    low=[(2.17,.62),(yf,.66),(yf,1.10),(2.17,1.155),(1.95,1.170),(.66,1.205),(-2.27,1.19),(yr,1.15),(yr,.66),(-2.30,z0)]+jo_arch(B,r,top,z0)[::-1]+[(B+r+.06,.50),(F-r-.06,.50)]+jo_arch(F,r,top,z0)[::-1]
+    sh=jo_shape(hw,.50,1.065,1.19,yf,yr); FM,RM,SD=jo_maps(sh,hw,yf,yr)
+    o=jo_hull(low,hw,.024,sh,(.62,.70,.80,.92,1.015,1.065,1.13),(-2.18,-2.05,-1.9,-.78,-.42,.10,.60,1.7,1.82,1.94,2.04,2.12)); tub(o,.80,.60,-2.24,.64,B+r+.05,top+.05)
+    box((0,1.36,.72),(1.36,1.26,.44),'dark',.02); box((0,B-.02,.72),(1.36,1.24,.44),'dark',.02)
+    jo_flare(SD,F,r,top,z0,.060); jo_flare(SD,B,r,top,z0,.060); jo_steps(.93,.66,-.82,.43)
+    for m in SD: jo_btn(m,-.08,.625,1.36,.13,.03,-.01,.028,'black',.012); jo_btn(m,-.08,.720,1.30,.018,.006,.0,.012,'silver',.005)
+    zt=lambda y:1.205-.035*(y-.66)/1.29; jo_bonnet(sh,hw,zt,2.10,.70,.765,.022); both((.52,1.20,1.236),(.13,.30,.012),'black',.005,(-.035,0,0),seg=1)
+    LAY[0]='fine'; [both((.52,1.10+i*.05,1.243-.0014*i),(.11,.016,.008),'dark',0) for i in range(5)]
+    jo_seam(SD,[(.60,1.17),(.60,.70)]); jo_seam(SD,[(-.42,1.17),(-.42,.70)]); jo_seam(SD,[(-1.05,1.17),(-1.05,1.08)]); jo_seam(SD,[(.60,.70),(-.80,.70)]); jo_seam([SD[0]],[(-1.80,1.13),(-1.63,1.13),(-1.63,1.08),(-1.80,1.08),(-1.80,1.13)],.006)
+    jo_handle(SD,-.28,1.015); jo_handle(SD,-.91,1.045); LAY[0]='body'
+    bz,tz=1.19,1.80; f0,f1=.62,.14; b0,b1=-2.30,-2.20; w0,w1=.868,.755; ft=.08
+    S,G,K=jo_house(bz,tz,f0,f1,b0,b1,w0,w1,jo_wins(bz,tz,f0,f1,b0,b1,ft,[(-2.17,-1.10,-2.09,-1.10),(-1.00,-.46,-1.00,-.46),(-.37,.46,-.37,.06)]),[(.085,.915,.10,.90)],ft=ft)
+    inside('suv',.80,f0,b0,.64,1.19,w1,tz,f1,b1,'leather',[(-.12,2),(-.60,'bench')],[(.50,-.40),(-.44,-.84)],rear=(-.88,b0+.08,top+.05)); jo_roof(tz,f1,b1,w1,.060,.05)
+    # roof rack with a box, a can and a light bar
+    Z=1.93
+    for x in(.60,-.60): tube([(x,-.05,Z-.05),(x,-.12,Z),(x,-1.98,Z),(x,-2.05,Z-.05)],.017,'black',7)
+    for y in np.linspace(-.15,-1.95,7): cyl((-.60,y,Z),(.60,y,Z),.012,'black',6)
+    for y in(-.15,-1.05,-1.95): both((.61,y,1.875),(.035,.07,.10),'black',.008,seg=1)
+    box((.24,-1.35,2.02),(.62,.90,.17),'black',.05,seg=3); box((-.36,-1.62,2.00),(.30,.42,.13),'can',.03); box((-.36,-1.05,1.985),(.40,.50,.10),'canvas',.045,seg=3); [box((.24+x,-1.35,2.02),(.03,.915,.185),'steel',.01,seg=1) for x in(-.2,.2)]
+    box((0,.02,1.945),(1.12,.075,.080),'black',.02); [box((x,.060,1.945),(.095,.014,.055),'bar',.004,seg=1) for x in np.linspace(-.49,.49,10)]
+    # face
+    jo_face(FM,.965,1.60,.285,'rimd','silver',3,.31,'square2',.150); jo_wraps(SD,yf,.965,.17)
+    jo_nose(2.415,.52,.80,.945,'paint',.24); prism([(2.30,.555),(2.424,.575),(2.424,.715),(2.30,.735)],-.50,.50,'black',.022); 
+    LAY[0]='fine'; [box((0,2.426,z),(.92,.012,.016),'steel',.003,seg=1) for z in(.605,.645,.685)]; hook(.36,2.40,.52); hook(.46,-2.50,.55,'red',-1); LAY[0]='body'
+    for s in(-1,1): box((s*.70,2.365,.655),(.20,.07,.13),'dark',.03,(0,0,-s*.19)); box((s*.70,2.392,.655),(.13,.03,.075),'lamp',.02,(0,0,-s*.19))
+    prism([(2.17,.42),(2.36,.49),(2.34,.54),(1.90,.46)],-.62,.62,'silver',.012)
+    # tail: door with a covered spare, upright lamps, plate
+    prism([(-2.30,.53),(-2.46,.55),(-2.49,.62),(-2.49,.72),(-2.45,.775),(-2.30,.78)],-.945,.945,'paint',.026,lambda x,y,z:(x,y+.11*(abs(x)/.945)**2.6,z),3,xs=10); box((0,-2.490,.66),(1.10,.025,.10),'black',.010,seg=1); 
+    [jo_tail(RM,s*.775,.965,.135,.33,[('tail',.44),('amber',.28),('rev',.28)]) for s in(-1,1)]
+    LAY[0]='fine'; jo_seam([RM],[(-.68,1.17),(-.68,.79)]); jo_seam([RM],[(.68,1.17),(.68,.79)]); box((-.52,-2.335,1.07),(.14,.035,.035),'black',.012,seg=1); LAY[0]='body'
+    x,z=.10,1.00; cyl((x,-2.30,z),(x,-2.36,z),.13,'dark',14); q=lambda a,b,d:(x+a,-2.36-d,z+b)
+    jo_loft(q,[jo_rr(0,0,2*g,2*g,g,d,10) for g,d in((.33,0),(.385,.015),(.405,.05),(.405,.17),(.392,.20),(.362,.215),(.30,.215),(.285,.205))],'black'); jo_loft(q,[jo_rr(0,0,2*g,2*g,g,d,10) for g,d in((.288,.204),(.270,.216))],'paint'); jo_text(q,'JOYOTA',0,-.085,.42,'white',.214,.224); jo_badge(q,0,.085,.17,.214)
+    jo_plate(RM,-.50,.86); jo_mirror(1.01,.50,1.285); under(F,B,.60,-1,(-.62,-2.50))
+    LAY[0]='fine'; both((.80,B-.62,.52),(.25,.018,.24),'rubber',.004); both((.80,F-.62,.50),(.22,.018,.18),'rubber',.004); LAY[0]='body'; both((.40,0,.50),(.09,4.2,.12),'dark',.01)
+    return dict(R=.415,W=.285,rim=.225,style='jo6',track=1.60,F=F,B=B,hub=.415,com=.775,spare=None)
 
 def pickup():
     z0=.62; F=1.34; B=-1.76; top=1.02; r=.575; hw=.88
@@ -436,82 +621,72 @@ def short():
     return dict(R=.40,W=.285,rim=.225,style='five',track=1.52,F=F,B=B,hub=.40,com=.74,spare=None)
 
 def wagon():
-    """tall slab-sided work wagon: round lamps, white roof with a gutter, flat roof platform, steel wheels"""
-    z0=.62; F=1.30; B=-1.43; top=1.04; r=.53; hw=.835
-    low=[(2.02,.74),(2.05,1.10),(2.00,1.165),(1.86,1.195),(.76,1.245),(-2.18,1.225),(-2.24,1.17),(-2.24,.74),(-2.20,z0)]+arch(B,r,top,z0)[::-1]+[(B+r+.06,.52),(F-r-.06,.52)]+arch(F,r,top,z0)[::-1]+[(1.98,z0)]
-    sh=lambda x,y,z:(x*(1-.035*max(0,(.80-z)/.3)-.03*max(0,(z-1.08)/.15)-.035*max(0,(y-1.6)/.45)),y,z)
-    o=hull(low,hw,.022,sh,(.80,.94,1.08),(-1.9,-.90,-.18,.25,.70,1.6,1.85)); tub(o,.735,.70,-2.16,.66,B+r+.05,top+.05); box((0,1.40,.74),(1.26,1.16,.42),'dark',.02); box((0,B-.02,.74),(1.26,1.16,.42),'dark',.02)
-    flare(F,r,top,z0,hw-.012,.075,'black',.050); flare(B,r,top,z0,hw-.012,.075,'black',.050)
-    # bonnet with a raised centre, catches and a rolled edge along the wings
-    prism([(1.96,1.168),(1.84,1.215),(.80,1.275),(.77,1.235)],-.46,.46,'paint',.022); both((.60,1.35,1.216),(.030,1.10,.026),'paint',.012,(-.045,0,0))
-    LAY[0]='fine'; both((.50,1.90,1.185),(.035,.10,.03),'steel',.008,seg=1); both((.24,1.10,1.262),(.16,.30,.012),'black',.004,(-.055,0,0),seg=1); [both((.24,1.0+i*.07,1.270-.004*i),(.13,.018,.010),'dark',0) for i in range(4)]
-    gaps(.840,(.70,-.18,-.98),.68,1.19,[(.70,-.18),(-.18,-.90)]); handle(.840,-.04,1.11); handle(.840,-.82,1.11,'chrome'); handle(.840,-.04,1.11,'chrome')
-    for y in(.62,-.26): [both((.846,y,z),(.022,.05,.05),'black',.006,seg=1) for z in(.80,1.08)]
-    both((.840,-.05,.93),(.014,4.0,.022),'black',.004,seg=1); LAY[0]='body'
-    both((.80,-.08,.50),(.20,1.36,.040),'black',.012); both((.72,-.08,.56),(.05,1.30,.10),'dark',.01)
-    bz,tz=1.225,1.870; f0,f1=.76,.52; b0,b1=-2.20,-2.15; w0,w1=.810,.745
-    house(bz,tz,f0,f1,b0,b1,w0,w1,[(0,1,-.02,.06),(0,1,.93,1.02),(0,.045,0,1),(.26,.30,0,1),(.565,.605,0,1),(.83,.845,.06,.93,.014,'black'),(.955,1.0,0,1),(.045,.955,.06,.09,.012,'black')],[(0,.07,0,1),(.93,1,0,1),(0,1,.90,1.02),(0,1,-.02,.12),(.47,.53,0,1)],a=.05,wip=(.12,.40,.68))
-    inside('wagon',.735,f0,b0,.66,1.225,w1,tz,f1,b1,'canvas2',[(.10,2),(-.60,'bench')],[(.64,-.14),(-.22,-.84)],dx=.34,rear=(-.90,b0+.08,top+.05))
-    prism([(f1+.05,tz),(f1-.03,tz+.075),(-.8,tz+.105),(b1+.05,tz+.085),(b1-.04,tz+.01)],-w1-.010,w1+.010,'white',.035,lambda x,y,z:(x*(1-.10*max(0,(z-tz)/.10)),y,z)); both((w1+.018,(f1+b1)/2,tz+.004),(.030,f1-b1+.10,.022),'white',.007); box((0,f1+.045,tz+.004),(2*w1+.05,.05,.022),'white',.007)
-    # roof platform with legs, a chest, two sand boards and work lamps
+    """Joyota Ganseki: tall work wagon. White roof and face, one round lamp a side, steel wheels, platform with the spare, barn doors"""
+    z0=.62; F=1.30; B=-1.43; top=1.04; r=.53; hw=.835; yf,yr=2.055,-2.240
+    low=[(2.01,.64),(yf,.70),(yf,1.135),(2.01,1.19),(1.86,1.205),(.76,1.245),(-2.18,1.225),(yr,1.19),(yr,.70),(-2.20,z0)]+jo_arch(B,r,top,z0)[::-1]+[(B+r+.06,.52),(F-r-.06,.52)]+jo_arch(F,r,top,z0)[::-1]
+    sh=jo_shape(hw,.52,1.115,1.225,yf,yr,.075,.045,.05,.026,.025); FM,RM,SD=jo_maps(sh,hw,yf,yr)
+    o=jo_hull(low,hw,.026,sh,(.64,.74,.84,.95,1.065,1.115,1.17),(-2.1,-1.9,-.90,-.18,.25,.70,1.6,1.72,1.85,1.96)); tub(o,.735,.70,-2.16,.66,B+r+.05,top+.05); box((0,1.37,.74),(1.26,1.10,.42),'dark',.02); box((0,B-.02,.74),(1.26,1.16,.42),'dark',.02)
+    jo_flare(SD,F,r,top,z0,.070,'black',.055); jo_flare(SD,B,r,top,z0,.070,'black',.055)
+    zt=lambda y:1.245-.040*(y-.76)/1.10; jo_bonnet(sh,hw,zt,1.95,.80,.66,.045)
+    LAY[0]='fine'; both((.56,1.88,1.225),(.035,.10,.03),'steel',.008,seg=1); both((.20,.98,1.290),(.18,.22,.010),'black',.004,(-.036,0,0),seg=1); [both((.20,.91+i*.045,1.297-.0016*i),(.16,.014,.008),'dark',0) for i in range(4)]
+    for y in(.70,-.18,-.98): jo_seam(SD,[(y,1.20),(y,.68 if y>-.5 else 1.10)])
+    jo_seam(SD,[(.70,.68),(-.80,.68)]); jo_handle(SD,-.04,1.055,'chrome'); jo_handle(SD,-.85,1.080,'chrome'); [[both((sh(hw,y,z)[0]+.008,y,z),(.026,.05,.055),'paint',.008,seg=1) for z in(.80,1.06)] for y in(.655,-.225)]; jo_seam([SD[0]],[(-1.80,1.15),(-1.64,1.15),(-1.64,1.03),(-1.80,1.03),(-1.80,1.15)],.006); LAY[0]='body'
+    jo_steps(.835,.66,-.80,.50,.17); both((.72,-.08,.57),(.05,1.30,.10),'dark',.01)
+    bz,tz=1.225,1.870; f0,f1=.76,.52; b0,b1=-2.20,-2.15; w0,w1=.800,.745; ft=.085
+    jo_house(bz,tz,f0,f1,b0,b1,w0,w1,jo_wins(bz,tz,f0,f1,b0,b1,ft,[(-2.09,-1.03,-2.05,-1.03),(-.94,-.23,-.94,-.23),(-.13,.62,-.13,.44)]),[(.085,.465,.085,.465),(.535,.915,.535,.915)],bow=.035,bul=.008,a=.05,ft=ft)
+    inside('wagon',.735,f0,b0,.66,1.225,w1,tz,f1,b1,'canvas2',[(.10,2),(-.60,'bench')],[(.64,-.14),(-.22,-.84)],dx=.34,rear=(-.90,b0+.08,top+.05)); jo_roof(tz,f1,b1,w1,.085,.035,'white',r=.030,rb=.03,p=4)
+    LAY[0]='fine'; [box((x,(f1+b1)/2,tz+.086),(.030,2.1,.014),'white',.005,seg=1) for x in(-.4,-.2,0,.2,.4)]; LAY[0]='body'
+    # roof platform: legs, chest, sand boards, the spare lying flat, work lamps
     Z=tz+.17
-    for x in(.70,-.70): box((x,-.90,Z),(.035,2.45,.045),'black',.010,seg=1); [box((x*1.02,y,tz+.09),(.022,.05,.17),'black',.004,seg=1) for y in(.15,-.90,-1.95)]
+    for x in(.70,-.70): box((x,-.90,Z),(.035,2.45,.045),'black',.012,seg=1); [box((x*1.02,y,tz+.09),(.022,.05,.17),'black',.004,seg=1) for y in(.15,-.90,-1.95)]
     for y in np.linspace(.32,-2.12,9): box((0,y,Z+.008),(1.38,.055,.020),'black',.005,seg=1)
-    LAY[0]='fine'; box((0,-1.62,Z+.13),(.98,.52,.22),'steel',.022); [box((x,-1.355,Z+.17),(.05,.02,.07),'black',.004,seg=1) for x in(-.32,.32)]; box((-.42,-.75,Z+.045),(.32,1.05,.035),'yellow',.010,seg=1); box((-.42,-.75,Z+.080),(.32,1.05,.030),'yellow',.010,seg=1); [box((-.42,-.75+q*.16,Z+.098),(.24,.06,.012),'dark',0) for q in range(-3,4)]; cyl((.36,-.30,Z+.115),(.36,-1.10,Z+.115),.095,'tarp',12); [cyl((.36,y,Z+.115),(.36,y+.03,Z+.115),.100,'black',12) for y in(-.45,-.92)]
-    LAY[0]='body'
+    LAY[0]='fine'; box((0,-1.72,Z+.13),(.98,.48,.22),'steel',.030); [box((x,-1.475,Z+.17),(.05,.02,.07),'black',.004,seg=1) for x in(-.32,.32)]; [box((-.49,-.72,Z+.045+.035*k),(.28,1.05,.032),'yellow',.010,seg=1) for k in(0,1)]; [box((-.49,-.72+q*.16,Z+.098),(.20,.06,.012),'dark',0) for q in range(-3,4)]; LAY[0]='body'
     for x in(-.50,-.17,.17,.50): cyl((x,.30,Z+.07),(x,.375,Z+.07),.062,'black',16,.075); cyl((x,.375,Z+.07),(x,.385,Z+.07),.064,'bar',16)
-    # face: wide pressed panel, upright slots, big round lamps in bright rings
-    box((0,2.045,.925),(1.56,.045,.315),'white',.028)
-    box((0,2.066,.925),(.68,.02,.235),'dark',.012,seg=1); LAY[0]='fine'; [box((x,2.082,.925),(.030,.026,.225),'white',.008,seg=1) for x in np.linspace(-.29,.29,8)]; LAY[0]='body'
-    for s in(-1,1):
-        cyl((s*.555,2.055,.935),(s*.555,2.100,.935),.128,'chrome',28,.118); cyl((s*.555,2.092,.935),(s*.555,2.104,.935),.102,'lamp',24,.086); cyl((s*.555,2.104,.935),(s*.555,2.114,.935),.086,'lamp',24,.045)
-        cyl((s*.735,2.03,1.02),(s*.735,2.095,1.02),.042,'amber',14,.036); cyl((s*.735,2.03,.90),(s*.735,2.085,.90),.034,'rev',12,.030)
-        box((s*.76,1.62,1.235),(.055,.13,.045),'black',.010,seg=1); box((s*.76,1.69,1.235),(.046,.012,.034),'amber',.004,seg=1)
-    # flat channel bumpers, winch between, hooks
-    box((0,2.200,.655),(1.72,.10,.175),'black',.014); box((0,2.255,.655),(1.66,.02,.09),'dark',.004,seg=1); box((0,2.255,.660),(.50,.05,.13),'steel',.008); box((0,2.284,.660),(.26,.02,.050),'dark',.008,seg=1); both((.44,2.05,.62),(.08,.32,.12),'dark',.01,seg=1)
-    tube([(-.60,2.23,.73),(-.60,2.26,1.12),(.60,2.26,1.12),(.60,2.23,.73)],.022,'black',9); both((.22,2.24,.92),(.030,.03,.38),'black',.008,seg=1)
+    # face: white panel, one round lamp a side
+    jo_face(FM,.965,1.50,.345,'white','white',4,.27,'round',.150,rad=.04,bh=.46); jo_wraps(SD,yf,1.03,.075,.075,.075)
+    for s in(-1,1): box((s*.735,1.62,1.232),(.055,.13,.045),'black',.012,seg=1); box((s*.735,1.69,1.232),(.046,.012,.034),'amber',.004,seg=1)
+    # flat channel bumpers with a winch between
+    box((0,2.200,.655),(1.72,.10,.175),'black',.022,seg=3); box((0,2.252,.655),(1.62,.02,.085),'dark',.006,seg=1); box((0,2.255,.660),(.50,.05,.13),'steel',.012); box((0,2.284,.660),(.26,.02,.050),'dark',.008,seg=1); both((.44,2.05,.62),(.08,.32,.12),'dark',.01,seg=1)
+    tube([(-.60,2.21,.73),(-.60,2.23,.79),(.60,2.23,.79),(.60,2.21,.73)],.020,'black',9)
     LAY[0]='fine'; hook(.62,2.24,.60); hook(.50,-2.35,.58,'red',-1); LAY[0]='body'
-    for s in(-1,1): box((s*.60,-2.30,.655),(.50,.11,.15),'black',.014)
-    box((0,-2.29,.60),(.72,.08,.07),'dark',.01,seg=1)
-    # tail: two doors, small stacked round lamps, ladder on the left door
+    prism([(-2.24,.585),(-2.36,.585),(-2.36,.735),(-2.24,.735)],-.86,.86,'black',.018,xs=1); both((.45,-2.15,.62),(.08,.25,.10),'dark',.01,seg=1)
+    # tail: barn doors, big letters, stacked round lamps
     for s in(-1,1):
-        box((s*.755,-2.250,.93),(.12,.03,.34),'black',.012,seg=1); cyl((s*.755,-2.262,1.03),(s*.755,-2.285,1.03),.047,'tail',14,.040); cyl((s*.755,-2.262,.93),(s*.755,-2.285,.93),.042,'amber',14,.036); cyl((s*.755,-2.262,.835),(s*.755,-2.285,.835),.038,'rev',14,.032)
-    LAY[0]='fine'; box((0,-2.242,.95),(.012,.012,.56),'dark',0); both((.675,-2.242,.95),(.010,.012,.56),'dark',0); box((-.08,-2.255,1.06),(.035,.03,.13),'black',.008,seg=1); box((-.30,-2.250,.77),(.32,.012,.11),'steel',.005,seg=1)
-    tube([(-.62,-2.255,.80),(-.62,-2.31,.86),(-.62,-2.26,1.90),(-.62,-2.12,2.04)],.014,'black',6); tube([(-.32,-2.255,.80),(-.32,-2.31,.86),(-.32,-2.26,1.90),(-.32,-2.12,2.04)],.014,'black',6); [cyl((-.62,-2.31+.048*(z-.86),z),(-.32,-2.31+.048*(z-.86),z),.012,'black',6) for z in(.98,1.22,1.46,1.70)]
-    for s in(-1,1): box((s*.76,B-r-.08,.52),(.20,.016,.24),'rubber',.004,seg=1); box((s*.76,F-r-.05,.52),(.20,.016,.20),'rubber',.004,seg=1)
-    # snorkel up the right pillar
-    LAY[0]='body'; tube([(.835,1.12,1.10),(.875,1.02,1.20),(.865,.80,1.28),(.790,.53,1.86),(.790,.51,2.00)],.034,'black',9); box((.79,.53,2.04),(.095,.13,.13),'black',.025); mirror(.955,.62,1.40,(.15,.07,.23)); box((-.836,-1.72,1.10),(.012,.15,.13),'dark',.004,seg=1)
+        jo_btn(RM,s*.730,.93,.125,.36,.03,-.01,.016,'black')
+        for z,g,mt in((1.035,.047,'tail'),(.930,.043,'amber'),(.832,.040,'rev')): cyl((s*.730,RM(.73,z,.0)[1],z),(s*.730,RM(.73,z,.034)[1],z),g+.006,'black',16,g+.003); cyl((s*.730,RM(.73,z,.02)[1],z),(s*.730,RM(.73,z,.042)[1],z),g,mt,16,g*.80)
+    jo_text(RM,'JOYOTA',0,1.085,1.02,'white',.0,.016,2,.10); jo_badge(RM,.38,.905,.15,.0); jo_plate(RM,-.36,.87)
+    LAY[0]='fine'; jo_seam([RM],[(0,1.21),(0,.76)]); [jo_seam([RM],[(s*.645,1.21),(s*.645,.76)]) for s in(-1,1)]; [[box((s*.645,-2.252,z),(.07,.03,.05),'paint',.010,seg=1) for z in(.80,1.17)] for s in(-1,1)]; box((.09,-2.262,.93),(.035,.04,.15),'black',.012,seg=1)
+    for x in(.62,.34): tube([(x,-2.235,1.30),(x,-2.285,1.34),(x,-2.225,1.93),(x,-2.10,2.04)],.014,'black',6)
+    [cyl((.62,-2.285+.10*(z-1.34),z),(.34,-2.285+.10*(z-1.34),z),.012,'black',6) for z in(1.40,1.60,1.80)]
+    for s in(-1,1): box((s*.76,B-r-.06,.52),(.20,.016,.22),'rubber',.004,seg=1); box((s*.76,F-r-.05,.52),(.20,.016,.18),'rubber',.004,seg=1)
+    LAY[0]='body'; tube([(.830,1.12,1.10),(.875,1.02,1.20),(.868,.82,1.28),(.795,.555,1.86),(.795,.53,2.00)],.034,'black',10); box((.795,.55,2.04),(.095,.13,.13),'black',.030); jo_mirror(.965,.64,1.42,(.15,.08,.23))
     both((.38,-.05,.54),(.09,4.2,.12),'dark',.01); under(F,B,.62,-1,(-.60,-2.34),.38)
-    return dict(R=.42,W=.235,rim=.215,style='holes',track=1.52,F=F,B=B,hub=.42,com=.80,spare=((.32,-2.375,1.00),'y'))
+    return dict(R=.42,W=.235,rim=.215,style='holes',track=1.52,F=F,B=B,hub=.42,com=.80,spare=((.24,-.72,Z+.135),'f'))
 
 def heavy():
-    """long work pickup with an extended cab, a wooden flat bed and a lamp rack"""
-    z0=.74; F=1.62; B=-1.90; top=1.20; r=.62; hw=.925; cabB=-1.02
-    low=[(2.48,.86),(2.53,1.18),(2.47,1.305),(2.24,1.355),(.97,1.415),(cabB,1.415),(cabB,.62),(F-r-.06,.62)]+rarch(F,r,top,z0)[::-1]+[(2.42,z0)]
-    sh=lambda x,y,z:(x*(1-.045*max(0,(.92-z)/.3)-.030*max(0,(z-1.22)/.2)-.05*max(0,(y-1.9)/.6)),y,z)
-    o=hull(low,hw,.032,sh,(.92,1.07,1.22),(-.80,-.40,-.12,.40,.90,1.9,2.2)); tub(o,.825,.92,cabB+.05,.76); box((0,1.70,.88),(1.42,1.40,.46),'dark',.02); lip(F,r,top,z0,hw-.012,.115,'black',.085,.50)
-    prism([(2.36,1.318),(2.20,1.372),(1.05,1.452),(1.0,1.405)],-.60,.60,'paint',.03); box((0,1.62,1.440),(.52,.46,.055),'paint',.020,(-.069,0,0)); box((0,1.858,1.422),(.44,.012,.030),'dark',.004,seg=1)
-    LAY[0]='fine'; gaps(.930,(.90,-.12,-.80),.80,1.38,[(.90,-.12)]); handle(.930,.06,1.28); both((.930,.35,1.06),(.014,2.0,.05),'black',.006,seg=1); both((.750,1.70,1.372),(.008,1.40,.012),'dark',0,(-.045,0,0)); LAY[0]='body'
-    both((.90,-.04,.60),(.20,1.60,.045),'black',.014); both((.80,-.04,.68),(.05,1.50,.14),'dark',.01); LAY[0]='fine'; both((.92,.40,.626),(.13,.40,.010),'steel',.003,seg=1); both((.92,-.40,.626),(.13,.30,.010),'steel',.003,seg=1); LAY[0]='body'
-    bz,tz=1.41,2.030; f0,f1=.95,.42; b0,b1=-1.00,-.93; w0,w1=.895,.775
-    house(bz,tz,f0,f1,b0,b1,w0,w1,[(0,1,-.02,.07),(0,1,.92,1.02),(0,.075,0,1),(.345,.42,0,1),(.95,1.0,0,1),(.075,.95,.07,.10,.012,'black')],[(0,.1,0,1),(.9,1,0,1),(0,1,.86,1.02),(0,1,-.02,.16)],ft=.93)
-    inside('heavy',.825,f0,b0,.76,1.41,w1,tz,f1,b1,'leather2',[(.26,2),(-.52,'bench')],[(.82,-.08)],dx=.38)
-    both((w1+.016,(f1+b1)/2,tz+.001),(.030,f1-b1+.05,.020),'paint',.006,seg=1); box((0,f1+.022,tz+.001),(2*w1+.04,.03,.020),'paint',.006,seg=1)
-    prism([(f1+.02,tz),(f1-.08,tz+.060),(-.35,tz+.085),(b1+.05,tz+.060),(b1-.02,tz+.005)],-w1-.013,w1+.013,'paint',.032,lambda x,y,z:(x*(1-.11*max(0,(z-tz)/.09)),y,z)); box((0,f1+.045,tz-.010),(1.42,.17,.030),'black',.012,(.10,0,0))
-    for x in(-.56,-.28,0,.28,.56): box((x,f1-.10,tz+.078),(.11,.07,.035),'black',.012,seg=1); box((x,f1-.062,tz+.078),(.085,.012,.022),'amber',.004,seg=1)
-    # face: tall opening, three heavy bars, twin square lamps stacked at each corner
-    box((0,2.525,1.075),(1.62,.06,.34),'black',.03,seg=1)
-    for z in(.975,1.075,1.175): box((0,2.565,z),(.92,.035,.046),'chrome',.014)
-    LAY[0]='fine'; [box((x,2.553,1.075),(.012,.02,.28),'dark',0) for x in np.linspace(-.42,.42,13)]; LAY[0]='body'
-    for s in(-1,1):
-        box((s*.635,2.535,1.075),(.27,.06,.310),'dark',.02,seg=1)
-        for z in(1.148,1.002): box((s*.635,2.560,z),(.235,.030,.130),'chrome',.020,seg=1); box((s*.635,2.575,z),(.198,.022,.098),'lamp',.020)
-        box((s*.835,2.48,1.075),(.075,.12,.30),'amber',.022)
-    # steel front with bull bar and winch
-    prism([(2.46,.60),(2.72,.66),(2.76,.86),(2.68,.93),(2.46,.93)],-1.0,1.0,'black',.022,lambda x,y,z:(x,y-.22*max(0,(abs(x)-.55)/.45),z+.09*max(0,(abs(x)-.55)/.45)*(1 if z<.7 else 0)),xs=8)
-    box((0,2.758,.765),(.56,.035,.150),'steel',.008); box((0,2.780,.765),(.30,.03,.055),'dark',.010,seg=1); cyl((-.13,2.775,.765),(.13,2.775,.765),.024,'steel',8); both((.72,2.64,.775),(.17,.08,.11),'dark',.012,(0,0,-.30),seg=1); both((.725,2.685,.775),(.13,.02,.08),'lamp',.012,(0,0,-.30))
-    tube([(-.66,2.66,.92),(-.58,2.70,1.34),(.58,2.70,1.34),(.66,2.66,.92)],.030,'black',10); tube([(-.62,2.70,1.12),(.62,2.70,1.12)],.022,'black',8); both((.24,2.70,1.02),(.05,.030,.62),'black',.010,seg=1); prism([(2.44,.50),(2.62,.60),(2.38,.64),(2.05,.54)],-.62,.62,'steel',.01)
-    for x in(-.42,.42): cyl((x,2.71,1.42),(x,2.78,1.42),.070,'black',18,.085); cyl((x,2.78,1.42),(x,2.79,1.42),.072,'bar',18)
+    """Joyota Omoni: long work truck. Tall face with stacked lamps, bull bar, extended cab, wooden flat bed, lamp rack"""
+    z0=.74; F=1.62; B=-1.90; top=1.20; r=.62; hw=.925; cabB=-1.02; yf=2.515
+    low=[(2.47,.76),(yf,.80),(yf,1.325),(2.45,1.375),(2.24,1.385),(.97,1.415),(cabB,1.415),(cabB,.62),(F-r-.06,.62)]+jo_arch(F,r,top,z0)[::-1]
+    sh0=jo_shape(hw,.62,1.285,1.41,yf,-9,.09,0,.07,.030,.033); sh=sh0; FM,_,SD=jo_maps(sh,hw,yf,cabB); RM=lambda a,b,d:(a,cabB-d,b)
+    o=jo_hull(low,hw,.030,sh,(.76,.88,1.0,1.12,1.235,1.285,1.35),(-.80,-.40,-.12,.40,.90,1.98,2.12,2.26,2.38,2.46)); tub(o,.825,.92,cabB+.05,.76); box((0,1.66,.88),(1.42,1.30,.46),'dark',.02); jo_flare(SD,F,r,top,z0,.100,'black',.090)
+    zt=lambda y:1.415-.030*(y-.97)/1.27; jo_bonnet(sh,hw,zt,2.39,1.00,.775,.050); 
+    LAY[0]='fine'; both((.20,1.22,1.462),(.16,.24,.012),'black',.004,(-.024,0,0),seg=1); [both((.20,1.13+i*.045,1.470),(.14,.014,.008),'dark',0) for i in range(5)]
+    for y in(.90,-.12): jo_seam(SD,[(y,1.39),(y,.80)])
+    jo_seam(SD,[(.90,.80),(-.12,.80)]); jo_seam(SD,[(-.82,1.39),(-.82,.80)]); jo_seam(SD,[(-.12,.80),(-.82,.80)]); jo_handle(SD,.06,1.225); LAY[0]='body'
+    for m in SD: jo_btn(m,-.05,.700,1.80,.10,.02,-.01,.020,'black',.010)
+    jo_steps(.91,.76,-.84,.60,.20); both((.80,-.04,.68),(.05,1.50,.14),'dark',.01)
+    bz,tz=1.41,2.030; f0,f1=.95,.42; b0,b1=-1.00,-.93; w0,w1=.888,.775; ft=.09
+    jo_house(bz,tz,f0,f1,b0,b1,w0,w1,jo_wins(bz,tz,f0,f1,b0,b1,ft,[(-.78,-.20,-.74,-.20),(-.06,.79,-.06,.33)]),[(.12,.88,.13,.87)],bow=.055,ft=ft)
+    inside('heavy',.825,f0,b0,.76,1.41,w1,tz,f1,b1,'leather2',[(.26,2),(-.52,'bench')],[(.82,-.08)],dx=.38); jo_roof(tz,f1,b1,w1,.075,.055)
+    box((0,f1+.115,tz-.004),(1.40,.17,.030),'black',.013,(.14,0,0)); 
+    for x in(-.56,-.28,0,.28,.56): box((x,f1-.10,tz+.078-.03*x*x),(.12,.08,.040),'black',.016,seg=2); box((x,f1-.058,tz+.080-.03*x*x),(.085,.012,.022),'amber',.004,seg=1)
+    # face, steel front with a bull bar
+    jo_face(FM,1.105,1.66,.405,'paint','chrome',3,.26,'stack',.185,rad=.055,bh=.44,fd=.055); jo_wraps(SD,yf,1.105,.25,.095,.10)
+    prism([(2.46,.60),(2.72,.66),(2.76,.72),(2.76,.86),(2.70,.93),(2.46,.93)],-1.0,1.0,'black',.026,lambda x,y,z:(x,y-.24*max(0,(abs(x)-.40)/.60)**1.6,z+.09*max(0,(abs(x)-.55)/.45)*(1 if z<.7 else 0)),3,xs=12)
+    box((0,2.758,.79),(.56,.035,.120),'steel',.008); box((0,2.780,.79),(.30,.03,.050),'dark',.010,seg=1); cyl((-.13,2.775,.79),(.13,2.775,.79),.022,'steel',8); 
+    for s in(-1,1): box((s*.73,2.640,.80),(.19,.07,.12),'dark',.03,(0,0,-s*.34)); box((s*.735,2.672,.80),(.13,.03,.075),'lamp',.02,(0,0,-s*.34))
+    tube([(-.50,2.66,.92),(-.48,2.70,1.02),(-.46,2.70,1.40),(-.42,2.70,1.44),(.42,2.70,1.44),(.46,2.70,1.40),(.48,2.70,1.02),(.50,2.66,.92)],.028,'black',10); prism([(2.44,.50),(2.62,.60),(2.38,.64),(2.05,.54)],-.62,.62,'steel',.01)
+    for x in(-.30,.30): cyl((x,2.71,1.53),(x,2.78,1.53),.072,'black',18,.087); cyl((x,2.78,1.53),(x,2.79,1.53),.074,'bar',18)
     LAY[0]='fine'; hook(.44,2.74,.68); hook(.55,-3.17,.72,'red',-1); LAY[0]='body'
     # flat bed: frame, planks, headboard, drop sides
     bf,bb=-1.12,-3.14; bt=1.165
@@ -519,20 +694,22 @@ def heavy():
     box((0,(bf+bb)/2,bt-.045),(1.94,bf-bb,.050),'steel',.008,seg=1)
     for x in np.linspace(-.84,.84,9): box((x,(bf+bb)/2,bt-.008),(.195,bf-bb-.05,.028),'wood',.005,seg=1)
     for s in(-1,1):
-        box((s*.955,(bf+bb)/2,bt+.10),(.035,bf-bb,.270),'paint',.010); [box((s*.978,y,bt+.10),(.020,.06,.27),'black',.005,seg=1) for y in np.linspace(bf-.08,bb+.08,5)]; box((s*.955,(bf+bb)/2,bt+.24),(.050,bf-bb,.025),'black',.008,seg=1)
-    box((0,bb+.018,bt+.10),(1.88,.035,.270),'paint',.010); box((0,bb-.004,bt+.10),(1.2,.012,.14),'dark',.003,seg=1); box((0,bf-.02,bt+.10),(1.88,.04,.27),'black',.010,seg=1)
+        box((s*.955,(bf+bb)/2,bt+.10),(.035,bf-bb,.270),'paint',.012); [box((s*.972,(bf+bb)/2,bt+z),(.022,bf-bb-.10,.050),'paint',.010) for z in(.045,.145)]; [box((s*.980,y,bt+.10),(.022,.06,.275),'black',.006,seg=1) for y in np.linspace(bf-.08,bb+.08,4)]; box((s*.955,(bf+bb)/2,bt+.24),(.050,bf-bb,.025),'black',.008,seg=1)
+    TM=lambda a,b,d:(a,bb+.001-d,b); box((0,bb+.018,bt+.10),(1.88,.035,.290),'paint',.014); jo_text(TM,'JOYOTA',0,bt+.10,1.18,'white',-.004,.014,2,.145); jo_badge(TM,.80,bt+.10,.17,-.004); [box((x,bb-.006,bt+.215),(.16,.03,.03),'black',.010,seg=1) for x in(-.75,.68)]; box((0,bf-.02,bt+.10),(1.88,.04,.27),'black',.010,seg=1)
     for x in(-.90,-.30,.30,.90): box((x,bf-.02,bt+.46),(.05,.05,.92),'black',.010,seg=1)
     for z in(bt+.50,bt+.90): box((0,bf-.02,z),(1.85,.05,.05),'black',.010,seg=1)
     LAY[0]='fine'; [box((0,bf-.02,z),(1.80,.012,.020),'black',0) for z in np.linspace(bt+.30,bt+.82,7)]; LAY[0]='body'
-    box((0,bf-.01,bt+.965),(1.30,.075,.080),'black',.014); [box((x,bf+.032,bt+.965),(.11,.02,.058),'bar',.004,seg=1) for x in np.linspace(-.58,.58,10)]; both((.80,bf-.02,bt+.955),(.09,.09,.09),'amber',.025)
-    # tail lamps on a bar, bumper, mud guards behind the rear wheels, twin stacks
-    box((0,bb-.03,.86),(1.86,.10,.13),'black',.014); both((.80,bb-.085,.865),(.18,.02,.095),'tail',.010); both((.62,bb-.085,.865),(.12,.02,.085),'amber',.010); both((.48,bb-.085,.865),(.10,.02,.075),'rev',.010); box((0,bb-.086,.865),(.34,.012,.11),'steel',.004,seg=1)
+    box((0,bf-.01,bt+.965),(1.30,.075,.080),'black',.018); [box((x,bf+.032,bt+.965),(.11,.02,.058),'bar',.004,seg=1) for x in np.linspace(-.58,.58,10)]; both((.80,bf-.02,bt+.955),(.09,.09,.09),'amber',.030)
+    # tail lamps on a bar, mud guards, twin stacks
+    LM=lambda a,b,d:(a,bb-.08-d,b); box((0,bb-.03,.86),(1.86,.10,.15),'black',.020); 
+    for s in(-1,1): jo_btn(LM,s*.80,.862,.18,.105,.018,-.004,.018,'tail'); jo_btn(LM,s*.63,.862,.12,.105,.018,-.004,.018,'amber'); jo_btn(LM,s*.49,.862,.11,.105,.018,-.004,.018,'rev')
+    jo_plate(LM,0,.862)
     LAY[0]='fine'
-    for s in(-1,1): box((s*.82,B-.72,.80),(.30,.018,.56),'rubber',.004,seg=1); box((s*.84,F-r-.06,.62),(.26,.018,.26),'rubber',.004,seg=1)
+    for s in(-1,1): box((s*.82,B-.72,.80),(.30,.018,.56),'rubber',.004,seg=1); box((s*.84,F-r-.07,.62),(.26,.018,.22),'rubber',.004,seg=1)
     LAY[0]='body'
-    for s in(-1,1): cyl((s*.80,-1.075,.80),(s*.80,-1.075,2.24),.042,'steel',12); cyl((s*.80,-1.075,1.35),(s*.80,-1.075,1.86),.060,'chrome',14); cyl((s*.80,-1.075,2.23),(s*.80,-1.145,2.33),.042,'steel',12)
-    both((.72,-1.05,.86),(.40,.36,.36),'steel',.05); box((-.62,-1.42,.86),(.42,.24,.30),'black',.02,seg=1)
-    mirror(1.075,.80,1.60,(.17,.10,.30)); under(F,B,.70,-1,(-.60,-2.7),.46)
+    for s in(-1,1): cyl((s*.84,-1.075,.80),(s*.84,-1.075,2.24),.040,'steel',12); cyl((s*.84,-1.075,1.35),(s*.84,-1.075,1.86),.057,'chrome',16); cyl((s*.84,-1.075,2.23),(s*.84,-1.145,2.33),.040,'steel',12)
+    both((.72,-1.05,.86),(.40,.20,.36),'steel',.05); box((-.62,-1.42,.86),(.42,.24,.30),'black',.02,seg=1)
+    jo_mirror(1.080,.82,1.62,(.17,.11,.30)); under(F,B,.70,-1,(-.60,-2.7),.46)
     return dict(R=.48,W=.31,rim=.235,style='work',track=1.66,F=F,B=B,hub=.48,com=.95,spare=((-.40,-1.33,bt+.49),'y'))
 
 def crown(tz,w,k=.10,h=.09,c=.45): return lambda x,y,z:(x*(1-k*max(0,(z-tz)/h)),y,tz+(z-tz)*(1-c*(x/w)**2) if z>tz else z)
@@ -574,43 +751,37 @@ def comfy():
     return dict(R=.39,W=.260,rim=.245,style='five',track=1.60,F=F,B=B,hub=.39,com=.745,spare=None)
 
 def grand():
-    """heavy-duty family wagon: very wide and tall, stepped roof, three rows, upright face with stacked lamps"""
-    z0=.68; F=1.46; B=-1.56; top=1.13; r=.60; hw=.985
-    low=[(2.38,.80),(2.42,1.10),(2.38,1.235),(2.18,1.290),(.90,1.350),(-2.56,1.335),(-2.63,1.25),(-2.63,.80),(-2.56,z0)]+rarch(B,r,top,z0)[::-1]+[(B+r+.06,.56),(F-r-.06,.56)]+rarch(F,r,top,z0)[::-1]+[(2.32,z0)]
-    sh=lambda x,y,z:(x*(1-.045*max(0,(.88-z)/.3)-.030*max(0,(z-1.18)/.17)-.060*max(0,(y-1.85)/.55)**1.4-.030*max(0,(-y-2.2)/.4)),y,z)
-    o=hull(low,hw,.036,sh,(.86,1.02,1.18),(-2.3,-.88,-.42,.12,.62,.86,1.95,2.18)); tub(o,.875,.84,-2.54,.72,B+r+.05,top+.05); box((0,1.55,.84),(1.48,1.36,.46),'dark',.02); box((0,B-.02,.84),(1.48,1.26,.46),'dark',.02)
-    lip(F,r,top,z0,hw-.014,.095,'black',.080,.45); lip(B,r,top,z0,hw-.014,.095,'black',.080,.45)
-    both((.975,-.05,.665),(.045,1.62,.17),'black',.020); both((.992,-.05,1.125),(.016,4.55,.055),'silver',.008)
-    both((1.02,-.05,.515),(.20,1.66,.055),'black',.020)
-    # bonnet with a wide raised middle and two intakes
-    prism([(2.28,1.255),(2.12,1.320),(.98,1.395),(.93,1.34)],-.52,.52,'paint',.030); both((.30,1.45,1.372),(.20,.42,.040),'paint',.016,(-.065,0,0)); both((.30,1.245,1.380),(.17,.012,.024),'dark',.004)
-    LAY[0]='fine'; both((1.02,.38,.546),(.13,.44,.010),'steel',.003,seg=1); both((1.02,-.48,.546),(.13,.44,.010),'steel',.003,seg=1)
-    gaps(.990,(.80,-.10,-.94),.76,1.30,[(.80,-.10),(-.10,-.90)]); handle(.990,.06,1.215,'chrome'); handle(.990,-.78,1.215,'chrome'); both((.700,1.58,1.300),(.008,1.40,.012),'dark',0,(-.048,0,0)); LAY[0]='body'
-    bz,tz=1.340,1.950; f0,f1=.90,.42; b0,b1=-2.58,-2.48; w0,w1=.950,.840
-    house(bz,tz,f0,f1,b0,b1,w0,w1,[(0,1,-.02,.07),(0,1,.93,1.02),(0,.045,0,1),(.300,.360,0,1),(.555,.590,0,1,.020,'black'),(.795,.812,.07,.93,.014,'black'),(.96,1.0,0,1),(.045,.96,.07,.10,.012,'silver')],[(0,.07,0,1),(.93,1,0,1),(0,1,.90,1.02),(0,1,-.02,.12)],a=.05,wip=(.14,.54))
+    """Joyota Taiju: the big one. Bright frame round a tall face, silver belt, stepped roof, three rows, twin spoke alloys, wide tail with letters"""
+    z0=.68; F=1.46; B=-1.56; top=1.13; r=.60; hw=.985; yf,yr=2.415,-2.625
+    low=[(2.36,.70),(yf,.75),(yf,1.265),(2.36,1.320),(2.18,1.330),(.90,1.350),(-2.56,1.335),(yr,1.29),(yr,.74),(-2.58,z0)]+jo_arch(B,r,top,z0)[::-1]+[(B+r+.06,.56),(F-r-.06,.56)]+jo_arch(F,r,top,z0)[::-1]
+    sh=jo_shape(hw,.56,1.215,1.335,yf,yr,.10,.055,.085,.035,.030); FM,RM,SD=jo_maps(sh,hw,yf,yr)
+    o=jo_hull(low,hw,.030,sh,(.70,.82,.93,1.05,1.165,1.215,1.28),(-2.45,-2.3,-2.18,-.88,-.42,.12,.62,.86,1.87,2.02,2.16,2.28)); tub(o,.875,.84,-2.54,.72,B+r+.05,top+.05); box((0,1.50,.84),(1.48,1.26,.46),'dark',.02); box((0,B-.02,.84),(1.48,1.26,.46),'dark',.02)
+    jo_flare(SD,F,r,top,z0,.080,'paint',.085); jo_flare(SD,B,r,top,z0,.080,'paint',.085); jo_steps(1.02,.74,-.86,.515,.20)
+    for m in SD: jo_btn(m,-.05,.690,1.42,.16,.03,-.01,.026,'black',.012); jo_btn(m,-.05,.800,1.34,.028,.010,.0,.016,'silver',.006)
+    zt=lambda y:1.350-.020*(y-.90)/1.28; jo_bonnet(sh,hw,zt,2.29,.93,.835,.040); both((.26,1.32,1.408),(.22,.36,.030),'paint',.014,(-.016,0,0)); both((.26,1.145,1.408),(.18,.014,.020),'dark',.004)
+    LAY[0]='fine'
+    for y in(.80,-.10): jo_seam(SD,[(y,1.31),(y,.83)])
+    jo_seam(SD,[(-1.03,1.31),(-1.03,1.22)]); jo_seam(SD,[(.80,.83),(-.88,.83)]); jo_handle(SD,.06,1.155,'chrome'); jo_handle(SD,-.86,1.170,'chrome'); jo_seam([SD[0]],[(-2.18,1.26),(-2.0,1.26),(-2.0,1.12),(-2.18,1.12),(-2.18,1.26)],.006); LAY[0]='body'
+    bz,tz=1.340,1.950; f0,f1=.90,.42; b0,b1=-2.58,-2.48; w0,w1=.940,.840; ft=.08
+    jo_house(bz,tz,f0,f1,b0,b1,w0,w1,jo_wins(bz,tz,f0,f1,b0,b1,ft,[(-2.46,-1.82,-2.38,-1.82),(-1.73,-1.09,-1.73,-1.09),(-.99,-.15,-.99,-.15),(-.04,.74,-.04,.33)]),[(.075,.925,.085,.915)],bow=.06,ft=ft)
+    for m in SD: jo_obj([m(a,b,d) for a in np.linspace(.86,-2.52,9) for b,d in((1.305,.0),(1.309,.012),(1.327,.012),(1.331,.0))],[(k*4+i,k*4+i+1,k*4+i+5,k*4+i+4) if m is SD[1] else (k*4+i+4,k*4+i+5,k*4+i+1,k*4+i) for k in range(8) for i in range(3)],'silver')
     inside('grand',.875,f0,b0,.72,1.34,w1,tz,f1,b1,'leather',[(.12,2),(-.56,'bench')],[(.76,-.06),(-.14,-.86)],dx=.40,rear=(-.88,b0+.08,top+.05))
     LAY[0]='fine'; [seat(x,-1.42,top+.24,.72,'leather',.44,False) for x in(-.40,.40)]; LAY[0]='body'
-    prism([(f1+.03,tz),(f1-.06,tz+.060),(-.70,tz+.085),(-.82,tz+.085),(-.98,tz+.150),(b1+.12,tz+.140),(b1+.02,tz+.100),(b1-.03,tz+.005)],-w1-.014,w1+.014,'paint',.032,lambda x,y,z:(x*(1-.09*max(0,(z-tz)/.10)),y,z),3)
-    both((w1+.018,(f1+b1)/2,tz+.001),(.030,f1-b1+.05,.020),'paint',.006,seg=1); box((0,-.872,tz+.120),(1.10,.030,.040),'glass',.008,(.95,0,0),seg=1)
-    for s in(-1,1): box((s*.70,-1.70,tz+.185),(.040,1.30,.035),'silver',.012,seg=1); [box((s*.70,y,tz+.158),(.035,.06,.045),'black',.006,seg=1) for y in(-1.15,-2.25)]
-    # face: body-colour frame, six short upright bars, a pair of tall stacked lamps
-    box((0,2.405,1.055),(1.70,.055,.300),'black',.030,seg=1); box((0,2.430,1.180),(.92,.050,.050),'silver',.016); box((0,2.430,.930),(.92,.050,.050),'silver',.016)
-    for x in np.linspace(-.375,.375,6): box((x,2.430,1.055),(.055,.040,.205),'silver',.014,seg=1)
-    LAY[0]='fine'; [box((x,2.434,1.055),(.008,.012,.20),'steel',0) for x in np.linspace(-.30,.30,5)]; LAY[0]='body'
-    for s in(-1,1):
-        box((s*.640,2.415,1.055),(.290,.060,.290),'dark',.030,seg=1)
-        for z,h in((1.122,.115),(.985,.105)): cyl((s*.580,2.440,z),(s*.580,2.455,z),h*.5,'lamp',18,h*.42); cyl((s*.710,2.436,z),(s*.710,2.450,z),h*.5,'lamp',18,h*.42)
-        box((s*.850,2.360,1.055),(.075,.13,.27),'amber',.022,(0,0,-s*.25))
-    prism([(2.32,.56),(2.56,.61),(2.60,.82),(2.52,.89),(2.32,.90)],-1.0,1.0,'black',.024,lambda x,y,z:(x,y-.20*max(0,(abs(x)-.56)/.44),z+.06*max(0,(abs(x)-.56)/.44)*(1 if z<.65 else 0)),xs=8)
-    prism([(2.50,.655),(2.612,.665),(2.612,.800),(2.50,.810)],-.40,.40,'steel',.012); box((0,2.618,.732),(.60,.012,.070),'dark',.006,seg=1); both((.74,2.500,.745),(.16,.07,.10),'dark',.016,(0,0,-.32)); both((.745,2.535,.745),(.12,.025,.065),'lamp',.018,(0,0,-.32)); prism([(2.30,.47),(2.50,.56),(2.28,.60),(1.95,.50)],-.62,.62,'steel',.01)
-    # tail: split doors, tall lamps on the corners, spare on the right door
-    prism([(-2.58,.60),(-2.76,.62),(-2.76,.82),(-2.58,.85)],-.98,.98,'black',.022,lambda x,y,z:(x,y+.07*max(0,(abs(x)-.62)/.36),z),xs=6); box((0,-2.764,.72),(1.00,.012,.07),'dark',.004,seg=1)
-    both((.885,-2.638,1.05),(.125,.035,.40),'dark',.016,seg=1); both((.885,-2.658,1.165),(.095,.020,.140),'tail',.012); both((.885,-2.658,1.035),(.095,.020,.075),'amber',.010); both((.885,-2.658,.935),(.095,.020,.070),'rev',.010)
-    LAY[0]='fine'; box((-.10,-2.637,1.05),(.012,.012,.54),'dark',0); both((.79,-2.637,1.05),(.010,.012,.54),'dark',0); box((-.22,-2.650,1.16),(.12,.035,.035),'chrome',.008,seg=1); box((-.46,-2.645,.90),(.34,.012,.11),'steel',.005,seg=1); hook(.52,2.58,.62); hook(.52,-2.75,.62,'red',-1)
-    for s in(-1,1): box((s*.86,B-r-.06,.60),(.24,.018,.28),'rubber',.004,seg=1); box((s*.86,F-r-.04,.60),(.24,.018,.22),'rubber',.004,seg=1)
-    LAY[0]='body'; mirror(1.130,.76,1.500,(.19,.11,.27)); box((-.992,-2.12,1.03),(.012,.16,.14),'dark',.004,seg=1)
-    both((.43,0,.58),(.10,4.6,.14),'dark',.01); under(F,B,.68,-1,(-.64,-2.80),.44)
-    return dict(R=.455,W=.300,rim=.250,style='alloy',track=1.70,F=F,B=B,hub=.455,com=.90,spare=((.30,-2.80,1.13),'y'))
+    jo_roof(tz,f1,b1,w1,.060,.06); jo_roof(tz+.075,-.85,b1+.05,w1-.050,.080,.05,lin=False)
+    for s in(-1,1): tube([(s*.70,-.98,tz+.13),(s*.70,-1.08,tz+.190),(s*.70,-2.20,tz+.190),(s*.70,-2.30,tz+.14)],.018,'silver',8)
+    # face, painted bumper with a steel centre
+    jo_face(FM,1.065,1.78,.390,'silver','chrome',4,.27,'stack',.200,rad=.06,bh=.60,fd=.060); jo_wraps(SD,yf,1.065,.24,.095,.11)
+    jo_nose(2.60,.575,.890,1.03,'paint',.28,.17,.05,12,3,.034); prism([(2.50,.630),(2.612,.645),(2.612,.785),(2.50,.800)],-.46,.46,'black',.022); LAY[0]='fine'; [box((0,2.614,z),(.84,.012,.018),'silver',.004,seg=1) for z in(.68,.715,.75)]; LAY[0]='body'
+    for s in(-1,1): box((s*.74,2.530,.735),(.23,.07,.13),'dark',.035,(0,0,-s*.25)); box((s*.74,2.562,.735),(.15,.03,.07),'lamp',.02,(0,0,-s*.25))
+    prism([(2.30,.47),(2.54,.545),(2.52,.60),(1.98,.50)],-.66,.66,'silver',.012)
+    # tail: one wide door, letters across, tall corner lamps
+    prism([(-2.58,.60),(-2.74,.62),(-2.775,.69),(-2.775,.80),(-2.73,.865),(-2.58,.87)],-1.03,1.03,'paint',.030,lambda x,y,z:(x,y+.13*(abs(x)/1.03)**2.6,z),3,xs=10); box((0,-2.775,.735),(1.24,.025,.11),'black',.012,seg=1)
+    [jo_tail(RM,s*.855,1.075,.145,.40,[('tail',.50),('amber',.25),('rev',.25)],'silver') for s in(-1,1)]
+    jo_btn(RM,0,1.165,1.40,.155,.03,-.004,.016,'black',.008); jo_text(RM,'JOYOTA',0,1.165,1.02,'silver',.012,.028,2,.095); jo_btn(RM,0,1.265,1.40,.030,.012,-.004,.022,'silver',.006); jo_plate(RM,0,.985); jo_badge(RM,-.54,.99,.17,.0); jo_text(RM,'TAIJU',.52,.97,.22,'silver',.0,.010,1)
+    LAY[0]='fine'; [jo_seam([RM],[(s*.755,1.31),(s*.755,.88)]) for s in(-1,1)]; jo_seam([RM],[(-.755,.885),(.755,.885)]); hook(.52,2.58,.58); hook(.52,-2.76,.62,'red',-1)
+    for s in(-1,1): box((s*.86,B-r-.07,.60),(.24,.018,.26),'rubber',.004,seg=1); box((s*.86,F-r-.05,.60),(.24,.018,.20),'rubber',.004,seg=1)
+    LAY[0]='body'; jo_mirror(1.125,.78,1.485,(.20,.12,.25),'paint'); both((.43,0,.58),(.10,4.6,.14),'dark',.01); under(F,B,.68,-1,(-.64,-2.80),.44)
+    return dict(R=.455,W=.300,rim=.250,style='jo10',track=1.70,F=F,B=B,hub=.455,com=.90,spare=None)
 
 # parts from the workshop, each a model of its own that is drawn over the vehicle
 def snork(hw,y,z,bz,tz,f0,f1,w0,w1):
@@ -633,7 +804,7 @@ def plate(y0,z0,F,z,hw):
     for y in(F+.1,F-.35,F-.8): both((hw*.8,y,z-.004),(.035,.035,.012),'dark',.003,seg=1)
 #      snorkel: wing x, y, z, belt, roof, screen foot and top y, pillar foot and top x | winch y, z | guard: front y, z, height below the middle, half width
 FRONT=dict(suv=1.32,pickup=1.34,mini=1.06,short=1.15,wagon=1.30,heavy=1.62,comfy=1.33,grand=1.46)
-TYRE=dict(suv=(.415,.285,.225,'alloy'),pickup=(.43,.275,.215,'steel'),mini=(.37,.215,.200,'steel'),short=(.40,.285,.225,'five'),wagon=(.42,.235,.215,'holes'),heavy=(.48,.31,.235,'work'),comfy=(.39,.260,.245,'five'),grand=(.455,.300,.250,'alloy'))
+TYRE=dict(suv=(.415,.285,.225,'jo6'),pickup=(.43,.275,.215,'steel'),mini=(.37,.215,.200,'steel'),short=(.40,.285,.225,'five'),wagon=(.42,.235,.215,'holes'),heavy=(.48,.31,.235,'work'),comfy=(.39,.260,.245,'five'),grand=(.455,.300,.250,'jo10'))
 KIT=dict(suv=((.88,1.18,1.09,1.19,1.80,.62,.14,.875,.755),(2.42,.80),(2.36,.50,.40,.42)), pickup=(None,(2.36,.79),(2.30,.52,.42,.42)), mini=((.735,.98,.99,1.055,1.60,.50,.26,.725,.665),(1.68,.70),(1.64,.47,.36,.34)),
  short=((.825,1.12,1.07,1.17,1.755,.60,.02,.81,.685),(2.10,.76),(2.04,.45,.38,.38)), wagon=(None,(2.25,.745),(2.20,.52,.42,.38)), heavy=((.905,1.62,1.28,1.41,2.03,.95,.42,.895,.775),(2.76,.93),(2.66,.58,.50,.48)),
  comfy=((.880,1.20,1.06,1.165,1.690,.72,.02,.862,.700),(2.30,.86),(2.22,.42,.35,.40)), grand=((.955,1.50,1.22,1.34,1.95,.90,.42,.950,.840),(2.60,.89),(2.52,.54,.44,.48)))
