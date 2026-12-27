@@ -14,8 +14,8 @@ public final class Missions {
         {"Generator to the radio mast", "Lakeside", "Radio mast", "ms_gen", "1700", "l", ".85", "4", "1500", "Yamaneko", "Winter tyres, 4L, winch", "The radio crew has been off the air for a week. Nobody noticed, which hurt them."},
         {"Digger for the canyon", "East port", "Canyon mine", "ms_digger", "3600", "l", ".75", "4", "1500", "Omoni or Taiju", "4L, diff locks", "The last digger is still down there. This one is to dig out the last one."},
         {"Container to the airstrip", "Highway fuel", "Airstrip", "ms_cont", "3300", "t", ".90", "4", "1450", "Omoni or Taiju", "4L on climbs", "It says aircraft parts. It rattles like a lot of cutlery. Not our business."},
-        {"New transformer for the sawmill", "East port", "Sawmill", "ms_trafo", "4300", "l", ".85", "5", "2100", "Omoni or Taiju", "Winter tyres, 4L", "The old one works fine, but it hums in the wrong key and the saws have complained."},
-        {"Weather radar to High station", "Crossroads", "High station", "ms_gen", "2300", "l", ".90", "5", "2300", "Omoni or Taiju", "Winter tyres, 4L, winch", "It can see a storm two hundred kilometres away. You will see it rather sooner."},
+        {"Transformer for the sawmill", "East port", "Sawmill", "ms_trafo", "4300", "l", ".85", "5", "2100", "Omoni or Taiju", "Winter tyres, 4L", "The old one works fine, but it hums in the wrong key and the saws have complained."},
+        {"Radar to High station", "Crossroads", "High station", "ms_gen", "2300", "l", ".90", "5", "2300", "Omoni or Taiju", "Winter tyres, 4L, winch", "It can see a storm two hundred kilometres away. You will see it rather sooner."},
         {"The big digger goes up", "Harbour", "Upper cutting", "ms_digger", "4500", "l", ".75", "5", "2800", "Omoni", "Winter tyres, 4L, patience", "Four and a half tonnes, up a mountain, in the snow. The plan fits on one napkin."}};
     /** the short way: any road will do */
     static final float[] SHORT = {1, 1, 1.05f, 1, 1.15f, 1.6f};
