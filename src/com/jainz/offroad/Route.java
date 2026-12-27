@@ -32,11 +32,13 @@ public final class Route {
     private int cur = -1; private float along;      // where the traveller is: the road point last passed and metres on from it
     /** keeps the place on the road by going from point to point, never across to another leg of a hairpin; looks round afresh only far off the road */
     private int here(float x, float z) {
-        if (cur >= 0) for (int g = 0; g < 200; g++) { pb = cur; pd = sq(nx[cur] - x) + sq(nz[cur] - z) - .01f; probe(cur, -1, 12.5f, x, z); if (pb == cur) break; cur = pb; }
+        // on along the way first: in the right lane of a highway the points of a side road can be closer than those of the way
+        if (cur >= 0) { float d = sq(nx[cur] - x) + sq(nz[cur] - z); for (boolean go = true; go; ) { go = false; float l = 0; for (int k = next[cur], f = cur; k >= 0 && l < 14; f = k, k = next[k]) { l += len(f, k); float e = sq(nx[k] - x) + sq(nz[k] - z); if (e < d - .01f) { d = e; cur = k; go = true; break; } } } lane = fast[cur] && d < 81; }
+        if (cur >= 0 && !lane) for (int g = 0; g < 200; g++) { pb = cur; pd = sq(nx[cur] - x) + sq(nz[cur] - z) - .01f; probe(cur, -1, 12.5f, x, z); if (pb == cur) break; cur = pb; }
         if (cur < 0) cur = best(x, z); else if (sq(nx[cur] - x) + sq(nz[cur] - z) > 24 * 24) { int b = best(x, z); if (score(b, x, z) + (heavy ? 200 : 30) < score(cur, x, z)) cur = b; }
         int a = cur, b = next[a]; along = 0; if (b >= 0) { float ux = nx[b] - nx[a], uz = nz[b] - nz[a], l = Math.max(.01f, (float) Math.hypot(ux, uz)); along = Math.max(0, Math.min(l, ((x - nx[a]) * ux + (z - nz[a]) * uz) / l)); } return a;
     }
-    private int pb; private float pd;
+    private int pb; private float pd; private boolean lane;
     /** the closest road point within a few metres by road, so two points in one spot, as where roads meet, don't hold it up */
     private void probe(int i, int from, float room, float x, float z) { for (int k : to[i]) { if (k == from) continue; float d = sq(nx[k] - x) + sq(nz[k] - z), l = len(i, k) + 3; if (d < pd) { pd = d; pb = k; } if (l < room) probe(k, i, room - l, x, z); } }
     private float pull = 6; // on a road the way starts on that road, off the road a shorter way across is fine
