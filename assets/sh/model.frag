@@ -14,7 +14,7 @@ uniform mat4 uM;
 uniform vec4 uArch; uniform vec3 uGround; // wheel centres (front z, rear z, height, radius), light coming off the ground
 /** what a panel mirrors: sky, a dark band of forest, a soft horizon, then the ground, darkest right under the car */
 vec3 around(vec3 r,float rough){vec3 s=skyRefl(vec3(r.x,max(r.y,.03),r.z),rough);float w=.025+rough*.55;vec3 g=uGround*(.40+.60*smoothstep(-.95,-.15,r.y));
-  return mix(g,mix(s*.30+uGround*.18,s,smoothstep(.11-w,.15+w,r.y)),smoothstep(-.05-w,.015+w,r.y));}
+  return mix(g,mix(s*.40+uGround*.30,s,smoothstep(.11-w,.15+w,r.y)),smoothstep(-.05-w,.015+w,r.y));}
 /** drops running down glass and panels; xy bend the surface, z how much water is there */
 vec3 runs(vec2 p){vec2 g=p*vec2(24.,3.6);float c=floor(g.x),i=hash12(vec2(c,3.7)),y=g.y+uWx.w*(.35+.9*i)+i*9.,f=fract(y),h=hash12(vec2(c,floor(y)));
   float x=fract(g.x)-.5-(h-.5)*.4-.10*sin(y*9.+i*6.),d=smoothstep(.20,.04,length(vec2(x,(f-.14)*1.9))),t=smoothstep(.10,.02,abs(x))*smoothstep(.12,.22,f)*(1.-f)*.6;
@@ -31,8 +31,8 @@ void main(){
 #else
   vec3 no=texture(uNoise,vO.zy*.55+vO.x*.13).rgb,no2=texture(uNoise,vO.xz*.45).rgb; float coat=0.; vec3 N0=N; float dc=length(vP-uCam);
   float water=0.; bool lens=k>=3&&k<=7; vec2 lu=vC.rg*2.-1.; float core=0.,cell=1.; // lamps and panes carry their place on the part in place of a colour
-  if(k==1){alb=uPaint.rgb;coat=1.;if(uPaint.a>1.5)alb=mix(alb,vec3(.60,.59,.55),step(.94,vO.y));else if(uPaint.a>.5){metal=.60;rough=.34;alb*=1.55-.75*(1.-max(dot(N,V),0.));}
-    alb*=mix(.35,1.,smoothstep(.15,.62,ao));}   // gaps between panels go dark
+  if(k==1){alb=uPaint.rgb;coat=1.;if(uPaint.a>1.5)alb=mix(alb,vec3(.60,.59,.55),step(.94,vO.y));else if(uPaint.a>.5){metal=.45;rough=.34;alb*=1.6-.7*(1.-max(dot(N,V),0.));}
+    alb*=mix(.50,1.,smoothstep(.02,.30,ao));ao=mix(ao,1.,.30);}   // gaps between panels go dark
   if(k==2)alb=vec3(.0006,.0009,.0010);
   if(k==0&&metal>.9&&vC.r>.58){metal=1.;rough=.07;alb=vec3(.70,.72,.74);coat=-1.;}   // chrome
   {vec3 nx=dFdx(vN),ny=dFdy(vN);rough=sqrt(rough*rough+min(.45,1.5*(dot(nx,nx)+dot(ny,ny))));}   // edges thinner than a pixel are dull, or they show as bright dashes
@@ -43,12 +43,12 @@ void main(){
     vec2 e=abs(q);float wall=smoothstep(.80,1.12,max(e.x,e.y)),rr=length(q*hs)/min(hs.x,hs.y);core=smoothstep(.46,.10,rr);
     if(k==3||k==7){float fl=sin(q.x*hs.x*420.)*.16*(1.-smoothstep(5.,11.,dc));N=normalize(WORLD(vec3(-q.x*1.05+fl,-q.y*1.05,side)));alb=mix(vec3(.80,.82,.85),vec3(.03),wall*.85);metal=1.-wall;rough=.13;ao*=1.-.55*wall;
       float bulb=smoothstep(.34,.24,rr);alb=mix(alb,vec3(.30,.31,.33),bulb*.7);ao*=1.-.6*smoothstep(.06,.0,abs(rr-.36));
-      float look=clamp(l.z*side,0.,1.);look*=look;em=k==3?vec3(1.,.93,.80)*uLampOn.x:vec3(.92,.96,1.)*uBar;em*=(core*13.*look+exp(-rr*rr*1.1)*1.5*(.35+.65*look)*(1.+2.*fl)+.22)*(1.-.75*wall);}
+      float look=clamp(l.z*side,0.,1.);look*=look;em=k==3?vec3(1.,.93,.80)*uLampOn.x:vec3(.92,.96,1.)*uBar;em*=(core*24.*look+exp(-rr*rr*1.1)*2.4*(.35+.65*look)*(1.+2.*fl)+.22)*(1.-.75*wall);}
     else{vec2 c=fract(q*hs*62.)-.5;float f=1.-smoothstep(3.5,9.,dc);cell=mix(1.,1.35-1.5*dot(c,c)*2.,f);N=normalize(N+WORLD(vec3(c*.55*f,0.)));float gl=exp(-dot(q,q)*1.3);
       vec3 tint=k==4?vec3(.34,.006,.004):k==5?vec3(.60,.17,.010):vec3(.62,.64,.66);alb=tint*(.45+.55*gl)*cell*(1.-.6*wall);rough=.30;
-      if(k==4)em=vec3(1.,.022,.012)*(uLampOn.z*(.10+.55*gl)+uLampOn.y*(.55+1.7*gl))*cell+vec3(1.,.20,.09)*core*(uLampOn.y*5.+uLampOn.z*.35);
+      if(k==4)em=vec3(1.,.022,.012)*(uLampOn.z*(.10+.55*gl)+uLampOn.y*(.8+3.2*gl))*cell+vec3(1.,.20,.09)*core*(uLampOn.y*8.+uLampOn.z*.6);
       if(k==5)em=vec3(1.,.33,.02)*uLampOn.x*(.06+.28*gl)*cell;
-      if(k==6)em=vec3(1.,.97,.92)*uLampOn.w*(.25+.8*gl+core*6.)*cell;}
+      if(k==6)em=vec3(1.,.97,.92)*uLampOn.w*(.3+1.3*gl+core*8.)*cell;}
     coat=1.;}
   if(k==8){em=vec3(1.,.52,.18)*2.6;}
   if(k==11)em=vec3(.020,.046,.055)*step(.001,uLampOn.x);
@@ -59,7 +59,7 @@ void main(){
   if(uDirt.x+uDirt.y>.02&&!cabin){vec2 fi=texture(uNoise,vO.zy*vec2(2.9,2.1)+vO.x*vec2(.9,1.7)).rg;pat=pat*.5+fi.r*.35+fi.g*.20;}
   float md=cabin?0.:smoothstep(.0,.35,uDirt.x*(low*1.25+.25)*vX.w-pat*.72+.05)*vX.w; md*=k==2?.75:1.;
   if(!cabin&&!lens){float dust=clamp(uDirt.x*(low*.9+.12)*vX.w,0.,1.)*(1.-md)*.45*(k==2?.5:1.);alb=mix(alb,vec3(.105,.075,.050),dust*(.7+.6*no.g));rough=mix(rough,.8,dust);coat*=1.-dust;metal*=1.-dust;}
-  vec3 mc=mix(vec3(.115,.070,.040),vec3(.055,.034,.020),no.b+uDirt.z*.4); alb=mix(alb,mc,md); rough=mix(rough,mix(.88,.4,uDirt.z),md); metal*=1.-md; coat*=1.-md; em*=1.-.75*md;
+  vec3 mc=mix(vec3(.215,.142,.086),vec3(.085,.053,.031),clamp(no.b*.7+max(uDirt.z,uWx.y)*.7,0.,1.)); alb=mix(alb,mc,md); rough=mix(rough,mix(.88,.4,uDirt.z),md); metal*=1.-md; coat*=1.-md; em*=1.-.75*md;
   float up=smoothstep(.35,.9,vN.y),sd=cabin?0.:smoothstep(.0,.30,uDirt.y*(low*.95+up*.55+.1)*min(1.,vX.w+.2)-pat*.62+.04)*(k==2?.45:1.)*(k==3||k==7?.2:1.);
   alb=mix(alb,vec3(.80,.85,.93),sd); rough=mix(rough,.8,sd); metal*=1.-sd; coat*=1.-sd; sss=max(sss,sd*.7);
 #endif
@@ -74,8 +74,8 @@ void main(){
   if(k==12){float g=texture(uNoise,vO.xz*9.+vO.y*5.).g;alb*=.88+.24*g;}
   if(!cabin){float rw=uWx.y*(1.-sd);alb*=1.-.22*rw*(1.-coat)*(k==1||k==2?0.:1.);rough=mix(rough,min(rough,.22),rw*.75*(.4+.6*max(N.y,0.)));if(uWx.x>0.&&dc<14.){vec3 rn;if(vN.y>.75&&k!=2){vec2 dn=drops(vO.xz*2.2);rn=vec3(dn.x,0.,dn.y)*.5;}else{rn=runs(vec2(abs(vN.x)>.6?vO.z:vO.x,vO.y));water=rn.z;rn=vec3(rn.xy,0.);rn=abs(vN.x)>.6?rn.zyx:rn;}if(!lens)N=normalize(N+rn*.22);N0=normalize(N0+rn*.22);}}
   float spark=0.; if(!lens&&!cabin&&k!=2)N0=N; if(k==2)N0=N;
-  if(k==1&&dc<7.){float f=(1.-smoothstep(3.,7.,dc))*max(coat,0.);vec2 q=vN.y*vN.y>.5?vO.xz:(abs(vN.x)>.6?vO.zy:vO.xy);vec3 pl=texture(uNoise,q*8.).rgb-.5;N0=normalize(N+pl*.020*f);
-    if(uPaint.a>.5&&uPaint.a<1.5){vec2 fq=q*330.;float fw=max(length(dFdx(fq)),length(dFdy(fq)));float h=hash12(floor(fq));spark=smoothstep(.90,1.,fract(h*5.+dot(V,vec3(5.1,3.7,6.3))))*(1.-smoothstep(.6,1.6,fw))*f;}}
+  if(k==1&&dc<7.){float f=(1.-smoothstep(2.5,6.,dc))*max(coat,0.);vec2 q=vN.y*vN.y>.5?vO.xz:(abs(vN.x)>.6?vO.zy:vO.xy);vec3 pl=texture(uNoise,q*8.).rgb-.5;N0=normalize(N+pl*.020*f);
+    if(uPaint.a>.5&&uPaint.a<1.5){vec2 fq=q*460.;float fw=max(length(dFdx(fq)),length(dFdy(fq)));float h=hash12(floor(fq));spark=smoothstep(.90,1.,fract(h*5.+dot(V,vec3(5.1,3.7,6.3))))*(1.-smoothstep(.6,1.6,fw))*f;}}
 #else
   {float rw=uWx.y*(1.-sn);alb*=1.-.38*rw;rough=mix(rough,.30,rw*.8);}
 #endif
@@ -99,17 +99,17 @@ void main(){
 #ifndef ROCK
   if(k==1||lens){ // clear coat, or the cover glass of a lamp
     vec3 nw=fwidth(vN);float g=max(coat,0.)/(1.+3.*(nw.x+nw.y+nw.z));   // edges thinner than a pixel must not glitter
-    float nc=max(dot(N0,V),0.),fc=.045+.955*pow(1.-nc,5.);col*=1.+spark*(k==1?2.6:0.);
-    col=mix(col,around(reflect(-V,N0),.035)*occ,fc*.88*g);col+=L*spec(N0,V,uSunDir,.11,vec3(.04))*.32*g;
+    float nc=max(dot(N0,V),0.),fc=.045+.955*pow(1.-nc,5.);col*=1.+spark*(k==1?1.5:0.);
+    col=mix(col,around(reflect(-V,N0),.035)*mix(.35,1.,smoothstep(.05,.55,ao)),fc*.88*g);col+=L*spec(N0,V,uSunDir,.11,vec3(.04))*.32*g;
   }
 #endif
   col+=em; float a=uMask;
 #ifndef ROCK
   if(k==2){ // a pane: dark tint, a band along the top of the windscreen, and the surroundings on it, strongest at a slant
-    float hb=floor(vC.b*255.+.5);bool mirror=max(floor(hb/16.),mod(hb,16.))<7.;float F=mirror?.75:(in_?.03:.07)+(in_?.25:.90)*fr;float clean=(1.-md)*(1.-sd);
+    float hb=floor(vC.b*255.+.5);bool mirror=max(floor(hb/16.),mod(hb,16.))<7.;float F=mirror?.75:(in_?.03:.11)+(in_?.25:.90)*fr;float clean=(1.-md)*(1.-sd);
     vec3 re=around(R,.02)*mix(.55,1.,occ);col+=re*F*clean+L*spec(N,V,uSunDir,.09,vec3(.05))*.32*clean;
     float band=smoothstep(.80,.93,vC.g+.012*(no.r-.5))*smoothstep(.25,.45,LOCAL(vN).z)*(mirror?0.:1.);
-    float t=in_?.10+.72*band:.34+.52*band;col+=water*clean*around(vec3(V.x*-1.,.35,V.z*-1.),.3)*.10;
+    float t=in_?.10+.72*band:.34+.52*band;if(water>0.)col+=water*clean*around(vec3(-V.x,.35,-V.z),.3)*.14;
     if(uGlass>0.){a=mix(1.,clamp(1.-(1.-t)*(1.-F)*(1.-.75*md)*(1.-.8*sd)+water*.06,0.,1.),uGlass);oC=vec4(col,a);return;}
   }
 #endif

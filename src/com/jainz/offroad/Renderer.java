@@ -374,7 +374,7 @@ final class Renderer implements World.Listener {
     private void modelU(Prog p) { common(p); p.tex("uGA", 10, ARR, tGA); p.tex("uGN", 11, ARR, tGN); coat(p, paint); p.f("uMask", 1); p.f("uInMap", 1); p.f("uTurn", 0); p.f("uGlass", 0); p.f("uDirt", 0, 0, 0, 0); p.f("uLampOn", 0, 0, 0, 0); p.f("uBar", 0); p.f("uArch", 0, 0, 0, .1f); ground(p, null); }
     /** light coming off the ground beside a vehicle, for the lower half of its reflections */
     private void ground(Prog p, Look k) { float s = k == null ? snowHere : Math.min(1, w.plane(World.P_SNOW, k.m[12], k.m[14]) * 1.6f), up = Math.max(0, env.sun[1]) * .32f * (1 - .9f * env.storm); for (int i = 0; i < 3; i++) gnd[i] = Math.max(0, sh[i] * .282095f + sh[3 + i] * .488603f + up * env.sunCol[i]) * (GND[i] + (SNW[i] - GND[i]) * s); p.f("uGround", gnd[0], gnd[1], gnd[2]); }
-    private final float[] gnd = new float[3]; private static final float[] GND = {.115f, .092f, .066f}, SNW = {.62f, .66f, .72f};
+    private final float[] gnd = new float[3]; private static final float[] GND = {.16f, .132f, .098f}, SNW = {.62f, .66f, .72f};
     /** one vehicle to draw: where it is, its colour and how dirty */
     static final class Look { Vehicle v; float[] m = M4.id(), paint; float mud, snow, wet; boolean lamps, bar, brake, rev; String load; float ly, lz; }
     final ArrayList<Look> looks = new ArrayList<Look>();
