@@ -16,9 +16,9 @@ def clear():
     for o in list(bpy.data.objects): bpy.data.objects.remove(o,do_unlink=True)
     for m in list(bpy.data.meshes): bpy.data.meshes.remove(m)
 PARTS=[]; LAY=['body']   # layer that new parts go to: body, fine (cabin and small parts, drawn near the camera only) or glass
-def add(verts,faces,mat,bevel=0,seg=2,ang=30,smooth=True,xf=None):
+def add(verts,faces,mat,bevel=0,seg=2,ang=30,smooth=True,xf=None,foot=True):
     me=bpy.data.meshes.new('m'); me.from_pydata([tuple(v) for v in verts],[],[tuple(f) for f in faces]); me.validate()
-    bm=bmesh.new(); bm.from_mesh(me); bmesh.ops.recalc_face_normals(bm,faces=bm.faces); bm.to_mesh(me); bm.free()
+    bm=bmesh.new(); bm.from_mesh(me); bmesh.ops.recalc_face_normals(bm,faces=bm.faces); bm.faces.ensure_lookup_table(); [bm.faces.remove(bm.faces[0]) for _ in [0] if not foot]; bm.to_mesh(me); bm.free()   # foot: tread blocks have no face against the tyre
     if xf is not None: me.transform(xf)
     o=bpy.data.objects.new('o',me); bpy.context.scene.collection.objects.link(o); o['mat']=MI.index(mat); o['ang']=ang; o['smooth']=smooth; o['lay']=LAY[0]
     if bevel>0:
@@ -104,7 +104,7 @@ def wheel(R,W,rim,style,lugs=26,deep=0):
             for x,s in((x0,0),(x1,1)):
                 for e in(-1,1):
                     a=t+sk*s+e*dt*(1-g); xx=x*(1-g*.15); v.append((xx,r*math.cos(a),r*math.sin(a)))
-        add(v,[(0,1,3,2),(4,5,7,6),(0,1,5,4),(2,3,7,6),(0,2,6,4),(1,3,7,5)],'rubber',smooth=False)
+        add(v,[(0,1,3,2),(4,5,7,6),(0,1,5,4),(2,3,7,6),(0,2,6,4),(1,3,7,5)],'rubber',smooth=False,foot=False)
     st=2*math.pi/lugs
     for i in range(lugs):
         t=i*st
@@ -293,7 +293,7 @@ def jo_loft(m,loops,mat,cap=True,ang=40):
     return jo_obj(v,f,mat,ang)
 def jo_btn(m,cx,cy,w,h,r,d0,d1,mat,e=.006,k=3): q=7 if w>.5 else 0; return jo_loft(m,[jo_rr(cx,cy,w,h,r,d0,k,q),jo_rr(cx,cy,w,h,r,d1-e,k,q),jo_rr(cx,cy,w-1.4*e,h-1.4*e,r,d1,k,q)],mat)
 def jo_text(m,s,cx,cy,width,mat,d0,d1,res=2,high=None):
-    c=bpy.data.curves.new('t','FONT'); c.body=s; c.resolution_u=res; c.extrude=.5; c.align_x='CENTER'; c.space_character=1.12; o=bpy.data.objects.new('t',c); bpy.context.scene.collection.objects.link(o)
+    c=bpy.data.curves.new('t','FONT'); c.body=s; c.resolution_u=res; c.extrude=.5; c.offset=.016; c.align_x='CENTER'; c.space_character=1.12; o=bpy.data.objects.new('t',c); bpy.context.scene.collection.objects.link(o)
     me=bpy.data.meshes.new_from_object(o.evaluated_get(bpy.context.evaluated_depsgraph_get())); P=[p.co.copy() for p in me.vertices]; F=[tuple(p.vertices) for p in me.polygons]; bpy.data.objects.remove(o,do_unlink=True)
     x0,x1=min(p.x for p in P),max(p.x for p in P); y0,y1=min(p.y for p in P),max(p.y for p in P); k=width/(x1-x0); q=high/(y1-y0) if high else k
     o=add([m(cx+(p.x-(x0+x1)/2)*k,cy+(p.y-(y0+y1)/2)*q,d0 if p.z<0 else d1) for p in P],F,mat,ang=20)
@@ -365,7 +365,7 @@ def jo_roof(tz,f1,b1,w1,h,bow,mat='paint',lin=True,r=.022,rb=.022,p=3.2):
     def fn(a,b): x,y,_=out(a,b); return (x,y,tz+.004+h*max(0,1-abs(a)**p)**.62*max(0,1-abs(b)**9)**.55)
     U=(-1,-.992,-.97,-.92,-.80,-.55,-.28,0,.28,.55,.80,.92,.97,.992,1); jo_grid(fn,U,(-1,-.994,-.975,-.93,-.80,-.4,0,.4,.80,.93,.975,.994,1),mat)
     R=[(a,1) for a in U[::-1]]+[(-1,b) for b in(.5,0,-.5)]+[(a,-1) for a in U]+[(1,b) for b in(-.5,0,.5)]; n=len(R); q=[]
-    for g,z in((0,.006),(.012,.006),(.014,-.008),(.004,-.018),(-.03,-.018)):
+    for g,z in((-.006,-.004),(0,.006),(.014,.005),(.014,-.012),(-.03,-.018)):
         for a,b in R: x,y,_=out(a,b,g); q.append((x,y,tz+z))
     jo_obj(q,[(k*n+i,(k+1)*n+i,(k+1)*n+(i+1)%n,k*n+(i+1)%n) for k in range(4) for i in range(n)],mat,30)
     if lin: LAY[0]='fine'; jo_grid(lambda a,b:(out(a,b,-.03)[0],out(a,b,-.03)[1],tz-.004),(-1,-.5,0,.5,1),(-1,0,1),'trim2',flip=True); LAY[0]='body'
@@ -400,8 +400,8 @@ def jo_house(bz,tz,f0,f1,b0,b1,w0,w1,side,back,bow=.05,bul=.014,a=.055,ft=.075,w
     for s in(0,1):
         for M_,uu,ux,g in((F,1-s,1,1),(K,s,0,-1)):
             rows=[]
-            for v in V: p=Vector(S[s](ux,v,t)); q=Vector(M_(uu,v,t)); c=Vector(S[s](ux,v,0)); r1=(p-c); r2=(q-c); rows.append([p]+[c+r1*math.cos(x)+r2*math.sin(x) for x in(.4,.8,1.2)]+[q])
-            v=[p for r_ in rows for p in r_]; f=[(j*5+i,j*5+i+1,(j+1)*5+i+1,(j+1)*5+i) for j in range(len(V)-1) for i in range(4)]
+            for v in V: p=Vector(S[s](ux,v,t)); q=Vector(M_(uu,v,t)); c=Vector(S[s](ux,v,0)); r1=(p-c); r2=(q-c); rows.append([Vector(S[s](ux+(.012 if ux==0 else -.012),v,t-.004)),p]+[c+r1*math.cos(x)+r2*math.sin(x) for x in(.5,1.07)]+[q,Vector(M_(uu+(.015 if uu==0 else -.015),v,t-.004))])
+            v=[p for r_ in rows for p in r_]; f=[(j*6+i,j*6+i+1,(j+1)*6+i+1,(j+1)*6+i) for j in range(len(V)-1) for i in range(5)]
             jo_obj(v,f if (s==1)==(g>0) else [q[::-1] for q in f],frame,60)
     LAY[0]='glass'
     for m in S+[F,K]: n=8 if m is F else 4; G=jo_grid(lambda a,b:m(a,b,-.002),[.012+.976*i/n for i in range(n+1)],(.0,.25,.5,.75,.985),'glass'); (G.data.flip_normals() if jo_flip(m,.5,.5) else None)
@@ -429,7 +429,7 @@ def jo_face(m,cz,w,h,frame,bar,nb,lw,lamps,badge,rad=.05,mesh=True,bh=.6,fd=.05)
         LAY[0]='body'
     p=ih/nb
     for i in range(nb): jo_btn(m,0,cz-ih/2+p*(i+.5),gw,p*bh,.012,.006,fd-.012,bar,.010)
-    if badge: jo_badge(m,0,cz-.012,badge,fd-.014)
+    if badge: jo_badge(m,0,cz-.012,badge,fd-.006)
 def jo_nose(yf,z0,z1,w,mat,d=.20,bow=.13,rise=.05,xs=12,seg=3,bev=.030):
     """front bumper: full rounded section, ends swept back round the corners"""
     h=z1-z0; return prism([(yf-d,z0),(yf-.05,z0),(yf,z0+h*.22),(yf,z0+h*.74),(yf-.045,z1),(yf-d,z1)],-w,w,mat,bev,lambda x,y,z:(x,y-bow*(abs(x)/w)**2.6,z+rise*max(0,(abs(x)/w-.55)/.45)*(1 if z<z0+h*.3 else 0)),seg,xs=xs)
@@ -777,7 +777,7 @@ def grand():
     # tail: one wide door, letters across, tall corner lamps
     prism([(-2.58,.60),(-2.74,.62),(-2.775,.69),(-2.775,.80),(-2.73,.865),(-2.58,.87)],-1.03,1.03,'paint',.030,lambda x,y,z:(x,y+.13*(abs(x)/1.03)**2.6,z),3,xs=10); box((0,-2.775,.735),(1.24,.025,.11),'black',.012,seg=1)
     [jo_tail(RM,s*.855,1.075,.145,.40,[('tail',.50),('amber',.25),('rev',.25)],'silver') for s in(-1,1)]
-    jo_btn(RM,0,1.165,1.40,.155,.03,-.004,.016,'black',.008); jo_text(RM,'JOYOTA',0,1.165,1.02,'silver',.012,.028,2,.095); jo_btn(RM,0,1.265,1.40,.030,.012,-.004,.022,'silver',.006); jo_plate(RM,0,.985); jo_badge(RM,-.54,.99,.17,.0); jo_text(RM,'TAIJU',.52,.97,.22,'silver',.0,.010,1)
+    jo_btn(RM,0,1.165,1.40,.155,.03,-.004,.016,'black',.008); jo_text(RM,'JOYOTA',0,1.165,1.02,'white',.012,.028,2,.095); jo_btn(RM,0,1.265,1.40,.030,.012,-.004,.022,'silver',.006); jo_plate(RM,0,.985); jo_badge(RM,-.54,.99,.17,.0); jo_text(RM,'TAIJU',.52,.97,.22,'silver',.0,.010,1)
     LAY[0]='fine'; [jo_seam([RM],[(s*.755,1.31),(s*.755,.88)]) for s in(-1,1)]; jo_seam([RM],[(-.755,.885),(.755,.885)]); hook(.52,2.58,.58); hook(.52,-2.76,.62,'red',-1)
     for s in(-1,1): box((s*.86,B-r-.07,.60),(.24,.018,.26),'rubber',.004,seg=1); box((s*.86,F-r-.05,.60),(.24,.018,.20),'rubber',.004,seg=1)
     LAY[0]='body'; jo_mirror(1.125,.78,1.485,(.20,.12,.25),'paint'); both((.43,0,.58),(.10,4.6,.14),'dark',.01); under(F,B,.68,-1,(-.64,-2.80),.44)
