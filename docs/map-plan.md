@@ -1,5 +1,7 @@
 # Map plan
 
+Picture: map.jpg (red is the highway, black sealed, pale gravel, orange trails and side tracks).
+
 The island is 8 x 8 km, in 18 sections. Every section has its own work, its own look, a hard way and an easy way. A place is only there if somebody works, lives or got stuck there. Names in **bold** are new in 0.6. Jobs start and end at every place; "no trailers" marks the small spots that only take light loads.
 
 | Section | What it is for, and who works there | What it looks like | Easy way | Hard way | Places |
