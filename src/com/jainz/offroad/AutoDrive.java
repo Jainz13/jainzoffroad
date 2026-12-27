@@ -20,7 +20,7 @@ public final class AutoDrive {
     public void tapAuto(Vehicle n, Jobs j, boolean hand, float steer) {
         if (auto) { off(); tell("You have control", 1.8f); return; } off(); Route r = way(j); if (n.m[4] < .5f) { tell("The car lies on its side", 2); return; } if (!r.on) { tell("Pick a job or set a waypoint first", 3); return; } if (hand) { tell("Let the parking brake off first", 2); return; } if (n.winchOn && n.roped == null) { tell("Let the winch go first", 2); return; } if (!n.engineOn) { tell("The engine isn't running", 2); return; } if (Math.abs(n.speed()) > 2.5f && n.gearMode != 1) { tell("Slow down first", 2); return; }
         begin(n); aim(r); if (near(r)) { tell("You are there already", 2); return; } if (Math.hypot(P[0] - n.p[0], P[1] - n.p[2]) > 90) { tell("No road within reach. Drive to one first", 4); return; }
-        n.gearMode = 1; auto = true; st0 = steer; tell("Driving to the target. Touch anything to take over", 3);
+        n.gearMode = 1; auto = true; st0 = steer; tell("Driving to the target. Steer or use a pedal to take over", 3);
     }
     /** the last bit of road before the target, and how far off the road the target lies */
     private void aim(Route r) { tx = r.tx; tz = r.tz; P = r.path(v.p[0], v.p[2]); at = 0; int k = P.length - 4; endX = P[k]; endZ = P[k + 1]; endGap = (float) Math.hypot(tx - endX, tz - endZ); }
