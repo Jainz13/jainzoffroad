@@ -371,21 +371,25 @@ final class Renderer implements World.Listener {
     }
 
     // ---- truck, cabin, rocks
-    private void modelU(Prog p) { common(p); p.tex("uGA", 10, ARR, tGA); p.tex("uGN", 11, ARR, tGN); coat(p, paint); p.f("uMask", 1); p.f("uInMap", 1); p.f("uTurn", 0); p.f("uGlass", 0); p.f("uDirt", 0, 0, 0, 0); p.f("uLampOn", 0, 0, 0, 0); p.f("uBar", 0); }
+    private void modelU(Prog p) { common(p); p.tex("uGA", 10, ARR, tGA); p.tex("uGN", 11, ARR, tGN); coat(p, paint); p.f("uMask", 1); p.f("uInMap", 1); p.f("uTurn", 0); p.f("uGlass", 0); p.f("uDirt", 0, 0, 0, 0); p.f("uLampOn", 0, 0, 0, 0); p.f("uBar", 0); p.f("uArch", 0, 0, 0, .1f); ground(p, null); }
+    /** light coming off the ground beside a vehicle, for the lower half of its reflections */
+    private void ground(Prog p, Look k) { float s = k == null ? snowHere : Math.min(1, w.plane(World.P_SNOW, k.m[12], k.m[14]) * 1.6f), up = Math.max(0, env.sun[1]) * .32f * (1 - .9f * env.storm); for (int i = 0; i < 3; i++) gnd[i] = Math.max(0, sh[i] * .282095f + sh[3 + i] * .488603f + up * env.sunCol[i]) * (GND[i] + (SNW[i] - GND[i]) * s); p.f("uGround", gnd[0], gnd[1], gnd[2]); }
+    private final float[] gnd = new float[3]; private static final float[] GND = {.16f, .132f, .098f}, SNW = {.62f, .66f, .72f};
     /** one vehicle to draw: where it is, its colour and how dirty */
     static final class Look { Vehicle v; float[] m = M4.id(), paint; float mud, snow, wet; boolean lamps, bar, brake, rev; String load; float ly, lz; }
     final ArrayList<Look> looks = new ArrayList<Look>();
     private void vehicles() {
         g.glEnable(GL20.GL_CULL_FACE); g.glCullFace(rvp == vp ? GL20.GL_BACK : GL20.GL_FRONT);
-        for (Look k : looks) { boolean own = k.v == veh; float dx = k.m[12] - cam[0], dz = k.m[14] - cam[2]; if (dx * dx + dz * dz > 380 * 380 || !M4.sees(pl, k.m[12] - 5, k.m[13] - 3, k.m[14] - 5, k.m[12] + 5, k.m[13] + 4, k.m[14] + 5)) continue; Prog p = own ? pModel : pInst; modelU(p); coat(p, k.paint); p.f("uMask", own || (veh != null && veh.trailer == k.v) ? 0 : 1); p.f("uInMap", .6f); p.f("uLampOn", k.lamps ? 1 : 0, k.brake ? 1 : 0, k.lamps ? 1 : 0, k.rev ? 1 : 0); p.f("uBar", k.lamps && k.bar ? 1 : 0); parts(p, k); }
+        for (Look k : looks) { boolean own = k.v == veh; float dx = k.m[12] - cam[0], dz = k.m[14] - cam[2]; if (dx * dx + dz * dz > 380 * 380 || !M4.sees(pl, k.m[12] - 5, k.m[13] - 3, k.m[14] - 5, k.m[12] + 5, k.m[13] + 4, k.m[14] + 5)) continue; Prog p = own ? pModel : pInst; modelU(p); coat(p, k.paint); p.f("uMask", own || (veh != null && veh.trailer == k.v) ? 0 : 1); p.f("uInMap", .6f); float lit = 1 / env.exposure; p.f("uLampOn", k.lamps ? lit : 0, k.brake ? lit : 0, k.lamps ? lit : 0, k.rev ? lit : 0); p.f("uBar", k.lamps && k.bar ? lit : 0); dress(p, k); parts(p, k); }
         g.glDisable(GL20.GL_CULL_FACE);
     }
     /** window panes, after everything behind them; far away they are solid and the cabin is not drawn */
     private void glass() {
         g.glEnable(GL20.GL_BLEND); g.glBlendFuncSeparate(GL20.GL_ONE, GL20.GL_ONE_MINUS_SRC_ALPHA, GL20.GL_ZERO, GL20.GL_ONE); g.glEnable(GL20.GL_DEPTH_TEST); g.glDepthMask(false); g.glEnable(GL20.GL_CULL_FACE);
-        for (Look k : looks) { Geo pane = models.get(k.v.s.id + ".glass"); float d = far(k); if (pane == null || d > FINE || !M4.sees(pl, k.m[12] - 5, k.m[13] - 3, k.m[14] - 5, k.m[12] + 5, k.m[13] + 4, k.m[14] + 5)) continue; Prog p = k.v == veh ? pModel : pInst; modelU(p); p.f("uInMap", .6f); p.f("uDirt", k.mud, k.snow, k.wet, 0); p.f("uGlass", Math.min(1, (FINE - d) / 8)); p.m("uM", k.m); g.glCullFace(inside(k) ? GL20.GL_FRONT : GL20.GL_BACK); draw(pane); p.f("uGlass", 0); }
+        for (Look k : looks) { Geo pane = models.get(k.v.s.id + ".glass"); float d = far(k); if (pane == null || d > FINE || !M4.sees(pl, k.m[12] - 5, k.m[13] - 3, k.m[14] - 5, k.m[12] + 5, k.m[13] + 4, k.m[14] + 5)) continue; Prog p = k.v == veh ? pModel : pInst; modelU(p); p.f("uInMap", .6f); p.f("uDirt", k.mud, k.snow, k.wet, 0); dress(p, k); p.f("uGlass", Math.min(1, (FINE - d) / 8)); p.m("uM", k.m); g.glCullFace(inside(k) ? GL20.GL_FRONT : GL20.GL_BACK); draw(pane); p.f("uGlass", 0); }
         g.glCullFace(GL20.GL_BACK); g.glDisable(GL20.GL_CULL_FACE); g.glDepthMask(true); g.glDisable(GL20.GL_BLEND);
     }
+    private void dress(Prog p, Look k) { Spec s = k.v.s; ground(p, k); p.f("uArch", s.zFront, s.zRear(), s.hubY, s.R); }   // what the shader needs to know about this one
     private static final float FINE = 40;   // metres up to which cabins and small parts are drawn
     private float far(Look k) { float x = k.m[12] - cam[0], y = k.m[13] - cam[1], z = k.m[14] - cam[2]; return (float) Math.sqrt(x * x + y * y + z * z) * (float) Math.tan(Math.toRadians(fov / 2)) * 1.9f; }
     /** is the camera in this vehicle's cabin */
