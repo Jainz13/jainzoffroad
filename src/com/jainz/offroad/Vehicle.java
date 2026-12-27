@@ -185,7 +185,7 @@ public final class Vehicle {
         for (int i = 0; i < 4; i++) brk[i] = s.brakeN * s.R * ((i < 2 ? 1.15f : .8f) * Math.max(b, hold)) + (handbrake && i > 1 ? s.brakeN * s.R * 1.3f : 0);
         // brakes warm up with the work they do and fade once hot; the wind cools them
         float heat = 0; for (int i = 0; i < 4; i++) { heat += Math.min(brk[i], load[i] * s.R) * Math.abs(spin[i]); brk[i] *= 1 - .65f * Math.max(0, Math.min(1, brakeHeat - 1)); }
-        brakeHeat = Math.max(0, Math.min(2.2f, brakeHeat + (heat / (s.mass * 800f) - brakeHeat * (.010f + .0012f * Math.abs(fwd))) * dt));
+        brakeHeat = Math.max(0, Math.min(2.2f, brakeHeat + (heat / (s.mass * 380f) - brakeHeat * (.010f + .0012f * Math.abs(fwd))) * dt));
         // fuel: litres, sped up so a tank matters within one long drive
         fuel = Math.max(0, fuel - (engineOn ? (.00035f + Math.max(0, te) * engW * 1.05e-8f * 1.6f) * dt * 2.2f : 0));
         if (!engineOn && fuel > 0 && flood <= 0) { stall += dt; if (stall > 1.2f) { engineOn = true; engW = 60; stall = 0; } } else stall = 0;
@@ -194,9 +194,9 @@ public final class Vehicle {
     /** What the slope asks against what the engine can hold in high range. Speed helps for a while; too much for too long stalls it. */
     private void labour(float dt, float fwd, float peak) {
         float up = m[7] * gearMode, want = 0;
-        if (drive != L4 && up > .06f && throttle > .05f) { float all = s.mass + cargo + (trailer != null ? trailer.s.mass + trailer.cargo : 0), can = peak * s.gears[0] * s.fin / s.R * .36f; want = Math.max(0, Math.min(1, (all * 9.81f * up / can - 1 - Math.abs(fwd) * .05f) * 2.2f)); }
+        if (drive != L4 && up > .06f && throttle > .05f) { float all = s.mass + cargo + (trailer != null ? trailer.s.mass + trailer.cargo : 0), can = peak * s.gears[0] * s.fin / s.R * .36f; want = Math.max(0, Math.min(1, (all * 9.81f * up / can - 1 - Math.max(0, fwd * gearMode) * .05f) * 2.2f)); }
         bog += Math.max(-2.5f * dt, Math.min(.9f * dt, want - bog));
-        bogT = bog > .85f && Math.abs(fwd) < .7f && throttle > .3f && engineOn ? bogT + dt : Math.max(0, bogT - dt); if (bogT > 2.2f) { engineOn = false; stalls++; bogT = 0; stall = -.6f; }
+        bogT = bog > .85f && fwd * gearMode < .7f && throttle > .3f && engineOn ? bogT + dt : Math.max(0, bogT - dt); if (bogT > 2.2f) { engineOn = false; stalls++; bogT = 0; stall = -.6f; }
     }
 
     /** Wheels on one axle, or front and rear, are tied together when locked. Works on speeds, so it can't drift apart. */
