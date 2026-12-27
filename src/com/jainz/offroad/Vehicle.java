@@ -28,6 +28,10 @@ public final class Vehicle {
     // ---- engine
     public float rpm = 800, engW = 84, fuel, damage, stall, flood; public int gear = 1; float shiftT, shiftHold;
     public boolean engineOn = true; public float outTorque, thrEff;
+    /** 0..1 the engine labours up a slope in a gear that is too high; brakes: 1 is where they start to fade; times it stalled on a slope */
+    public float bog, brakeHeat; public int stalls; private float bogT; private boolean tumbled;
+    /** low tyre pressure: a longer footprint that floats on sand and snow, but rolls heavier and leans more */
+    public boolean soft; public void air(boolean low) { soft = low; }
     // ---- winch
     public boolean winchOn, winchRear; public float ax, ay, az, ropeL, ropeF, ropeNow;
     // ---- events for sound, camera and dust
@@ -57,7 +61,7 @@ public final class Vehicle {
         p[0] = x; p[2] = z; p[1] = (hf + hb) / 2 - s.hubY + s.R + .06f;
         for (int k = 0; k < 3; k++) { v[k] = 0; om[k] = 0; }
         for (int i = 0; i < 4; i++) { sus[i] = 0; vs[i] = 0; spin[i] = 0; zx[i] = zy[i] = 0; }
-        winchOn = false; roped = null; trailer = null; steer = 0; stall = 0; flood = 0; engineOn = true; gear = 1;
+        winchOn = false; roped = null; trailer = null; steer = 0; stall = 0; flood = 0; engineOn = true; gear = 1; bog = bogT = brakeHeat = 0; tumbled = false;
     }
     float solid(float x, float z) { float g = w.ground(x, z); for (int r : w.rocksNear(x, z)) g = Math.max(g, w.rockAt(r, x, z)); return g; }
 
@@ -114,6 +118,7 @@ public final class Vehicle {
             force(m[3] * fs, m[4] * fs, m[5] * fs, wx(lx, 0, lz), wy(lx, 0, lz), wz(lx, 0, lz));
         }
         tug -= dt; hull(dt); trees(dt); winch(dt); hitch(); water(dt);
+        if (m[4] < .1f) { if (!tumbled) { tumbled = true; if (fragile && !passive) damage = Math.min(1, damage + .14f * s.tough); } } else if (m[4] > .6f) tumbled = false;       // over on its side or roof: bent metal
         // air
         float sp = (float) Math.sqrt(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]); for (int k = 0; k < 3; k++) F[k] -= s.drag * 1.3f * 1.2f * sp * v[k];
 
@@ -149,7 +154,7 @@ public final class Vehicle {
         if (gearMode > 0 && shiftHold <= 0) {
             float up = 1900 + (s.redline - 2150) * throttle, dn = 1050 + (s.redline * .34f) * throttle, tr = turb * 9.549f;
             boolean grip = Math.abs(fwd) > .55f * Math.abs(ws * s.R);
-            if ((tr > up && grip || drive == L4 && tr > s.redline * .9f && throttle > .5f && shiftHold < -1.2f) && gear < s.gears.length) { gear++; shiftT = .22f; shiftHold = .9f; }
+            if ((tr > (drive == L4 && throttle < .05f ? s.redline * 1.05f : up) && grip || drive == L4 && tr > s.redline * .9f && throttle > .5f && shiftHold < -1.2f) && gear < s.gears.length) { gear++; shiftT = .22f; shiftHold = .9f; }
             else if (tr < dn && gear > 1 && tr * s.gears[gear - 2] / s.gears[gear - 1] < s.redline * .82f) { gear--; shiftT = .18f; shiftHold = .6f; }
         } else if (gearMode <= 0) gear = 1;
         thrEff += ((drive == L4 ? (float) Math.sqrt(throttle) : throttle) - thrEff) * Math.min(1, dt * 9);
@@ -158,10 +163,11 @@ public final class Vehicle {
             float er = engW * 9.549f;
             float cut = er > s.redline ? 0 : 1;
             float idle = Math.max(0, Math.min(1, (s.idle - er) / 120f + .22f));
-            te = curve(Math.max(er, 500)) * Math.max(idle, thrEff * cut) * (shiftT > 0 ? .25f : 1) * health - (6 + er * .009f) * (s.mass / 2300f) * (1 + (1 - thrEff) * .8f);
+            te = curve(Math.max(er, 500)) * Math.max(idle, thrEff * cut) * (shiftT > 0 ? .25f : 1) * health - (6 + er * .009f) * (s.mass / 2300f) * (1 + (1 - thrEff) * (drive == L4 ? 2.6f : .8f));
         } else te = -40;
         // torque converter
         float peak = 0; for (float c : s.curve) peak = Math.max(peak, c);
+        labour(dt, fwd, peak); te -= Math.max(0, te) * .45f * bog;
         float stallW = s.redline * .52f / 9.549f, C = peak / (stallW * stallW), tp = 0, tt = 0;
         if (gearMode != 0) {
             float sr = engW > 5 ? turb / engW : 0;
@@ -170,15 +176,27 @@ public final class Vehicle {
         }
         engW += (te - tp) / (.22f * s.mass / 2300f + .05f) * dt; if (engW < (engineOn ? 45 : 0)) engW = engineOn ? 45 : 0;
         rpm = engW * 9.549f;
+        if (tt > 0) tt *= 1 - .78f * bog;
         float tout = tt * ratio * .9f; outTorque = tout;
         // share torque: open differentials give both sides the same push
         for (int i = 0; i < 4; i++) drv[i] = four ? tout / 4 : (i < 2 ? 0 : tout / 2);
         // brakes
         float b = brake, hold = 0; if (throttle < .02f && Math.abs(fwd) < 1.1f && !winchOn && gearMode != 0) hold = Math.min(.7f, (1.1f - Math.abs(fwd)) * 1.2f);
         for (int i = 0; i < 4; i++) brk[i] = s.brakeN * s.R * ((i < 2 ? 1.15f : .8f) * Math.max(b, hold)) + (handbrake && i > 1 ? s.brakeN * s.R * 1.3f : 0);
+        // brakes warm up with the work they do and fade once hot; the wind cools them
+        float heat = 0; for (int i = 0; i < 4; i++) { heat += Math.min(brk[i], load[i] * s.R) * Math.abs(spin[i]); brk[i] *= 1 - .65f * Math.max(0, Math.min(1, brakeHeat - 1)); }
+        brakeHeat = Math.max(0, Math.min(2.2f, brakeHeat + (heat / (s.mass * 800f) - brakeHeat * (.010f + .0012f * Math.abs(fwd))) * dt));
         // fuel: litres, sped up so a tank matters within one long drive
         fuel = Math.max(0, fuel - (engineOn ? (.00035f + Math.max(0, te) * engW * 1.05e-8f * 1.6f) * dt * 2.2f : 0));
         if (!engineOn && fuel > 0 && flood <= 0) { stall += dt; if (stall > 1.2f) { engineOn = true; engW = 60; stall = 0; } } else stall = 0;
+    }
+
+    /** What the slope asks against what the engine can hold in high range. Speed helps for a while; too much for too long stalls it. */
+    private void labour(float dt, float fwd, float peak) {
+        float up = m[7] * gearMode, want = 0;
+        if (drive != L4 && up > .06f && throttle > .05f) { float all = s.mass + cargo + (trailer != null ? trailer.s.mass + trailer.cargo : 0), can = peak * s.gears[0] * s.fin / s.R * .36f; want = Math.max(0, Math.min(1, (all * 9.81f * up / can - 1 - Math.abs(fwd) * .05f) * 2.2f)); }
+        bog += Math.max(-2.5f * dt, Math.min(.9f * dt, want - bog));
+        bogT = bog > .85f && Math.abs(fwd) < .7f && throttle > .3f && engineOn ? bogT + dt : Math.max(0, bogT - dt); if (bogT > 2.2f) { engineOn = false; stalls++; bogT = 0; stall = -.6f; }
     }
 
     /** Wheels on one axle, or front and rear, are tied together when locked. Works on speeds, so it can't drift apart. */
@@ -206,10 +224,10 @@ public final class Vehicle {
         // speed of the hub
         float rx = hxw - p[0], ry = hyw - p[1], rz = hzw - p[2];
         float hvx = v[0] + om[1] * rz - om[2] * ry + ux * vs[i], hvy = v[1] + om[2] * rx - om[0] * rz + uy * vs[i], hvz = v[2] + om[0] * ry - om[1] * rx + uz * vs[i];
-        float K = s.mass * 95f / 3f, Fx = 0, Fy = 0, Fz = 0, sw = 0, sx = 0, sy = 0, sz = 0, rockW = 0, dig = 0;
+        float K = s.mass * (soft ? 72f : 95f) / 3f, Fx = 0, Fy = 0, Fz = 0, sw = 0, sx = 0, sy = 0, sz = 0, rockW = 0, dig = 0;
         float area = s.R * .244f * s.W / 3f, sinkSum = 0;
         float R = s.R, wsp = Math.abs(spin[i] * R - (hvx * fx + hvy * fy + hvz * fz));
-        float th = Math.max(.004f, soil.T), flo = passive ? 1 + .6f * soil.sand + .6f * soil.mud + .4f * soil.snow : 1;
+        float th = Math.max(.004f, soil.T), flo = (soft ? 1.35f : 1) * (1 + .5f * soil.sand * Math.min(1, Math.abs(fwd) / 8)) * (passive ? 1 + .6f * soil.sand + .6f * soil.mud + .4f * soil.snow : 1);
         for (int a = 0; a < NA; a++) {
             float dx = fx * SA[a] - ux * CA[a], dy = fy * SA[a] - uy * CA[a], dz = fz * SA[a] - uz * CA[a];
             if (dy > -.15f) continue;
@@ -258,13 +276,16 @@ public final class Vehicle {
                 float bx = ny * tz - nz * ty, by = nz * tx - nx * tz, bz = nx * ty - ny * tx;
                 float ex = sx - p[0], ey = sy - p[1], ez = sz - p[2];
                 float px = v[0] + om[1] * ez - om[2] * ey, py = v[1] + om[2] * ex - om[0] * ez, pz = v[2] + om[0] * ey - om[1] * ex;
+                if (soil.sand > .3f && soil.steep > .45f && rockW < .5f) { float fl = Math.min(.7f, (soil.steep - .45f) * 3) * soil.sand * (1 - soil.packed) / soil.steep; px += soil.gx * fl; pz += soil.gz * fl; }      // a slip face runs down and takes the wheel along
                 float vl = px * tx + py * ty + pz * tz, vb = px * bx + py * by + pz * bz;
                 float sl = vl - spin[i] * R;
                 slip[i] = -sl; latSlip[i] = vb;
-                float mu = soil.mu * (1 - rockW) + .78f * rockW, bite = (1 - rockW) * (1 - soil.ice) * (soil.mud * s.gripMud + soil.snow * s.gripSnow + soil.sand * s.gripSand), side = 1 + bite * .5f; mu *= 1 + bite;
+                float mu = soil.mu * (1 - rockW) + .78f * rockW, bite = (1 - rockW) * (1 - soil.ice) * (soil.mud * s.gripMud + soil.snow * s.gripSnow + soil.sand * s.gripSand), side = (1 + bite * .5f) * (1 - (1 - rockW) * .20f * (soil.packed * (1 - .7f * soil.tar) + .5f * soil.snow) - (soft ? .1f * soil.tar : 0)); mu *= 1 + bite;
+                mu *= Math.max(.78f, Math.min(1.04f, 1.06f - .06f * N / (s.mass * 2.45f)));                     // the harder a tyre is pressed down, the less it holds per kilo
+                if (soft) mu *= 1 + .08f * (soil.sand + soil.snow + .5f * soil.mud) - .05f * soil.tar;
                 float ss = (float) Math.sqrt(sl * sl + vb * vb);
                 // grip fades once the tread lets go; in mud and snow a fast tyre cleans itself and claws some back
-                float fade = 1 - (soil.ice > .5f ? .35f : .24f) * Math.min(1, ss / 2.5f);
+                float fade = 1 - (soil.ice > .5f ? .35f : .22f + .09f * Math.max(soil.packed - soil.tar, soil.snow)) * Math.min(1, ss / 2.5f);
                 float paddle = (1 - rockW) * (soil.mud * .16f + soil.snow * .10f) * Math.min(1, Math.max(0, Math.abs(spin[i]) * R - 1) / 6f);
                 // walls of the rut help sideways and a bit forwards
                 float cap = N * (mu * fade + paddle) + Math.min(.3f, sink[i]) * s.mass * .5f; if (chocks) cap *= 1.7f;
@@ -275,7 +296,7 @@ public final class Vehicle {
                 zx[i] *= 1 - relax * .55f; zy[i] *= 1 - relax * .35f;
                 tyreF[i] = fl;
                 Fx += tx * fl + bx * fb; Fy += ty * fl + by * fb; Fz += tz * fl + bz * fb;
-                spin[i] += (drv[i] - fl * R - Math.signum(spin[i]) * N * R * .014f * Math.min(1, Math.abs(spin[i]) * 2)) / I * dt;
+                spin[i] += (drv[i] - fl * R - Math.signum(spin[i]) * N * R * (soft ? .024f : .014f) * Math.min(1, Math.abs(spin[i]) * 2)) / I * dt;
             }
         } else { zx[i] = zy[i] = 0; slip[i] = spin[i] * R - fwd; latSlip[i] = 0; sink[i] = 0; cx[i] = hxw - ux * R; cy[i] = hyw - uy * R; cz[i] = hzw - uz * R; spin[i] += drv[i] / I * dt; }
         // mud clings: the faster you push through it, the harder it holds
