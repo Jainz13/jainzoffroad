@@ -43,7 +43,7 @@ public final class World {
     final ConcurrentLinkedQueue<Block> done = new ConcurrentLinkedQueue<Block>(), spare = new ConcurrentLinkedQueue<Block>(); private final ConcurrentHashMap<Integer, Boolean> asked = new ConcurrentHashMap<Integer, Boolean>(); private ThreadPoolExecutor pool;
 
     // trees and boulders, 16 x 16 blocks around the player
-    public static final int TB = 16, TCAP = 330, RCAP = 26;
+    public static final int TB = 16, TCAP = 620, RCAP = 26;
     public final float[] trees = new float[TB * TB * TCAP * 6]; public final int[] treeN = new int[TB * TB]; final int[] tHave = new int[TB * TB]; public final float[] tLo = new float[TB * TB], tHi = new float[TB * TB]; // x,z,scale,yaw,type,y
     public final float[] rocks = new float[TB * TB * RCAP * 5]; public final int[] rockN = new int[TB * TB]; public final float[] rockY = new float[TB * TB * RCAP];
     static final class Scatter { int bx, bz, n, rn; float[] t = new float[TCAP * 6], r = new float[RCAP * 5], ry = new float[RCAP]; }
@@ -66,7 +66,7 @@ public final class World {
     public Listener listener;
 
     public static float treeRadius(float[] t, int i) {
-        float s = t[i + 2]; switch ((int) t[i + 4]) { case 2: case 6: return .14f * s; case 3: return .15f * s; case 4: return .07f * s; case 7: return 0; case 8: return .17f * s; default: return .19f * s; }
+        float s = t[i + 2]; if (s < .61f) return 0; switch ((int) t[i + 4]) { case 2: case 6: return .14f * s; case 3: return .15f * s; case 4: return .07f * s; case 7: return 0; case 8: return .17f * s; default: return .19f * s; }
     }
 
     public void load(InputStream in) throws IOException {
@@ -146,6 +146,12 @@ public final class World {
             float x = ox + (b + .1f + .8f * r.nextFloat()) * gs, z = oz + (a + .1f + .8f * r.nextFloat()) * gs, pr = r.nextFloat(), sz = .75f + .6f * r.nextFloat(), yaw = r.nextFloat() * 6.2832f, kd = r.nextFloat(), kd2 = r.nextFloat(); float d = plane(P_DENS, x, z); if (pr > d * .46f || s.n >= TCAP) continue; if (road(x, z, q) && q[0] < HW[(int) q[2]] + 2.4f) continue;
             float sn = plane(P_SNOW, x, z), we = plane(P_WET, x, z), sa = plane(P_SAND, x, z), y = wild(x, z); if (y < waterAt(x, z) + .1f) continue; int t;
             if (sa > .45f) t = y < 7 && kd < .6f ? 8 : 7; else if (we > .4f) t = kd < .45f ? 3 : kd < .8f ? 6 : 7; else if (sn > .10f) t = kd < .52f ? 0 : kd < .74f ? 1 : kd < .84f ? 2 : 4; else if (sn > .02f) t = kd < .5f ? 5 : 0; else t = kd < .46f ? 5 : kd < .80f ? 6 : 7; if (y > 190) sz *= .8f; if (t == 7) sz *= .8f + kd2;
+            int i = s.n++ * 6; s.t[i] = x; s.t[i + 1] = z; s.t[i + 2] = sz; s.t[i + 3] = yaw; s.t[i + 4] = t; s.t[i + 5] = y;
+        }
+        // young trees and bushes between them, thickest inside the woods and along their edges
+        java.util.Random u = new java.util.Random(bx * 6151L + bz * 86243L + 17); for (int e = 0; e < 1500 && s.n < TCAP; e++) {
+            float x = ox + u.nextFloat() * BL, z = oz + u.nextFloat() * BL, pr = u.nextFloat(), k = u.nextFloat(), sz = .24f + .36f * u.nextFloat() * u.nextFloat(), yaw = u.nextFloat() * 6.2832f; float d = plane(P_DENS, x, z); if (pr > .34f * d * (1.35f - .5f * d)) continue; boolean tall = d > .30f && u.nextFloat() < .34f; if (tall) sz = .72f + .62f * u.nextFloat(); if (road(x, z, q) && q[0] < HW[(int) q[2]] + (tall ? 3.4f : 2.0f)) continue;
+            float sn = plane(P_SNOW, x, z), sa = plane(P_SAND, x, z), we = plane(P_WET, x, z), y = wild(x, z); if (sa > .3f || y < waterAt(x, z) + .1f) continue; int t = we > .4f ? k < .5f ? 3 : 7 : sn > .10f ? k < .62f ? 0 : k < .82f ? 1 : 4 : k < .50f ? 5 : k < .68f ? 6 : 7; if (t == 7) sz *= 1.9f;
             int i = s.n++ * 6; s.t[i] = x; s.t[i + 1] = z; s.t[i + 2] = sz; s.t[i + 3] = yaw; s.t[i + 4] = t; s.t[i + 5] = y;
         }
         for (int i = 0; i < 60 && s.rn < RCAP; i++) { float x = ox + r.nextFloat() * BL, z = oz + r.nextFloat() * BL, pr = r.nextFloat(), sz = r.nextFloat(), yaw = r.nextFloat() * 6.2832f; int v = r.nextInt(4); float rk = plane(P_ROCK, x, z); if (pr > .035f + rk * .75f) continue; float size = .45f + 1.7f * sz * sz * sz + rk * .5f * sz; boolean rd = road(x, z, q); if (rd && q[0] < HW[(int) q[2]] + size + .4f) { if (q[2] < 2 || rk < .15f) continue; size = .28f + .22f * sz; } float y = wild(x, z); if (plane(P_ICE, x, z) > .01f || y < waterAt(x, z) - .5f) continue; if (rd && q[0] < 5) y = q[1]; int o = s.rn++; s.r[o * 5] = x; s.r[o * 5 + 1] = z; s.r[o * 5 + 2] = size; s.r[o * 5 + 3] = yaw; s.r[o * 5 + 4] = v; s.ry[o] = y - .26f * size; }
@@ -289,6 +295,7 @@ public final class World {
         public float mu, slipGain; // grip, and how much a spinning tyre digs for more
         public float mud, snow, ice, rock, packed, water, waterY, sand;
     }
+    public volatile float rainWet;
     public void soil(float x, float z, Soil s) {
         float sd = b(snow, x, z) * .75f, m = b(mud, x, z), p = Math.max(b(packed, x, z), b(tar, x, z)), ic = b(ice, x, z), rk = b(rock, x, z), th = b(thaw, x, z), sa = b(sand, x, z), ta = b(tar, x, z);
         s.mud = m; s.snow = Math.min(1, sd / .12f) * (1 - m); s.ice = ic; s.rock = rk; s.packed = p; s.sand = sa * (1 - m);
@@ -302,6 +309,7 @@ public final class World {
         float hard = lerp(lerp(.66f, .62f, p), .76f, rk); hard = lerp(hard, .84f, ta);
         float g = lerp(hard, lerp(.63f, .54f, p), Math.min(1, sd / .05f)); g = lerp(g, .60f, sa * (1 - .6f * p));
         s.mu = lerp(g, .50f * soak + .02f, m);
+        s.mu *= 1 - .14f * rainWet * (1 - s.snow) * (1 - .5f * s.sand);          // rain takes some grip away
         s.mu = lerp(s.mu, .14f + .9f * Math.min(.13f, sd), ic);
         s.slipGain = .26f * m + (.05f * s.snow + .13f * s.sand) * (1 - ic);
     }

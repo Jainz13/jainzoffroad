@@ -1,14 +1,15 @@
-# Jainz Offroad 0.2
+# Jainz Offroad 0.3
 
 An open-world off-road game for Android: 8 x 8 km island, three 4x4s, hauling, towing and rescue jobs.
 
 ## Install
-Copy `JainzOffroad-0.2.apk` to the phone and open it. Allow installs from that app when Android asks. Needs Android 8 or newer.
+Copy `JainzOffroad-0.3.apk` to the phone and open it. Allow installs from that app when Android asks. Needs Android 8 or newer.
 A later version installs over an older one only if it is signed with the same key. The key is private and is not in the GitHub repository, so an app built there is for testing.
 
 If the game ever stops by itself, the next start shows the error with a Copy report button and a Safe start.
 
 ## Changes
+- **0.3**: weather (clear, mist, storm, or changing by itself), rain and wet ground with puddles, storm sky with lightning and thunder, valley mist, snowstorms in the snow regions, fuller woods with young trees and bushes, bark relief, worn paint and rust. Rain takes some grip away.
 - **0.2**: fixes the crash at opening in 0.1. The library's Java lambdas were packed in a form Android can't run; `tools/Desugar.java` now converts them. Adds an error screen, a start-up log, a safe start, and effects that switch themselves off if a phone refuses them.
 - **0.1**: first version. It stopped at opening.
 
@@ -18,7 +19,7 @@ If the game ever stops by itself, the next start shows the error with a Copy rep
 - **Vehicles**: Kumado (long SUV), Takibi (double-cab pickup), Mameko (small 4x4). All are own designs with invented names.
 - **Jobs**: haul goods (on board or on a trailer), pull stuck cars and lorries to the road, tow broken-down cars to a garage, bring in lost trailers.
 - **Driving**: sinking, ruts, wheelspin, 2H/4H/4L, diff locks, winch, water, damage, fuel.
-- **Settings**: Low, Medium, High; dusk, night, day; wheel or arrow steering.
+- **Settings**: Low, Medium, High; weather; dusk, night, day; wheel or arrow steering.
 
 ## The 12 effects
 | Effect | State |
@@ -29,6 +30,16 @@ If the game ever stops by itself, the next start shows the error with a Copy rep
 | Lake mirror | in on Medium and High, frozen lake only |
 | Glowing snow (subsurface scattering) | a cheaper approximation |
 | Motion blur | in on Medium and High; speed lines at the screen edges |
+
+## The six added in 0.3
+| Effect | State |
+|---|---|
+| Fuller instanced forest | in: about twice the trees, plus undergrowth |
+| Material detail | bark, mud, worn paint, rust, tyre rubber. No seats or leather yet: the windows are opaque |
+| Storm sky | in, computed by the game, lights the whole scene |
+| Rain and wet ground | in: drops, ripples, puddles, darker and shinier ground |
+| Valley mist | in: lies low between the trees, glows in the headlights |
+| Colour grade | in: a colder one for storms, beside the dusk one |
 
 ## Tested, and not
 On a PC with a software renderer: every shader checked against the OpenGL ES 3 rules, all regions, all buttons, closing and reopening mid-job, and all four job types driven to the end.

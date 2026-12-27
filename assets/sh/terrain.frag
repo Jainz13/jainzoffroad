@@ -60,9 +60,13 @@ void main(){
   float wf=smoothstep(.12,.5,forest+(n2.a-.5)*.3+(nz.r-.5)*.5)*.85; if(wf>.01){vec3 fc=mix(mix(vec3(.030,.050,.028),vec3(.17,.095,.022),smoothstep(.5,.75,big)*.6),vec3(.16,.20,.23),clamp(snow*4.,0.,1.));alb=mix(alb,fc,wf);sss*=1.-wf;rough=mix(rough,.95,wf);ao*=1.-.25*wf;}
   ao*=mix(1.,mao,df); ao*=1.-.35*clamp(-conv,0.,1.); ao*=1.-lug*.28;
   {vec2 q=p-uBlob.xy;float l=dot(q,uBlobD.xy)/uBlob.z,s=(q.x*uBlobD.y-q.y*uBlobD.x)/uBlob.w;ao*=1.-uBlobD.z*(1.-smoothstep(.45,1.25,length(vec2(l,s))));}
+  // rain: everything darkens and shines, and water stands where the ground is level or rutted
+  float pud=0.; {float rw=uWx.y*(1.-ws)*(1.-wi)*(1.-wf);if(rw>.01){float open=1.-.45*wa;alb*=1.-.42*rw*open;wet=max(wet,rw*(.45+.35*wt+.2*pack)*open);
+    float lv=smoothstep(.10,.02,length(nb))*(1.-wa)*(1.-smoothstep(.1,.4,wr));float pn=n2.a*.45+nz.r*.35+.2*texture(uNoise,p*.047).g+max(-conv,0.)*.30+churn*.10+.06*pack-.05*wg;pud=smoothstep(.54-.13*rw,.62-.13*rw,pn)*max(lv,.8*churn*(1.-wa))*rw*(1.-smoothstep(70.,190.,dist));
+    if(pud>.01){vec2 rp=dist<28.?drops(p)*(1.-dist/28.)*.16:vec2(0.);N=normalize(mix(N,vec3(rp.x,1.,rp.y),pud));alb=mix(alb,alb*.38,pud);rough=mix(rough,.06,pud);wet=max(wet,pud);ao=mix(ao,1.,pud*.5);}}}
   float sh=sunShadow(vP,N,sun);
   float nl=dot(N,uSunDir); vec3 L=uSunCol*sh;
-  vec3 f0=vec3(.028+.02*wet+.01*wi); rough=clamp(mix(rough,.16,wet*.8),.05,1.);
+  vec3 f0=vec3(.028+.02*wet+.01*wi); rough=clamp(mix(rough,mix(.16,.06,pud),wet*.8),.05,1.);
   // light goes into snow and comes out bluer a little further on
   float wrap=.45*sss; vec3 dif=L*mix(vec3(max(nl,0.)),pow(vec3(clamp((nl+wrap)/(1.+wrap),0.,1.)),vec3(1.35,1.12,.92)),sss);
   float thin=sss*(.35+.65*clamp(conv*1.5+.2,0.,1.)); float back=pow(clamp(dot(V,-uSunDir)*.5+.5,0.,1.),4.);

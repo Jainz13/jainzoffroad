@@ -5,11 +5,11 @@ import com.badlogic.gdx.audio.AudioDevice;
 
 /** All sound is computed live: engine, tyres, wind, winch and knocks. No recordings. */
 final class Sound implements Runnable {
-    static final int SR = 32000; volatile float rpm = 800, load, speed, slip, snow, mud, ice, winch, whine, hit, scrape, water, vol = 1; volatile int cyl = 6; volatile boolean on = true, run = true, paused; private Thread th;
+    static final int SR = 32000; volatile float rpm = 800, load, speed, slip, snow, mud, ice, winch, whine, hit, scrape, water, rain, thunder, vol = 1; volatile int cyl = 6; volatile boolean on = true, run = true, paused; private Thread th;
     void start() { th = new Thread(this, "sound"); th.setDaemon(true); th.start(); }
     void stop() { run = false; }
     // state
-    private double ph, wp, wh, th2; private float eN, lp1, lp2, lp3, lp4, hp, n1, n2, n3, n4, thud, thudP, r1, r2, r3, r4, sR = 800, sL, sSp, sSl, sW, sV; private int seed = 12345; private final float[] fire = new float[8];
+    private double ph, wp, wh, th2; private float eN, lp1, lp2, lp3, lp4, hp, n1, n2, n3, n4, thud, thudP, r1, r2, r3, r4, sR = 800, sL, sSp, sSl, sW, sV; private float rn1, rn2, sRn, thE, tl1, tl2; private int seed = 12345; private final float[] fire = new float[8];
     { for (int i = 0; i < 8; i++) fire[i] = .82f + .36f * ((i * 37 % 11) / 11f); }
     private float noise() { seed ^= seed << 13; seed ^= seed >>> 17; seed ^= seed << 5; return seed * 4.6566e-10f; }
     void fill(short[] out, int n) {
@@ -25,6 +25,7 @@ final class Sound implements Runnable {
                 float f1 = 88 + sR * .012f, f2 = 240 + sR * .05f; r1 += r2 * 2 * 3.14159f * f1 / SR; r2 += (src - r1 - r2 * .55f) * 2 * 3.14159f * f1 / SR; r3 += r4 * 2 * 3.14159f * f2 / SR; r4 += (src - r3 - r4 * .7f) * 2 * 3.14159f * f2 / SR;
                 float e = r1 * .95f + r3 * (.30f + .5f * sL) + cl * .5f; float cut = .10f + .32f * sL + sR * 1.6e-5f; lp1 += (e - lp1) * cut; lp2 += (lp1 - lp2) * (cut * 1.4f); s += lp2 * (.50f + .75f * sL) * Math.min(1, sR / 500);
             }
+            sRn += (rain - sRn) * .0004f; if (sRn > .01f) { rn1 += (w - rn1) * .42f; rn2 += (rn1 - rn2) * .06f; s += (rn1 - rn2) * .075f * sRn; if ((seed & 0x3fff) < 6 * sRn * 4) s += w * .10f; } if (thunder > 0) { thE = thunder; thunder = 0; } if (thE > .002f) { thE *= .99996f; tl1 += (w - tl1) * .012f; tl2 += (tl1 - tl2) * .02f; s += tl2 * 7f * thE * (.6f + .4f * (float) Math.sin(thE * 40)); }
             // gears sing in low range and at speed
             wh += whine / SR; wh -= Math.floor(wh); s += (float) Math.sin(wh * 6.28318) * .020f * Math.min(1, whine / 300);
             // ground

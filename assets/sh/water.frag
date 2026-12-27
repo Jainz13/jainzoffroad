@@ -12,6 +12,7 @@ void main(){
   float dep=vP.y-g;if(dep<=0.)discard;float dist=length(vP-uCam);
   float sea=smoothstep(1.2,.3,vP.y);vec2 n=(texture(uNoise,p*.11+uTime*vec2(.012,.008)).rg+texture(uNoise,p*.27-uTime*vec2(.017,-.011)).gr-1.)*.10;n+=(texture(uNoise,p*.016+uTime*vec2(.006,.004)).rg-.5)*.30*sea*smoothstep(.3,3.,dep);n*=1.-.75*smoothstep(150.,1200.,dist);float fo=0.;
   if(dist<60.)for(int k=0;k<4;k++){vec2 d=p-uWake[k].xy;float r=length(d);if(r<4.5&&uWake[k].z>0.){float w=sin(r*7.-uTime*13.)*exp(-r*.9)*uWake[k].z;n+=d/max(r,.1)*w*.22;fo+=smoothstep(1.1,.2,r)*uWake[k].z*.5;}}
+  if(uWx.x>0.&&dist<28.)n+=drops(p)*(1.-dist/28.)*.12;
   vec4 mb=mapB(p);vec3 N=normalize(vec3(n.x,1.,n.y)),V=normalize(uCam-vP);float nv=max(dot(N,V),0.),fr=.03+.97*pow(1.-nv,5.);vec3 R=reflect(-V,N);
   vec3 rc=skyRefl(vec3(R.x,abs(R.y)+.02,R.z),.10);
   float sh=sunShadow(vP,N,mb.b);vec3 lsp;vec3 alb=mix(vec3(.050,.038,.024),mix(vec3(.030,.085,.085),vec3(.010,.032,.045),smoothstep(.5,7.,dep)),sea);vec3 body=alb*(uSunCol*sh*max(uSunDir.y,0.)*.4+ambient(N))+lamps(vP,N,V,.2,.12,vec3(.03),alb*1.5,lsp)+lsp;

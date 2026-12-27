@@ -331,6 +331,9 @@ public final class Vehicle {
         for (int az_ = gz - 1; az_ <= gz + 1; az_++) for (int ax_ = gx - 1; ax_ <= gx + 1; ax_++) for (int t : w.treesIn(ax_, az_)) {
             float r = World.treeRadius(w.trees, t), tx = w.trees[t], tz = w.trees[t + 1], ddx = tx - p[0], ddz = tz - p[2];
             if (ddx * ddx + ddz * ddz > 12) continue;
+            if (r <= 0) { // bushes and young trees bend out of the way and only slow the car a little
+                float lx = ddx * m[0] + ddz * m[2], lz = ddx * m[6] + ddz * m[8]; if (Math.abs(lx) < hw && lz > zb && lz < zf) { float k = s.mass * .16f * Math.min(1.2f, w.trees[t + 2] * 1.6f); force(-v[0] * k, 0, -v[2] * k, p[0], p[1], p[2]); } continue;
+            }
             pillar(tx, tz, r, hw, zf, zb);
         }
         for (float[] c : w.solids) { float ddx = c[0] - p[0], ddz = c[1] - p[2], rr = c[2] + 4; if (ddx * ddx + ddz * ddz < rr * rr) pillar(c[0], c[1], c[2], hw, zf, zb); }
@@ -362,7 +365,7 @@ public final class Vehicle {
             float oz = rear ? s.zBack : s.zBack + s.length, ox = wx(0, -.05f, oz), oy = wy(0, -.05f, oz), ozw = wz(0, -.05f, oz), dir = rear ? -1 : 1;
             int gx = (int) (ox / 8), gz = (int) (ozw / 8);
             for (int c = gz - 4; c <= gz + 4; c++) for (int a = gx - 4; a <= gx + 4; a++) for (int t : w.treesIn(a, c)) {
-                if (w.trees[t + 4] == 4 || w.trees[t + 4] == 7) continue;
+                if (w.trees[t + 4] == 4 || w.trees[t + 4] == 7 || w.trees[t + 2] < .61f) continue;
                 float dx = w.trees[t] - ox, dz = w.trees[t + 1] - ozw, d = (float) Math.sqrt(dx * dx + dz * dz); if (d > 30 || d < 3) continue;
                 float cs = (dx * m[6] + dz * m[8]) * dir / d; if (cs < .5f) continue;
                 float score = d * .6f + (1 - cs) * 45 + (rear ? 25 : 0); if (score < best) { best = score; bx = w.trees[t]; bz = w.trees[t + 1]; by = w.base(bx, bz) + 1.0f; br = rear; }

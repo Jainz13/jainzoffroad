@@ -26,6 +26,15 @@ void main(){
   float up=smoothstep(.35,.9,vN.y),sd=smoothstep(.0,.30,uDirt.y*(low*.95+up*.55+.1)*min(1.,vX.w+.2)-pat*.62+.04)*(k==2?.45:1.)*(k==3||k==7?.2:1.);
   alb=mix(alb,vec3(.80,.85,.93),sd); rough=mix(rough,.8,sd); metal*=1.-sd; coat*=1.-sd; sss=max(sss,sd*.7);
 #endif
+#ifndef ROCK
+  // worn paint and metal: rubbed edges, scratches along the body, rust in the seams; seats and rubber get a grain
+  if(k<=1){float wn=no.b*.6+no2.g*.4,sc=texture(uNoise,vec2(vO.z*.9,vO.y*7.+vO.x*3.)).r;float rub=(1.-md)*(1.-sd);
+    if(k==1){float w=smoothstep(.70,.80,sc)*smoothstep(.45,.65,wn)*.35*rub;alb=mix(alb,alb*.55+vec3(.10),w);rough=mix(rough,.55,w);coat*=1.-w;float rs=smoothstep(.66,.78,wn)*(1.-smoothstep(.35,.8,ao))*.7*rub;alb=mix(alb,vec3(.11,.045,.018),rs);rough=mix(rough,.85,rs);coat*=1.-rs;}
+    else{vec2 g=vec2(texture(uNoise,vO.zy*2.6+vO.x).r-.5,texture(uNoise,vO.xz*2.6+vO.y).g-.5);N=normalize(N+(vec3(g.x,0.,g.y)*.30)*(1.-metal*.6)*(1.-smoothstep(6.,22.,length(vP-uCam))));rough=clamp(rough+(wn-.5)*.28,.05,1.);alb*=.86+.28*wn;}}
+  {float rw=uWx.y*(1.-sd);alb*=1.-.22*rw*(1.-coat)*(k==1||k==2?0.:1.);rough=mix(rough,min(rough,.22),rw*.75*(.4+.6*max(N.y,0.)));if(uWx.x>0.&&length(vP-uCam)<14.){vec2 q=vN.y>.5?vO.xz:(abs(vN.x)>.5?vO.zy:vO.xy);N=normalize(N+vec3(drops(q*2.2),0.).xzy*.10);}}
+#else
+  {float rw=uWx.y*(1.-sn);alb*=1.-.38*rw;rough=mix(rough,.30,rw*.8);}
+#endif
   float sh=sunShadow(vP,N,sun),nl=dot(N,uSunDir); float wrap=.4*sss; vec3 L=uSunCol*sh; vec3 f0=mix(vec3(.04),alb,metal); vec3 da=alb*(1.-metal);
   vec3 am=ambient(N)*ao*mix(1.,mix(.55,1.,mb.g),uInMap); vec3 lsp;
   vec3 col=da*(L*clamp((nl+wrap)/(1.+wrap),0.,1.)*.32+am*.92); 
