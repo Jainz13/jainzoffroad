@@ -4,7 +4,7 @@ public final class AutoDrive {
     public boolean cruise, auto; public float set; public String say; public float sayT;
     /** a way of its own, for a waypoint; null or switched off means the way of the job */
     public Route to;
-    private final World w; private Vehicle v; private boolean parking, blocked; private int gear, keepDrive, backs; private boolean keepLock; private float sum, thr, brk, turn, st0, slow, stuck, backing, backSteer, scan, limit, tight, waitT, tx, tz, endX, endZ, endGap, lx, lz, mx, mz, moveT, calm; private final float[] G = new float[3], R = new float[4]; private static final float[] AH = {8, 15, 23, 32, 42, 54, 68, 84};
+    private final World w; private Vehicle v; private boolean parking, blocked; private int gear, keepDrive, backs; private boolean keepLock; private float sum, thr, brk, turn, st0, slow, stuck, backing, backSteer, scan, limit, tight, waitT, tx, tz, endX, endZ, endGap, lx, lz, mx, mz, moveT, calm; private float[] P; private int at; private final float[] G = new float[3], R = new float[4]; private static final float[] AH = {8, 15, 23, 32, 42, 54, 68, 84};
     public AutoDrive(World w) { this.w = w; } World w() { return w; }
     /** where to go: the waypoint if there is one, otherwise the job */
     public Route way(Jobs j) { return to != null && to.on ? to : j.route; }
@@ -19,11 +19,17 @@ public final class AutoDrive {
     }
     public void tapAuto(Vehicle n, Jobs j, boolean hand, float steer) {
         if (auto) { off(); tell("You have control", 1.8f); return; } off(); Route r = way(j); if (n.m[4] < .5f) { tell("The car lies on its side", 2); return; } if (!r.on) { tell("Pick a job or set a waypoint first", 3); return; } if (hand) { tell("Let the parking brake off first", 2); return; } if (n.winchOn && n.roped == null) { tell("Let the winch go first", 2); return; } if (!n.engineOn) { tell("The engine isn't running", 2); return; } if (Math.abs(n.speed()) > 2.5f && n.gearMode != 1) { tell("Slow down first", 2); return; }
-        begin(n); aim(r); if (near(r)) { tell("You are there already", 2); return; } float[] l = r.line(n.p[0], n.p[2]); if (l.length > 4 && Math.hypot(l[2] - n.p[0], l[3] - n.p[2]) > 90) { tell("No road within reach. Drive to one first", 4); return; }
+        begin(n); aim(r); if (near(r)) { tell("You are there already", 2); return; } if (Math.hypot(P[0] - n.p[0], P[1] - n.p[2]) > 90) { tell("No road within reach. Drive to one first", 4); return; }
         n.gearMode = 1; auto = true; st0 = steer; tell("Driving to the target. Touch anything to take over", 3);
     }
     /** the last bit of road before the target, and how far off the road the target lies */
-    private void aim(Route r) { tx = r.tx; tz = r.tz; float[] l = r.line(tx, tz); int k = l.length - 4; endX = l[k]; endZ = l[k + 1]; endGap = (float) Math.hypot(tx - endX, tz - endZ); }
+    private void aim(Route r) { tx = r.tx; tz = r.tz; P = r.path(v.p[0], v.p[2]); at = 0; int k = P.length - 4; endX = P[k]; endZ = P[k + 1]; endGap = (float) Math.hypot(tx - endX, tz - endZ); }
+    /** keeps the place on the way; plans again after getting far off it */
+    private void follow(Route r) { if (r.tx != tx || r.tz != tz) aim(r); int b = at, e = P.length / 2 - 1; float bd = 1e9f; for (int i = Math.max(0, at - 2); i <= Math.min(e, at + 9); i++) { float d = (float) Math.hypot(P[i * 2] - v.p[0], P[i * 2 + 1] - v.p[2]); if (d < bd) { bd = d; b = i; } } at = b; if (bd > 45 && at > 0 && at < e - 1) aim(r); }
+    /** a point of the way this far from the car */
+    private void ahead(float ah) { int i = at, e = P.length / 2 - 1; while (i < e && Math.hypot(P[i * 2] - v.p[0], P[i * 2 + 1] - v.p[2]) < ah) i++; G[0] = P[i * 2]; G[1] = P[i * 2 + 1]; }
+    /** a point of the way after driving this far along it */
+    private void along(float ah) { int i = Math.min(at + 1, P.length / 2 - 1), e = P.length / 2 - 1; float s = (float) Math.hypot(P[i * 2] - v.p[0], P[i * 2 + 1] - v.p[2]); while (i < e && s < ah) { s += (float) Math.hypot(P[i * 2 + 2] - P[i * 2], P[i * 2 + 3] - P[i * 2 + 1]); i++; } G[0] = P[i * 2]; G[1] = P[i * 2 + 1]; }
     private float left(Route r) { float d = (float) Math.hypot(tx - v.p[0], tz - v.p[2]); return endGap > 22 ? Math.min(d, (float) Math.hypot(endX - v.p[0], endZ - v.p[2])) : d; }
     private float stopAt() { return endGap > 22 ? 9 : v.roped != null ? 9 : 14.5f; }
     private boolean near(Route r) { return left(r) < stopAt(); }
@@ -36,7 +42,7 @@ public final class AutoDrive {
             if (gas > .05f) { set = Math.max(set, sp * 3.6f); hold(set / 3.6f, dt); thr = v.throttle = Math.max(gas, v.throttle); v.brake = brk = 0; return true; } hold(set / 3.6f, dt); return true;
         }
         if (touch || Math.abs(steer - st0) > .3f || gas > .05f || brake > .05f) { off(); tell("You have control", 1.8f); return false; } if (hand || v.gearMode != gear || v.winchCmd != 0 || v.winchOn && v.roped == null) { off(); tell("Auto drive off", 1.8f); return false; }
-        if (!parking) { Route r = way(j); if (!v.engineOn) park("Engine stopped. Auto drive off"); else if (v.m[4] < .45f) park("On its side. Auto drive off"); else if (!r.on) park("No target any more. Auto drive off"); else { if (r.tx != tx || r.tz != tz) aim(r); if (near(r)) park(endGap > 22 ? "End of the road. The target is " + Math.round(endGap / 10) * 10 + " m away" : "You are there"); else go(r, j, sp, dt); } }
+        if (!parking) { Route r = way(j); if (!v.engineOn) park("Engine stopped. Auto drive off"); else if (v.m[4] < .45f) park("On its side. Auto drive off"); else if (!r.on) park("No target any more. Auto drive off"); else { follow(r); if (near(r)) park(endGap > 22 ? "End of the road. The target is " + Math.round(endGap / 10) * 10 + " m away" : "You are there"); else go(r, j, sp, dt); } }
         if (parking) { v.throttle = thr = 0; v.steerIn = turn; v.brake = brk = Math.min(.8f, Math.max(brk, .2f) + dt * 1.2f); if (Math.abs(sp) < .3f) { calm += dt; if (calm > .3f) off(); } }
         return true;
     }
@@ -49,23 +55,23 @@ public final class AutoDrive {
     private void go(Route r, Jobs j, float sp, float dt) {
         // no way forward: low gears first, then back off a little, then give up
         slow = sp < .8f && !blocked ? slow + dt : Math.max(-3, slow - dt * .7f); if (slow > 1.3f) { v.drive = Vehicle.L4; v.lockers = true; } else if (slow < -2 && v.drive == Vehicle.L4) { v.drive = keepDrive; v.lockers = keepLock; }
-        moveT += dt; if (blocked || Math.hypot(v.p[0] - mx, v.p[2] - mz) > 3) { mx = v.p[0]; mz = v.p[2]; moveT = 0; if (sp > 3) backs = 0; } float over = backs == 0 ? 5.2f : 9; if (moveT > over) { park("Stuck. Over to you"); return; }
+        moveT += dt; if (blocked || Math.hypot(v.p[0] - mx, v.p[2] - mz) > 3) { mx = v.p[0]; mz = v.p[2]; moveT = 0; if (sp > 3) backs = 0; } if (moveT > 5.2f) { park("Stuck. Over to you"); return; }
         if (backing > 0) { backing -= dt; v.gearMode = gear = -1; v.throttle = thr = .5f; v.brake = brk = 0; v.steerIn = turn = backSteer; if (backing <= 0) { v.gearMode = gear = 1; slow = 0; thr = 0; sum = 0; } return; }
-        float s1 = Math.max(0, sp), far = head(r, 12 + s1 * 2.2f); boolean tow = v.trailer != null; if ((slow > 3 && backs < 2 || Math.abs(far) > 1.4f && slow > 1.6f && backs < 6) && !tow && v.roped == null) { backs++; moveT = 0; backing = 2.6f; backSteer = Math.abs(far) > 1 ? -Math.signum(far) : -turn * .6f; return; }
+        float s1 = Math.max(0, sp), far = head(r, 12 + s1 * 2.2f); boolean tow = v.trailer != null; if (((slow > 3 || moveT > 3.2f) && backs < 1 || Math.abs(far) > 1.4f && slow > 1.6f && backs < 6) && !tow && v.roped == null) { backs++; moveT = 0; backing = 2.6f; backSteer = Math.abs(far) > 1 ? -Math.signum(far) : -turn * .6f; return; }
         // steer after a point close by, wide round a corner with a trailer
         boolean hard = Math.abs(far) > .6f && tow; float e = head(r, hard ? 3.2f + s1 * .6f : 6 + s1 * .75f); if (hard && Math.abs(far) < 2.4f) { float hy = (float) Math.atan2(G[0] - v.p[0], G[1] - v.p[2]), sd = -Math.signum(far) * 1.6f; e = ang((float) Math.atan2(G[0] + (float) Math.cos(hy) * sd - v.p[0], G[1] - (float) Math.sin(hy) * sd - v.p[2]) - v.yaw()); } if (Math.abs(e) > .8f && Math.abs(far) < Math.abs(e)) e = far; tight = Math.max(Math.abs(far), Math.abs(e)); float want = Math.max(-1, Math.min(1, e * 2)); v.steerIn = turn += Math.max(-5 * dt, Math.min(5 * dt, want - turn)); v.gearMode = gear = 1;
         if ((scan -= dt) <= 0) { scan = .1f; look(r, j, s1); } float k = tight > .6f ? 10 : tight > .35f ? 15 : tight > .18f ? 27 : 99; hold(Math.min(limit, k / 3.6f), dt); if (limit < .3f) { v.throttle = thr = 0; v.brake = brk = Math.max(brk, .5f); }
         if (blocked && sp < .4f) { waitT += dt; if (waitT > 2) park("Something is in the way. Over to you"); } else waitT = 0;
     }
-    private float head(Route r, float ah) { r.guide(v.p[0], v.p[2], G, ah); return ang((float) Math.atan2(G[0] - v.p[0], G[1] - v.p[2]) - v.yaw()); }
+    private float head(Route r, float ah) { ahead(ah); return ang((float) Math.atan2(G[0] - v.p[0], G[1] - v.p[2]) - v.yaw()); }
     /** how fast this stretch can be driven: kind of road, bends ahead, vehicles in the way, the end */
     private void look(Route r, Jobs j, float sp) {
-        boolean tow = v.trailer != null, rope = v.roped != null; R[0] = 99; R[2] = 2; w.road(v.p[0], v.p[2], R); float k = R[0] > 5 ? 18 : R[2] > 1 ? tow || rope ? 20 : 27 : R[2] > 0 ? tow || rope ? 28 : 42 : tow ? 42 : rope ? 28 : 58; if (w.waterDepth(v.wx(0, 0, 5), v.wz(0, 0, 5)) > .12f) k = Math.min(k, 12); if (v.damage > .6f) k = Math.min(k, 30); float a = tow ? 1.3f : 1.9f, lim = k / 3.6f, x = v.p[0], z = v.p[2], h = v.yaw(), at = 0, bar = 1e9f; blocked = false; float reach = 14 + sp * sp / (2 * a) + sp;
+        boolean tow = v.trailer != null, rope = v.roped != null; R[0] = 99; R[2] = 2; w.road(v.p[0], v.p[2], R); float k = R[0] > 5 ? 18 : R[2] > 1 ? tow || rope ? 20 : 27 : R[2] > 0 ? tow || rope ? 28 : 42 : tow ? 42 : rope ? 28 : 58; if (w.waterDepth(v.wx(0, 0, 5), v.wz(0, 0, 5)) > .12f) k = Math.min(k, 12); if (v.damage > .6f) k = Math.min(k, 30); float a = tow ? 1.3f : 1.9f, lim = k / 3.6f, x = v.p[0], z = v.p[2], h = v.yaw(), done = 0, bar = 1e9f; blocked = false; float reach = 14 + sp * sp / (2 * a) + sp;
         for (int i = 0; i < AH.length; i++) {
-            r.guide(v.p[0], v.p[2], G, AH[i]); float dx = G[0] - x, dz = G[1] - z, l = (float) Math.sqrt(dx * dx + dz * dz); if (l < 1.5f) continue; float hy = (float) Math.atan2(dx, dz);
-            if (i > 0) { float t = Math.abs(ang(hy - h)), c = t / Math.max(8, l), vb = (float) Math.sqrt((tow ? 1.7f : 2.6f) / Math.max(1e-3f, c)); if (vb < 2.8f) vb = 2.8f; lim = Math.min(lim, (float) Math.sqrt(vb * vb + 2 * a * Math.max(0, at - 5))); } h = hy;
-            for (Vehicle o : j.sim.all) { if (o == v || o == v.trailer || o == v.roped) continue; float ox = o.p[0] - x, oz = o.p[2] - z, f = (ox * dx + oz * dz) / l, side = Math.abs(ox * dz - oz * dx) / l; if (f > -1 && f < l + 3 && side < v.s.width / 2 + o.s.width / 2 + .5f + Math.abs(o.m[6] * dz - o.m[8] * dx) / l * (o.s.length - o.s.width) / 2) bar = Math.min(bar, at + f - o.s.length / 2 - v.s.length / 2); }
-            x = G[0]; z = G[1]; at += l; if (at > reach && i > 1) break;
+            along(AH[i]); float dx = G[0] - x, dz = G[1] - z, l = (float) Math.sqrt(dx * dx + dz * dz); if (l < 1.5f) continue; float hy = (float) Math.atan2(dx, dz);
+            if (i > 0) { float t = Math.abs(ang(hy - h)), c = t / Math.max(8, l), vb = (float) Math.sqrt((tow ? 1.7f : 2.6f) / Math.max(1e-3f, c)); if (vb < 2.8f) vb = 2.8f; lim = Math.min(lim, (float) Math.sqrt(vb * vb + 2 * a * Math.max(0, done - 5))); } h = hy;
+            for (Vehicle o : j.sim.all) { if (o == v || o == v.trailer || o == v.roped) continue; float ox = o.p[0] - x, oz = o.p[2] - z, f = (ox * dx + oz * dz) / l, side = Math.abs(ox * dz - oz * dx) / l; if (f > -1 && f < l + 3 && side < v.s.width / 2 + o.s.width / 2 + .5f + Math.abs(o.m[6] * dz - o.m[8] * dx) / l * (o.s.length - o.s.width) / 2) bar = Math.min(bar, done + f - o.s.length / 2 - v.s.length / 2); }
+            x = G[0]; z = G[1]; done += l; if (done > reach && i > 1) break;
         }
         if (bar < 1e8f) { float room = bar - 4.5f; lim = Math.min(lim, room <= 0 ? 0 : (float) Math.sqrt(2 * 1.6f * room)); if (room < 1.2f) blocked = true; if (room < .6f) lim = 0; }
         lim = Math.min(lim, (float) Math.sqrt(2 * 1.4f * Math.max(.6f, left(r) - stopAt() + 1))); limit = lim;

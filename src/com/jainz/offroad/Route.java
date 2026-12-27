@@ -32,6 +32,8 @@ public final class Route {
         int b = best(x, z); out[2] = Math.max(s, (float) Math.hypot(nx[b] - x, nz[b] - z) + real[b]); int g = 0; while (next[b] >= 0 && g++ < 400 && sq(nx[b] - x) + sq(nz[b] - z) < ah * ah) b = next[b]; out[0] = nx[b]; out[1] = nz[b]; if (next[b] < 0 && sq(nx[b] - x) + sq(nz[b] - z) < ah * ah) { out[0] = tx; out[1] = tz; }
     }
     private int best(float x, float z) { int b = 0; float bd = 1e18f; for (int i = 0; i < n; i++) { float d = (float) Math.sqrt(sq(nx[i] - x) + sq(nz[i] - z)) * (heavy ? 40 : 6) + D[i]; if (d < bd) { bd = d; b = i; } } return b; }
+    /** every point of the way, joined at the nearest road, for auto drive: x, z, x, z and the target last */
+    public float[] path(float x, float z) { int b = 0; float bd = 1e18f; for (int i = 0; i < n; i++) { float d = (float) Math.sqrt(sq(nx[i] - x) + sq(nz[i] - z)) * 40 + D[i]; if (d < bd) { bd = d; b = i; } } int c = 1; for (int i = b; next[i] >= 0 && c < n; i = next[i]) c++; float[] o = new float[c * 2 + 2]; for (int k = 0; k < c; k++, b = next[b]) { o[k * 2] = nx[b]; o[k * 2 + 1] = nz[b]; } o[c * 2] = tx; o[c * 2 + 1] = tz; return o; }
     /** points of the way for the map */
     public float[] line(float x, float z) { int b = best(x, z); ArrayList<Float> o = new ArrayList<Float>(); o.add(x); o.add(z); for (int g = 0; b >= 0 && g < n; g++, b = next[b]) { if (g % 3 == 0 || next[b] < 0) { o.add(nx[b]); o.add(nz[b]); } } o.add(tx); o.add(tz); float[] r = new float[o.size()]; for (int i = 0; i < r.length; i++) r[i] = o.get(i); return r; }
     public boolean joined() { for (float d : field(0, null)) if (d > 1e8f) return false; return true; }
