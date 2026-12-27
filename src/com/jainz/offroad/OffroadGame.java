@@ -25,6 +25,9 @@ public class OffroadGame extends ApplicationAdapter implements InputProcessor {
     double acc; float time, frameMs = 16, stuckT, msgT; String msg = ""; float hintT; float mudOn, snowOn, wetOn; int hintMask; float saveT; int mapTex; float turn; float fpsShow; boolean showFps; float fixed, paced, mayMs = 16.7f;
 
     final MiniMap mini = new MiniMap(this);
+    final PadPlay pads = new PadPlay(this);
+    /** a finger that is nowhere: notes every touch box of this page, see Focus */
+    void probe() { tap(-1e9f, -1e9f, 11); }
     public OffroadGame(Platform p) { platform = p; }
     /** for the desktop test build: fixed time per frame */
     public OffroadGame fixed(float dt) { fixed = dt; return this; }
@@ -33,6 +36,7 @@ public class OffroadGame extends ApplicationAdapter implements InputProcessor {
         try {
             pref = Gdx.app.getPreferences("offroad"); car = Math.max(0, pref.getInteger("car", 0)) % specs.length; shop.load(pref); paint = pref.getInteger("paint", 0) % PAINT.length; qual = Math.min(2, pref.getInteger("quality", 1)); tod = pref.getInteger("time", 0) % 3; steerMode = pref.getInteger("steer", 0); weather = pref.getInteger("weather", 0) % 4; sound = pref.getBoolean("sound", true); damageOn = pref.getBoolean("damage", true); found = pref.getInteger("sites", 0); home = pref.getInteger("home", 0); camMode = pref.getInteger("cam", 0) % 4; showFps = pref.getBoolean("fps", false);
             steerMode = Math.max(0, Math.min(2, steerMode)); if (steerMode == 2 && !platform.canTilt()) steerMode = 0; tilt.feel = Math.max(0, Math.min(2, pref.getInteger("tilt", 1)));
+            pads.load();
             if (safe) { qual = 0; quals[0] = Quality.safe(); } platform.log("graphics " + Gdx.gl.glGetString(GL20.GL_RENDERER) + ", " + Gdx.gl.glGetString(GL20.GL_VERSION) + ", " + Gdx.graphics.getWidth() + "x" + Gdx.graphics.getHeight() + ", GL30 " + (Gdx.gl30 != null)); if (Gdx.gl30 == null) throw new RuntimeException("This phone offers no OpenGL ES 3");
             ui = new Ui(); w = new World(); platform.log("letters drawn"); Gdx.input.setInputProcessor(this); Gdx.input.setCatchKey(Input.Keys.BACK, true);
             Thread t = new Thread("world") { public void run() { try { w.load(Gdx.files.internal("world.bin").read(1 << 16)); w.setRocks(Models.rockTops(new DataInputStream(Gdx.files.internal("rocks.bin").read()))); jobs = new Jobs(w); int at = home < w.sites.length && w.sites[home].kind == 1 ? home : 0; w.centre(jobs.places.all[at].bx, jobs.places.all[at].bz, false); worldReady = true; } catch (Throwable e) { bad = e; } } }; t.start();
@@ -46,10 +50,11 @@ public class OffroadGame extends ApplicationAdapter implements InputProcessor {
         float dt = fixed > 0 ? fixed : Math.min(.05f, paced > 0 ? paced : Gdx.graphics.getDeltaTime()); time += dt; if (state == LOAD) { loading(); return; } if (state == TRAVEL) { travelling(); return; }
         boolean lean = state == DRIVE && steerMode == 2; if (lean != tiltOn) { tiltOn = lean; tilt.restart(); platform.tilt(lean ? tilt : null); }
         if (fixed <= 0) adapt(); if (script != null) script.run(); if (demo != null) demo(dt);
+        pads.frame(dt); if (state == TRAVEL) return;
         if (state != TRAVEL && ++tick % 8 == 0) w.centre(v.p[0], v.p[2], false); w.install(2); if (w.broken != null) throw new RuntimeException(w.broken); jobs.places.near(v.p[0], v.p[2]);
-        if (state == DRIVE) drive(dt); else if (state == GARAGE || state == SHOP) { garage(dt); msgT -= dt; if (sure >= 0 && (sureT -= dt) < 0) sure = -1; }
+        if (state == DRIVE) drive(dt); else if (state == GARAGE || state == SHOP || state == PadPlay.PAGE) { if (state != PadPlay.PAGE || back != DRIVE) garage(dt); msgT -= dt; if (sure >= 0 && (sureT -= dt) < 0) sure = -1; }
         if (state != MAP) scene(dt); else { Gdx.gl.glBindFramebuffer(GL20.GL_FRAMEBUFFER, 0); Gdx.gl.glClearColor(.03f, .045f, .075f, 1); Gdx.gl.glClear(GL20.GL_COLOR_BUFFER_BIT); }
-        ui.begin(); if (state == DRIVE) hud(dt); else if (state == GARAGE) garageUi(); else if (state == SHOP) shopUi(); else if (state == MAP) mapUi(); else if (state == JOBS) jobsUi(); else menuUi(); ui.end();
+        ui.begin(); if (state == DRIVE) hud(dt); else if (state == GARAGE) garageUi(); else if (state == SHOP) shopUi(); else if (state == MAP) mapUi(); else if (state == JOBS) jobsUi(); else if (state == PadPlay.PAGE) pads.show(); else menuUi(); pads.draw(); ui.end();
     }
 
     // ------------------------------------------------------------------ start
@@ -81,7 +86,7 @@ public class OffroadGame extends ApplicationAdapter implements InputProcessor {
     void say(String s, float t) { msg = s; msgT = t; }
     private void clearTouch() { java.util.Arrays.fill(own, 0); pull = letOut = false; steerT = gasT = brkT = 0; }
     void save() { if (pref == null) return; shop.save(pref); mini.save(pref); pref.putInteger("car", car); pref.putInteger("paint", paint); pref.putInteger("quality", qual); pref.putInteger("time", tod); pref.putInteger("steer", steerMode); pref.putInteger("tilt", tilt.feel); pref.putInteger("weather", weather); pref.putBoolean("sound", sound); pref.putBoolean("damage", damageOn); pref.putInteger("sites", found); pref.putInteger("home", home); pref.putInteger("cash", jobs == null ? 0 : jobs.cash); pref.putBoolean("free", jobs == null || jobs.free); pref.putInteger("done", jobs == null ? 0 : jobs.done); pref.putInteger("cam", camMode); pref.putBoolean("fps", showFps); if (v != null && (state == DRIVE || state == JOBS || state == MAP || back == DRIVE) && state != TRAVEL && state != GARAGE && state != SHOP) { pref.putInteger("job", jobs.job == null ? -1 : jobs.offers.indexOf(jobs.job)); pref.putInteger("stage", jobs.stage); pref.putFloat("care", jobs.care); pref.putBoolean("helped", jobs.helped); pref.putFloat("ox", jobs.ox); pref.putFloat("oz", jobs.oz); pref.putFloat("x", v.p[0]); pref.putFloat("z", v.p[2]); pref.putFloat("yaw", v.yaw()); pref.putFloat("fuel", v.fuel); pref.putFloat("dmg", v.damage); pref.putInteger("scar", car); } pref.flush(); }
-    @Override public void pause() { if (snd != null) snd.paused = true; clearTouch(); if (tiltOn) { tiltOn = false; platform.tilt(null); } save(); }
+    @Override public void pause() { if (snd != null) snd.paused = true; clearTouch(); pads.pad.release(); if (tiltOn) { tiltOn = false; platform.tilt(null); } save(); }
     private boolean checkGl; @Override public void resume() { if (snd != null) snd.paused = false; checkGl = true; }
     /** Android may throw the picture memory away while the game is in the background */
     private void rebuild() { if (state != LOAD && state != TRAVEL && state != GARAGE && state != SHOP) save(); ui = new Ui(); r = null; loadStep = -1; w.listener = null; w.forget(); jobs.drop(); state = LOAD; }
@@ -93,12 +98,13 @@ public class OffroadGame extends ApplicationAdapter implements InputProcessor {
     // ------------------------------------------------------------------ driving
     private void drive(float dt) {
         if (steerMode == 2) steerT = tilt.step(dt);
-        float st = steerMode == 1 ? ((held(C_RIGHT) || kR ? 1 : 0) - (held(C_LEFT) || kL ? 1 : 0)) : steerT; if (kL || kR) st = (kR ? 1 : 0) - (kL ? 1 : 0); float rate = Math.abs(st) < Math.abs(steer) ? 7f : 3.4f; if (steerMode != 1 && !kL && !kR) rate = 12; steer += Math.max(-rate * dt, Math.min(rate * dt, st - steer));
-        float gt = kU ? 1 : gasT, bt = kD ? 1 : brkT; gas += Math.max(-6 * dt, Math.min(2.6f * dt, gt - gas)); brk += Math.max(-8 * dt, Math.min(4.5f * dt, bt - brk));
+        pads.pedals(dt);
+        float st = steerMode == 1 && !pads.on() ? ((held(C_RIGHT) || kR ? 1 : 0) - (held(C_LEFT) || kL ? 1 : 0)) : steerT; if (kL || kR) st = (kR ? 1 : 0) - (kL ? 1 : 0); float rate = Math.abs(st) < Math.abs(steer) ? 7f : 3.4f; if ((steerMode != 1 || pads.on()) && !kL && !kR) rate = 12; steer += Math.max(-rate * dt, Math.min(rate * dt, st - steer));
+        float gt = kU ? 1 : gasT, bt = kD ? 1 : brkT; gas += Math.max(-6 * dt, Math.min((pads.on() ? 9 : 2.6f) * dt, gt - gas)); brk += Math.max(-8 * dt, Math.min((pads.on() ? 12 : 4.5f) * dt, bt - brk));
         v.steerIn = -steer; v.throttle = gas; v.brake = brk; v.handbrake = hand; v.winchCmd = pull ? 1 : letOut ? -1 : 0; if (gas > .05f && hand && msgT <= 0) say("Handbrake is on", 1.5f);
         if (ai == null || ai.w() != w) ai = new AutoDrive(w);
         if (ai.auto && ai.to != null && mini.arrived != reached) ai.stop(); reached = mini.arrived; ai.to = mini.waypoint() ? mini.active() : null;
-        if (ai.update(v, jobs, held(C_STEER) || held(C_LEFT) || held(C_RIGHT) || kL || kR, st, gt, bt, hand, dt)) { gas = ai.auto ? v.throttle : gas; brk = v.brake; if (ai.auto) steer = -v.steerIn; }
+        if (ai.update(v, jobs, held(C_STEER) || held(C_LEFT) || held(C_RIGHT) || kL || kR || pads.steers(), st, gt, bt, hand, dt)) { gas = ai.auto ? v.throttle : gas; brk = v.brake; if (ai.auto) steer = -v.steerIn; }
         if (ai.say != null) { say(ai.say, ai.sayT); ai.say = null; }
         acc += dt; int n = 0; while (acc >= Vehicle.DT && n++ < 14) { jobs.sim.step(); acc -= Vehicle.DT; } if (n >= 14) acc = 0;
         for (Vehicle o : jobs.sim.all) if (o == v || Math.hypot(o.p[0] - v.p[0], o.p[2] - v.p[2]) < 60) parts.wheels(o, dt); parts.step(dt); r.stampTread(v); int st0 = jobs.stage; Jobs.Job j0 = jobs.job; float tx = jobs.route.tx; jobs.update(dt); if (jobs.say != null) { say(jobs.say, jobs.sayT); jobs.say = null; } if (j0 != jobs.job || tx != jobs.route.tx) { flags(); if (j0 != jobs.job) save(); }
@@ -156,7 +162,7 @@ public class OffroadGame extends ApplicationAdapter implements InputProcessor {
     // ------------------------------------------------------------------ screens
     /** how far buttons stay from the left (0) or right (1) edge: clear of the camera hole and of round corners */
     private float side(int i) { float k = Ui.H / Gdx.graphics.getHeight(), c = platform.edge(2) * k, r = c > 12 ? c - (float) Math.sqrt(c * c - (c - 12) * (c - 12)) : 0; return Math.max(34, Math.max(platform.edge(i) * k + 22, r + 14)); }
-    private float L() { return side(0); } private float R() { return ui.W - side(1); }
+    float L() { return side(0); } float R() { return ui.W - side(1); }
     private void chip(String ic, String t, float x, float y, float w_, float h, boolean on, float[] col) { ui.panel(x, y, w_, h, 18, on ? col : INK, on ? .92f : .46f); float[] c = on ? INK : WHITE; if (ic != null) ui.icon(ic, x + w_ / 2 - 21, y + (t == null ? h / 2 - 21 : 9), 42, 42, c, 1); if (t != null) ui.text(t, x + w_ / 2, ic == null ? y + h / 2 - 17 : y + h - 28, ic == null ? 30 : 20, 0, c, 1); }
     // places of the buttons on the driving screen
     private float wheelX() { return L() + 138; } static final float WY = 566, WR = 122;
@@ -172,6 +178,7 @@ public class OffroadGame extends ApplicationAdapter implements InputProcessor {
         String t0 = null; float gx = 0, gz = 0, far = 0; if (jobs.job != null) { t0 = jobs.head(); gx = jobs.gx; gz = jobs.gz; far = jobs.left; } else if (mini.waypoint()) { t0 = mini.name(); gx = mini.gx; gz = mini.gz; far = mini.left; } else { float bd = 1e9f; for (int i = 0; i < w.sites.length; i++) if ((found >> i & 1) == 0) { float d = (float) Math.hypot(w.sites[i].x - v.p[0], w.sites[i].z - v.p[2]); if (d < bd) { bd = d; t0 = w.sites[i].name; gx = w.sites[i].x; gz = w.sites[i].z; far = d; } } }
         boolean both = jobs.job != null && mini.waypoint(); if (t0 != null) heading(t0, gx, gz, far, 20, jobs.job == null && mini.waypoint() ? MiniMap.PINK : AMBER);
         if (both) heading(mini.name(), mini.gx, mini.gz, mini.left, 64, MiniMap.PINK);
+        if (pads.on()) { pads.hud(); message(both ? 112 : 82, .62f); if (showFps) ui.text(Math.round(1000 / Math.max(1, frameMs)) + " fps  " + r.W + "x" + r.H, l + 262, 112, 20, -1, WHITE, .8f); return; }
         // top right
         chip("menu", null, rr - 64, 20, 64, 64, false, AMBER); chip("map", null, rr - 138, 20, 64, 64, false, AMBER); chip("cam", null, rr - 212, 20, 64, 64, false, AMBER); chip("light", null, rr - 286, 20, 64, 64, lamps, bar && lamps ? WHITE : AMBER); chip(null, "JOBS", rr - 384, 20, 88, 64, jobs.job != null, AMBER);
         // steering
@@ -271,13 +278,14 @@ public class OffroadGame extends ApplicationAdapter implements InputProcessor {
     private float rowH() { return Math.min(78, 556f / (rows().length / 2)); }
     private void menuUi() {
         ui.rect(0, 0, ui.W, Ui.H, INK, .62f); float x = ui.W / 2 - 430; ui.text(back == DRIVE ? "Paused" : "Settings", x, 52, 60, -1, WHITE, 1); String[] s = rows(); float rh = rowH(); for (int i = 0; i < s.length / 2; i++) { float y = 132 + i * rh, ty = y + rh / 2 - 23; ui.panel(x, y, 500, rh - 10, 18, INK, .72f); ui.text(s[i * 2], x + 24, ty, 30, -1, WHITE, .85f); ui.text(s[i * 2 + 1], x + 476, ty, 30, 1, AMBER, 1); } if (menuNote.length() > 0) ui.text(menuNote, x + 500, 76, 24, 1, AMBER, 1);
+        ui.panel(x + 530, 508, 330, 78, 22, INK, .8f); ui.text("Controller", x + 695, 528, 34, 0, WHITE, 1);
         float bx = x + 530; String[] b = back == DRIVE ? new String[]{"Resume", "Recover here", "Tow to a garage", "Garage, workshop"} : new String[]{"Back"}; for (int i = 0; i < b.length; i++) { ui.panel(bx, 140 + i * 92, 330, 78, 22, i == 0 ? AMBER : INK, i == 0 ? 1 : .8f); ui.text(b[i], bx + 165, 140 + i * 92 + 20, 34, 0, i == 0 ? INK : WHITE, 1); } ui.text("Version 0.5", bx, 640, 22, -1, WHITE, .5f);
     }
 
     // ------------------------------------------------------------------ fingers
-    private boolean in(float x, float y, float bx, float by, float bw, float bh) { return x >= bx && y >= by && x <= bx + bw && y <= by + bh; }
+    boolean in(float x, float y, float bx, float by, float bw, float bh) { if (pads.focus.asking) { pads.focus.add(bx, by, bw, bh); return false; } return x >= bx && y >= by && x <= bx + bw && y <= by + bh; }
     private float ux(int x) { return x * ui.W / Gdx.graphics.getWidth(); } private float uy(int y) { return y * Ui.H / Gdx.graphics.getHeight(); }
-    public boolean touchDown(int sx, int sy, int p, int button) { if (state == LOAD || p >= own.length || dead) return false; float x = ux(sx), y = uy(sy); px[p] = x; py[p] = y; try { tap(x, y, p); } catch (Throwable e) { fail(e); } return true; }
+    public boolean touchDown(int sx, int sy, int p, int button) { if (state == LOAD || p >= own.length || dead) return false; pads.touched(); float x = ux(sx), y = uy(sy); px[p] = x; py[p] = y; try { tap(x, y, p); } catch (Throwable e) { fail(e); } return true; }
     private void tap(float x, float y, int p) {
         float l = L(), rr = R(); own[p] = C_NONE;
         if (state == GARAGE) {
@@ -286,8 +294,10 @@ public class OffroadGame extends ApplicationAdapter implements InputProcessor {
             boolean can = pref.getFloat("x", 0) > 1 && pref.getInteger("scar", -1) == car; if (in(x, y, rr - 280, 592, 290, 110)) { startDrive(can); return; } if (can && in(x, y, rr - 280, 520, 290, 70)) { startDrive(false); return; } own[p] = C_CAM; return;
         }
         if (state == SHOP) {
-            if (in(x, y, rr - 204, 8, 220, 90)) { sure = -1; state = GARAGE; return; } for (int i = 0; i < Upgrades.N; i++) { float bx = shopX(i) + shopW() - 204, by = shopY(i) + 8; if (!in(x, y, bx, by, 200, 126) || shop.full(car, i)) continue; String n = shop.name(car, i); if (pay(i, shop.price(car, i)) && shop.buy(car, i, jobs)) { spawnGarage(); openShop(); save(); say(n + " fitted", 3); } return; } sure = -1; return;
+            if (in(x, y, rr - 204, 8, 220, 90)) { sure = -1; state = GARAGE; return; } for (int i = 0; i < Upgrades.N; i++) { float bx = shopX(i) + shopW() - 204, by = shopY(i) + 8; if (shop.full(car, i) || !in(x, y, bx, by, 200, 126)) continue; String n = shop.name(car, i); if (pay(i, shop.price(car, i)) && shop.buy(car, i, jobs)) { spawnGarage(); openShop(); save(); say(n + " fitted", 3); } return; } sure = -1; return;
         }
+        if (state == PadPlay.PAGE) { pads.tap(x, y); return; }
+        if (state == MENU && in(x, y, ui.W / 2 + 100, 508, 330, 84)) { pads.open(); return; }
         if (state == TRAVEL) return; if (state == MAP) { mapTap(x, y); return; }
         if (state == JOBS) { float x0 = jx(); if (in(x, y, x0 + 840, 14, 210, 86)) { state = DRIVE; clearTouch(); return; } if (jobs.job != null) { if (in(x, y, x0, 316, 250, 90)) { jobs.drop(); flags(); save(); openJobs(); } return; } for (int i = 0; i < jobs.offers.size(); i++) if (in(x, y, x0, 112 + i * 116, 1040, 108)) { jobs.take(jobs.offers.get(i)); say(jobs.say, 6); jobs.say = null; flags(); state = DRIVE; clearTouch(); save(); return; } return; }
         if (state == MENU) {
@@ -315,7 +325,7 @@ public class OffroadGame extends ApplicationAdapter implements InputProcessor {
     }
     public boolean touchUp(int sx, int sy, int p, int b) { if (p >= own.length) return false; int o = own[p]; own[p] = C_NONE; if (o == C_STEER) steerT = 0; if (o == C_GAS) gasT = 0; if (o == C_BRAKE) brkT = 0; if (o == C_PULL) pull = false; if (o == C_OUT) letOut = false; return true; }
     public boolean touchCancelled(int x, int y, int p, int b) { return touchUp(x, y, p, b); }
-    public boolean keyDown(int k) { if (k == Input.Keys.BACK || k == Input.Keys.ESCAPE) { if (state == DRIVE) { back = DRIVE; state = MENU; save(); } else if (state == MAP || state == JOBS) state = DRIVE; else if (state == MENU) state = back; else if (state == SHOP) { sure = -1; state = GARAGE; } else if (state == GARAGE) { save(); Gdx.app.exit(); } clearTouch(); return true; } return key(k, true); }
+    public boolean keyDown(int k) { if (k == Input.Keys.BACK || k == Input.Keys.ESCAPE) { if (state == DRIVE) { back = DRIVE; state = MENU; save(); } else if (state == MAP || state == JOBS) state = DRIVE; else if (state == PadPlay.PAGE) state = MENU; else if (state == MENU) state = back; else if (state == SHOP) { sure = -1; state = GARAGE; } else if (state == GARAGE) { save(); Gdx.app.exit(); } clearTouch(); return true; } return key(k, true); }
     public boolean keyUp(int k) { return key(k, false); }
     private boolean key(int k, boolean d) { switch (k) { case Input.Keys.LEFT: case Input.Keys.A: kL = d; break; case Input.Keys.RIGHT: case Input.Keys.D: kR = d; break; case Input.Keys.UP: case Input.Keys.W: kU = d; break; case Input.Keys.DOWN: case Input.Keys.S: kD = d; break; default: return false; } return true; }
     public boolean keyTyped(char c) { return false; } public boolean mouseMoved(int x, int y) { return false; } public boolean scrolled(float a, float b) { return false; }

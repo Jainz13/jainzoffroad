@@ -7,7 +7,7 @@ import com.badlogic.gdx.backends.android.AndroidApplication;
 import com.badlogic.gdx.backends.android.AndroidApplicationConfiguration;
 
 public class MainActivity extends AndroidApplication implements Platform {
-    private boolean shown, ready; private Tilt tilt; private final int[] edge = new int[3];
+    private boolean shown, ready; private Tilt tilt; private PadInput pads; private final int[] edge = new int[3];
 
     @Override protected void onCreate(Bundle b) {
         App.write("start.txt", "", false); wide(); super.onCreate(b); App.log("activity open");
@@ -25,7 +25,7 @@ public class MainActivity extends AndroidApplication implements Platform {
             c.stencil = 0;
             c.numSamples = 0;
             OffroadGame g = new OffroadGame(this); g.safe = getIntent().getBooleanExtra("safe", false); g.demo = getIntent().getStringExtra("demo");
-            initialize(new Pacer(this, g), c); wide(); watchEdges(); App.log("engine open" + (g.safe ? ", safe start" : ""));
+            initialize(new Pacer(this, g), c); pads = new PadInput(this, g.pads.pad); wide(); watchEdges(); App.log("engine open" + (g.safe ? ", safe start" : ""));
         } catch (Throwable e) { fatal(App.trace(e)); }
     }
     /** the picture also fills the strip beside the camera hole */
@@ -43,6 +43,12 @@ public class MainActivity extends AndroidApplication implements Platform {
     @Override public int edge(int which) { return edge[which]; }
     @Override public boolean canTilt() { return tilt != null && tilt.there(); }
     @Override public void tilt(TiltSteer to) { if (tilt != null) tilt.send(to); }
+
+    // a game controller comes before everything else, see PadInput
+    @Override public boolean dispatchKeyEvent(KeyEvent e) { return pads != null && pads.key(e) || super.dispatchKeyEvent(e); }
+    @Override public boolean dispatchGenericMotionEvent(MotionEvent e) { return pads != null && pads.motion(e) || super.dispatchGenericMotionEvent(e); }
+    @Override public boolean dispatchTouchEvent(MotionEvent e) { return pads != null && pads.touchPad(e) || super.dispatchTouchEvent(e); }
+    @Override protected void onDestroy() { if (pads != null) pads.close(); super.onDestroy(); }
 
     @Override protected void onPause() { if (!shown && !ready) App.log("LEFT while loading"); super.onPause(); }
 
