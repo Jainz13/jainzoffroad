@@ -159,8 +159,8 @@ public final class Spec {
     }
     /** Two-axle flatbed trailer. The coupling is at its front end. */
     public static Spec trailer() {
-        Spec s = new Spec(); s.id = "trailer"; s.name = "Trailer"; s.mass = 640; s.ix = 1150; s.iy = 1250; s.iz = 330; s.wheelbase = .92f; s.zFront = .28f; s.track = 1.78f; s.hubY = -.26f; s.R = .36f; s.W = .235f; s.wheelI = 1.3f; s.unsprung = 34;
-        s.kF = 62e3f; s.kR = 62e3f; s.cF = 2600; s.cR = 2600; s.droop = .09f; s.bump = .10f; s.arbF = s.arbR = 6e3f; s.curve = new float[]{0, 0}; s.redline = 1000; s.gears = new float[]{1}; s.fin = s.low = s.reverse = 1; s.brakeN = 2600; s.drag = .7f; s.winchN = 1; s.fuelL = 1;
+        Spec s = new Spec(); s.id = "trailer"; s.name = "Trailer"; s.mass = 900; s.ix = 1900; s.iy = 2050; s.iz = 620; s.wheelbase = .92f; s.zFront = .28f; s.track = 1.78f; s.hubY = -.26f; s.R = .36f; s.W = .235f; s.wheelI = 1.3f; s.unsprung = 34;
+        s.kF = 18e3f; s.kR = 18e3f; s.cF = 2600; s.cR = 2600; s.droop = .13f; s.bump = .15f; s.arbF = s.arbR = 12e3f; s.curve = new float[]{0, 0}; s.redline = 1000; s.gears = new float[]{1}; s.fin = s.low = s.reverse = 1; s.brakeN = 2600; s.drag = .7f; s.winchN = 1; s.fuelL = 1;
         s.length = 5.45f; s.width = 2.0f; s.height = .8f; s.belly = -.12f; s.zBack = -2.35f; s.intakeY = 9; s.pts = new float[]{.95f, -.10f, 1.6f, -.95f, -.10f, 1.6f, .95f, -.12f, -2.3f, -.95f, -.12f, -2.3f, 0, -.50f, 2.55f, 0, -.12f, 0, .95f, .05f, 1.65f, -.95f, .05f, 1.65f, .95f, 0, -2.35f, -.95f, 0, -2.35f, 0, 0, -2.35f, .95f, .35f, 0, -.95f, .35f, 0}; return s;
     }
     /** Cab-over delivery lorry: heavy and helpless off the road. */

@@ -346,10 +346,10 @@ public final class World {
         s.p0 = lerp(lerp(7e3f + 50e3f * p, 16e3f, wg), 10e3f * soak, wm) * weak;
         s.p1 = lerp(lerp(190e3f + 150e3f * p, 175e3f, wg), 125e3f * soak, wm) * weak;
         s.eta = lerp(lerp(1.0e4f, 1.6e4f, wg), 2.4e4f, wm);
-        float hard = lerp(lerp(.77f, .98f, p), .92f, rk); hard = lerp(hard, .88f, ta);
-        float g = lerp(hard, lerp(.65f, .47f, p), Math.min(1, sd / .05f)); g = lerp(g, .57f, sa * (1 - .6f * p));
+        float hard = lerp(lerp(.80f, .98f, p), .92f, rk); hard = lerp(hard, 1.02f, ta);
+        float g = lerp(hard, lerp(.65f, .52f, p), Math.min(1, sd / .05f)); g = lerp(g, .57f, sa * (1 - .6f * p));
         s.mu = lerp(g, .60f * soak + .02f, m);
-        s.mu *= 1 - (.21f - .07f * ta) * rainWet * (1 - s.snow) * (1 - .5f * s.sand) * (1 - .5f * m);          // rain takes some grip away
+        s.mu *= 1 - (.18f - .08f * ta) * rainWet * (1 - s.snow) * (1 - .5f * s.sand) * (1 - .5f * m);          // rain takes some grip away
         s.mu *= 1 - .22f * s.loose;
         s.mu = lerp(s.mu, .14f + .9f * Math.min(.13f, sd), ic);
         s.slipGain = .26f * m + (.05f * s.snow + .16f * s.sand) * (1 - ic) + .10f * s.loose * (1 - rk) * (1 - p);
