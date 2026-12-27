@@ -7,6 +7,7 @@ package com.jainz.offroad;
  */
 public final class Vehicle {
     public static final float DT = 1f / 240f;
+    static float P(String n, float d) { return Float.parseFloat(System.getProperty(n, "" + d)); } static final float FS = P("fs", .6f), FM = P("fm", .6f), FN = P("fn", .4f), DG = P("dg", 1), CL = P("cl", .30f), EZ = P("ez", .5f);
     public static final int H2 = 0, H4 = 1, L4 = 2;
     final World w; public final Spec s;
 
@@ -35,7 +36,7 @@ public final class Vehicle {
     public boolean fragile = true;
     // ---- load on board, things joined to this vehicle
     public float cargo, cargoY, cargoZ; public boolean passive; public Vehicle roped; public float rx_, ry_, rz_;       // rope end on the other vehicle, its own axes
-    public Vehicle trailer; int rest; float join; private final float[] ext = new float[6];
+    public Vehicle trailer; float tug; int rest; float join; private final float[] ext = new float[6];
 
     private final World.Soil soil = new World.Soil();
     private final float[] F = new float[3], M = new float[3];
@@ -112,7 +113,7 @@ public final class Vehicle {
             float lx = (i & 1) == 0 ? s.track / 2 : -s.track / 2, lz = f ? s.zFront : s.zRear();
             force(m[3] * fs, m[4] * fs, m[5] * fs, wx(lx, 0, lz), wy(lx, 0, lz), wz(lx, 0, lz));
         }
-        hull(dt); trees(dt); winch(dt); hitch(); water(dt);
+        tug -= dt; hull(dt); trees(dt); winch(dt); hitch(); water(dt);
         // air
         float sp = (float) Math.sqrt(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]); for (int k = 0; k < 3; k++) F[k] -= s.drag * 1.3f * 1.2f * sp * v[k];
 
@@ -207,7 +208,7 @@ public final class Vehicle {
         float K = s.mass * 95f / 3f, Fx = 0, Fy = 0, Fz = 0, sw = 0, sx = 0, sy = 0, sz = 0, rockW = 0, dig = 0;
         float area = s.R * .244f * s.W / 3f, sinkSum = 0;
         float R = s.R, wsp = Math.abs(spin[i] * R - (hvx * fx + hvy * fy + hvz * fz));
-        float th = Math.max(.004f, soil.T);
+        float th = Math.max(.004f, soil.T), flo = passive ? 1 + FS * soil.sand + FM * soil.mud + FN * soil.snow : 1;
         for (int a = 0; a < NA; a++) {
             float dx = fx * SA[a] - ux * CA[a], dy = fy * SA[a] - uy * CA[a], dz = fz * SA[a] - uz * CA[a];
             if (dy > -.15f) continue;
@@ -223,13 +224,13 @@ public final class Vehicle {
                 if (!onRock && soil.T > .012f) {
                     float z = w.pressed(px, pz), rr = z / th;
                     float r2 = rr * rr, sup = soil.p0 + soil.p1 * (rr > 0 ? r2 : 0) + (rr > .75f ? 2.2e6f * (rr - .75f) * (rr - .75f) : 0);
-                    sup *= 1 - .55f * SA[a] * SA[a];                                // a loose edge is easier to push over than a floor
+                    sup *= flo * (1 - .55f * SA[a] * SA[a]);                                // a loose edge is easier to push over than a floor
                     if (rr < 1 && (SA[a] > .4f || SA[a] < -.4f)) f = Math.min(f, sup * area * 1.35f);
                     float over = f / area - sup;
                     float give = 0;
                     if (over > 0 && rr < 1.25f) give = Math.min(pen * .5f, over / soil.eta * dt);
                     // a spinning tyre throws soil out from under itself
-                    if (wsp > .5f && rr < 1.45f && CA[a] > .75f) give += soil.slipGain * Math.min(6, wsp) * .035f * dt * (1.45f - rr) * Math.min(1, f / 200f);
+                    if (wsp > .5f && rr < 1.45f && CA[a] > .75f) give += DG * soil.slipGain * Math.min(6, wsp) * .035f * dt * (1.45f - rr) * Math.min(1, f / 200f);
                     if (give > 0) {
                         w.press(px, pz, give, give * 14f + dt * .6f); dig += give;
                         float spill = give * (.16f * soil.mud + .08f * soil.snow);
@@ -242,6 +243,7 @@ public final class Vehicle {
             }
         }
         float N = (float) Math.sqrt(Fx * Fx + Fy * Fy + Fz * Fz); back[i] = -(Fx * m[6] + Fy * m[7] + Fz * m[8]);
+        if (tug > 0 && back[i] > 0) { float ease = -(passive ? EZ : EZ * .7f) * Math.min(1, soil.T * 14) * Math.min(0, Fx * fx + Fy * fy + Fz * fz); Fx += fx * ease; Fy += fy * ease; Fz += fz * ease; }
         load[i] = N; dug[i] = dig; wheelMud[i] = soil.mud; wheelSnow[i] = soil.snow; wheelIce[i] = soil.ice; wheelWater[i] = Math.max(0, soil.water > 0 ? soil.waterY - (hyw - R) : 0); wheelSand[i] = soil.sand; wheelTar[i] = soil.packed;
         touch[i] = N > 40; tyreF[i] = 0;
         float I = s.wheelI + (drive == H2 && front ? 0 : gearI);
@@ -275,7 +277,7 @@ public final class Vehicle {
             }
         } else { zx[i] = zy[i] = 0; slip[i] = spin[i] * R - fwd; latSlip[i] = 0; sink[i] = 0; cx[i] = hxw - ux * R; cy[i] = hyw - uy * R; cz[i] = hzw - uz * R; spin[i] += drv[i] / I * dt; }
         // mud clings: the faster you push through it, the harder it holds
-        if (N > 40 && soil.mud > .05f) { float k = s.mass * .30f * soil.mud * soil.T * Math.min(1, N / (s.mass * 2.4f)); Fx -= hvx * k; Fz -= hvz * k; }
+        if (N > 40 && soil.mud > .05f) { float k = s.mass * CL * soil.mud * soil.T * Math.min(1, N / (s.mass * 2.4f)); Fx -= hvx * k; Fz -= hvz * k; }
         // water and mud stirred by the wheel
         spin[i] *= 1 - Math.min(.5f, (wheelWater[i] * 1.2f + (touch[i] ? soil.mud * sink[i] * 2.0f : 0)) * dt);
         // brakes can stop a wheel but never turn it backwards
@@ -291,6 +293,7 @@ public final class Vehicle {
     private void hull(float dt) {
         float[] a = s.pts; float n = a.length / 3f;
         for (int i = 0; i < a.length; i += 3) {
+            if (a[i + 1] < -.45f && !handbrake && passiveTrailer()) continue;       // the front leg is wound up while it is being pulled
             float x = wx(a[i], a[i + 1], a[i + 2]), y = wy(a[i], a[i + 1], a[i + 2]), z = wz(a[i], a[i + 1], a[i + 2]);
             float g = w.ground(x, z); boolean rock = false; for (int r : w.rocksNear(x, z)) { float t = w.rockAt(r, x, z); if (t > g) { g = t; rock = true; } }
             float pen = g - y; if (pen <= 0) continue;
@@ -376,9 +379,13 @@ public final class Vehicle {
                 float score = d * .6f + (1 - cs) * 45 + 6 + (rear ? 25 : 0); if (score < best) { best = score; bx = w.rocks[i]; bz = w.rocks[i + 1]; by = w.base(bx, bz) + .4f * w.rocks[i + 2]; br = rear; }
             }
         }
+        // no good tree: a ground anchor is dug in up to 24 m ahead, on the road if there is one. It holds less than a tree
+        anchored = false; for (int k = -3; k <= 3; k++) { float z0 = s.zBack + (wantRear ? 0 : s.length), a = yaw() + (wantRear ? (float) Math.PI : 0) + k * .16f, x = wx(0, 0, z0) + (float) Math.sin(a) * 24, z = wz(0, 0, z0) + (float) Math.cos(a) * 24; if (x < 20 || z < 20 || x > World.N - 20 || z > World.N - 20) continue; float score = 25 + Math.abs(k) * 1.5f + Math.max(0, w.waterAt(x, z) - w.base(x, z)) * 30; if (w.road(x, z, near)) score += Math.min(6, near[0]); else score += 6; if (score < best) { best = score; bx = x; bz = z; by = w.base(x, z) + .15f; br = wantRear; anchored = true; } }
         if (best > 1e8f) return false;
         roped = null; ax = bx; ay = by; az = bz; winchRear = br; winchOn = true; ropeNow = ropeLen(); ropeL = ropeNow + .15f; ropeF = 0; return true;
     }
+    /** true while the rope is tied to a ground anchor and not to a tree or a rock */
+    public boolean anchored; private final float[] near = new float[4];
     public float ropeZ() { return winchRear ? s.zBack : s.zBack + s.length; }
     private float ropeLen() { float z = ropeZ(), x = wx(0, -.05f, z) - ax, y = wy(0, -.05f, z) - ay, zz = wz(0, -.05f, z) - az; return (float) Math.sqrt(x * x + y * y + zz * zz); }
     /** a push from something else, felt in the next step */
@@ -388,7 +395,7 @@ public final class Vehicle {
     /** tie the rope to the nearer end of another vehicle, from whichever of our ends faces it */
     public void hook(Vehicle o) {
         float best = 1e9f; for (int e = 0; e < 2; e++) for (int f = 0; f < 2; f++) { float z = e == 1 ? s.zBack : s.zBack + s.length, zo = f == 1 ? o.s.zBack : o.s.zBack + o.s.length; float dx = wx(0, -.1f, z) - o.wx(0, -.1f, zo), dz = wz(0, -.1f, z) - o.wz(0, -.1f, zo), d = dx * dx + dz * dz + (f == 1 ? 6 : 0); if (d < best) { best = d; winchRear = e == 1; rz_ = zo; } }
-        roped = o; rx_ = 0; ry_ = -.1f; winchOn = true; anchor(); ropeNow = ropeLen(); ropeL = Math.max(3.2f, ropeNow + .2f); ropeF = 0;
+        anchored = false; roped = o; rx_ = 0; ry_ = -.1f; winchOn = true; anchor(); ropeNow = ropeLen(); ropeL = Math.max(3.2f, ropeNow + .2f); ropeF = 0;
     }
     private void anchor() { if (roped != null) { ax = roped.wx(rx_, ry_, rz_); ay = roped.wy(rx_, ry_, rz_); az = roped.wz(rx_, ry_, rz_); } }
     public void unhook() { winchOn = false; roped = null; ropeF = 0; }
@@ -402,7 +409,7 @@ public final class Vehicle {
     private void hitch() {
         Vehicle t = trailer; if (t == null) return; float ax = wx(0, HY, hitchZ()), ay = wy(0, HY, hitchZ()), az = wz(0, HY, hitchZ()), bx = t.wx(0, HY + .16f, t.tongueZ()), by = t.wy(0, HY + .16f, t.tongueZ()), bz = t.wz(0, HY + .16f, t.tongueZ());
         velAt(ax, ay, az, va); t.velAt(bx, by, bz, vb); join = Math.max(0, join - 1.2f * DT); float dx = bx - ax, dy = by - ay, dz = bz - az, d = (float) Math.sqrt(dx * dx + dy * dy + dz * dz) + 1e-6f, e = Math.max(0, d - join) / d; float k = 4.2e5f, c = 9500; float fx = dx * e * k + (vb[0] - va[0]) * c, fy = dy * e * k + (vb[1] - va[1]) * c * .5f, fz = dz * e * k + (vb[2] - va[2]) * c; float f = (float) Math.sqrt(fx * fx + fy * fy + fz * fz), mx = 9e4f; if (join > .02f) mx = 2.2e4f; if (f > mx) { f = mx / f; fx *= f; fy *= f; fz *= f; }
-        force(fx, fy, fz, ax, ay, az); t.ext(-fx, -fy, -fz, bx, by, bz);
+        t.tug = .3f; force(fx, fy, fz, ax, ay, az); t.ext(-fx, -fy, -fz, bx, by, bz);
     }
     /** two bodies can't share a place */
     static void bump(Vehicle a, Vehicle b) { float dx = a.p[0] - b.p[0], dz = a.p[2] - b.p[2], r = (a.s.length + b.s.length) * .5f + 1.2f; if (dx * dx + dz * dz > r * r) return; a.poke(b); b.poke(a); }
@@ -417,12 +424,12 @@ public final class Vehicle {
         float oz = ropeZ(), x = wx(0, -.05f, oz), y = wy(0, -.05f, oz), z = wz(0, -.05f, oz), dx = ax - x, dy = ay - y, dz = az - z, d = (float) Math.sqrt(dx * dx + dy * dy + dz * dz);
         ropeNow = d; dx /= d; dy /= d; dz /= d;
         float rx = x - p[0], ry = y - p[1], rz = z - p[2], vx = v[0] + om[1] * rz - om[2] * ry, vy = v[1] + om[2] * rx - om[0] * rz, vz = v[2] + om[0] * ry - om[1] * rx, vr = vx * dx + vy * dy + vz * dz; if (roped != null) { roped.velAt(ax, ay, az, vb); vr -= vb[0] * dx + vb[1] * dy + vb[2] * dz; }
-        float ext = d - ropeL, f = 0;
+        float ext = d - ropeL, f = 0, most = s.winchN * (anchored ? .7f : 1);
         if (ext > 0) f = Math.max(0, s.mass * 38f * ext - s.mass * 2.2f * vr);
-        if (winchCmd > 0 && ropeL > 1.6f) { if (f < s.winchN) ropeL -= .75f * (1 - .55f * f / s.winchN) * dt; if (ropeL > d + .1f) ropeL -= 2.5f * dt; }
+        if (winchCmd > 0 && ropeL > 1.6f) { if (f < most) ropeL -= .75f * (1 - .55f * f / most) * dt; if (ropeL > d + .1f) ropeL -= 2.5f * dt; }
         if (winchCmd < 0) ropeL = Math.min(32, ropeL + 1.5f * dt);
-        if (f > s.winchN * 1.25f) { ropeL += (f - s.winchN * 1.25f) / (s.mass * 38f) * .2f; f = s.winchN * 1.25f; }    // the drum slips before it breaks
-        ropeF = f; if (f > 0) { force(dx * f, dy * f, dz * f, x, y, z); if (roped != null) roped.ext(-dx * f, -dy * f, -dz * f, ax, ay, az); }
+        if (f > most * 1.25f) { ropeL += (f - most * 1.25f) / (s.mass * 38f) * .2f; f = most * 1.25f; }    // the drum slips before it breaks
+        ropeF = f; if (f > 0) { force(dx * f, dy * f, dz * f, x, y, z); if (roped != null) { if (f > 300) roped.tug = .3f; roped.ext(-dx * f, -dy * f, -dz * f, ax, ay, az); } }
     }
     private void water(float dt) {
         hullWater = 0; float wy0 = w.waterAt(p[0], p[2]); if (wy0 < p[1] + s.belly - 1.5f || World.b(w.ice, p[0], p[2]) > .3f) { flood = Math.max(0, flood - dt * .3f); return; }

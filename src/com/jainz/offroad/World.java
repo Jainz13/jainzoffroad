@@ -300,7 +300,7 @@ public final class World {
         float sd = b(snow, x, z) * .75f, m = b(mud, x, z), p = Math.max(b(packed, x, z), b(tar, x, z)), ic = b(ice, x, z), rk = b(rock, x, z), th = b(thaw, x, z), sa = b(sand, x, z), ta = b(tar, x, z);
         s.mud = m; s.snow = Math.min(1, sd / .12f) * (1 - m); s.ice = ic; s.rock = rk; s.packed = p; s.sand = sa * (1 - m);
         s.waterY = waterAt(x, z); s.water = Math.max(0, s.waterY - base(x, z)); if (ic > .3f) s.water = 0;
-        float md = m * (.13f + .31f * th) + Math.min(s.water, .5f) * .12f * (1 - rk), sn = sd * .8f * (1 - .45f * p), sg = sa * .24f * (1 - .8f * p), gd = .025f * (1 - p);
+        float md = m * (.13f + .31f * th) * (1 - .5f * p) + Math.min(s.water, .5f) * .12f * (1 - rk), sn = sd * .8f * (1 - .45f * p), sg = sa * .24f * (1 - .8f * p), gd = .025f * (1 - p);
         s.T = Math.max(Math.max(md, sn), Math.max(sg, gd)) * (1 - .97f * ta);
         float wm = md / (md + sn + sg + .01f), wg = sg / (md + sn + sg + .01f); float soak = 1 - .3f * Math.min(1, s.water * 2);
         s.p0 = lerp(lerp(7e3f + 50e3f * p, 16e3f, wg), 10e3f * soak, wm);
