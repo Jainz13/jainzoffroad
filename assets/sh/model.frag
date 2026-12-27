@@ -54,7 +54,7 @@ void main(){
       if(k==6)em=vec3(1.,.97,.92)*uLampOn.w*(.3+1.3*gl+core*8.)*cell;}
     coat=1.;}
   if(k==13)em=vec3(1.,.74,.42)*max(0.,uLitP.x)*9.;
-  if(k==14&&uHC.r>0.){vec3 t=vP-uHP[0];float r2=dot(t,t),r=sqrt(r2);em+=alb*uHC*beam(t,r)*9./(6.+r2*.10)*max(dot(N,V),0.);}   // foil that throws lamp light back
+  if(k==14&&uHC.r>0.){vec3 t=vP-uHP[0];float r2=dot(t,t),r=sqrt(r2);em+=alb*uHC*beam(t,r)*4./(6.+r2*.10)*max(dot(N,V),0.);}   // foil that throws lamp light back
   if(k==8){em=vec3(1.,.52,.18)*2.6;}
   if(k==11)em=vec3(.020,.046,.055)*step(.001,uLampOn.x);
   bool cabin=k>=10&&k<13; bool in_=k==2&&dot(N,V)<0.;if(in_)N=-N;

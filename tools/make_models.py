@@ -1129,24 +1129,26 @@ def rd_wireh():
     for x,z in((4.2,17.75),(-4.2,17.75),(3.4,20.75),(-3.4,20.75),(2.7,23.75),(-2.7,23.75),(0,25.)):
         n=12; p=[(x,i/n,z-(4.6 if x else 3.2)*4*(i/n)*(1-i/n)) for i in range(n+1)]
         for a,b in zip(p,p[1:]): cyl(a,b,.02,'rdwire',3,cap=False)
-def rd_delin(): box((0,0,.5),(.12,.05,1.05),'rdwhite',0); box((0,0,.80),(.125,.055,.16),'rdink',0); box((0,-.03,.80),(.06,.012,.12),'rdred',0)
+def rd_delin(): box((0,0,.35),(.12,.05,.74),'rdwhite',0); box((0,0,.80),(.12,.05,.16),'rdink',0); box((0,0,.95),(.12,.05,.14),'rdwhite',0); box((0,-.045,.80),(.07,.03,.11),'rdred',0)
 def rd_snowp():
     for i in range(5): cyl((0,0,i*.42),(0,0,i*.42+.42),.028,'rdred' if i%2 else 'rdwhite',5,cap=i==4)
 def rd_rail():
     p=[(-.01,.47),(-.06,.52),(-.06,.58),(-.01,.62),(-.06,.67),(-.06,.73),(-.01,.78)]
     add([(x,y,z) for y in(0,3) for x,z in p],[(i,i+1,8+i,7+i) for i in range(6)],'rdzinc'); add([(x+.012,y,z) for y in(0,3) for x,z in p],[(i,7+i,8+i,i+1) for i in range(6)],'rdzinc'); box((.09,.12,.30),(.07,.12,1.0),'rdzinc',0); box((-.066,.12,.625),(.012,.05,.08),'rdred',0)
 def rd_median(): prism([(-.30,0),(.30,0),(.27,.09),(.12,.32),(.085,.86),(-.085,.86),(-.12,.32),(-.27,.09)],0,3,'rdconc',0); PARTS[-1].data.transform(Matrix.Rotation(math.pi/2,4,'Z')); PARTS[-1].data.transform(Matrix.Translation((0,0,0)))
-def rd_km(): box((0,0,.55),(.07,.05,1.1),'rdzinc',0); box((0,-.03,1.02),(.46,.03,.42),'rdgreen',0); box((0,-.02,1.02),(.50,.02,.46),'rdwhite',0)
+def rd_frame(x,z,w,h,t,mat):   # a border beside the plate, never behind it: two layers close together flicker far away
+    both((x+w/2+t/2,-.03,z),(t,.05,h+2*t),mat,0); box((x,-.03,z+h/2+t/2),(w,.05,t),mat,0); box((x,-.03,z-h/2-t/2),(w,.05,t),mat,0)
+def rd_km(): box((0,0,.55),(.07,.05,1.1),'rdzinc',0); box((0,-.03,1.02),(.46,.03,.42),'rdgreen',0); rd_frame(0,1.02,.46,.42,.03,'rdwhite')
 def rd_board():
-    both((1.3,.06,1.5),(.11,.11,4.0),'rdzinc',0); box((0,-.03,2.35),(3.7,.05,1.75),'rdgreen',0); box((0,-.015,2.35),(3.8,.05,1.85),'rdwhite',0); box((0,.02,2.35),(3.8,.03,1.85),'rdzinc',0)
+    both((1.3,.06,1.5),(.11,.11,4.0),'rdzinc',0); box((0,-.03,2.35),(3.7,.05,1.75),'rdgreen',0); rd_frame(0,2.35,3.7,1.75,.06,'rdwhite')
 def rd_tri(c,r,y,t,mat): x,z=c; v=[(x+r*math.sin(a),yy,z+r*math.cos(a)) for yy in(y,y-t) for a in(0,2.0944,4.18879)]; add(v,[(0,1,2),(5,4,3),(0,3,4,1),(1,4,5,2),(2,5,3,0)],mat)
 def rd_warn():
-    box((0,.02,.95),(.06,.05,1.9),'rdzinc',0); rd_tri((0,1.95),.60,-.005,.02,'rdred'); rd_tri((0,1.95),.42,-.026,.012,'rdyel')
-    for a,b in(((.06,1.76),(.06,1.92)),((.06,1.92),(-.08,2.0)),((-.08,2.0),(-.02,2.12))): cyl((a[0],-.045,a[1]),(b[0],-.045,b[1]),.025,'rdink',4)
+    box((0,.02,.95),(.06,.05,1.9),'rdzinc',0); rd_tri((0,1.95),.60,-.005,.02,'rdred'); rd_tri((0,1.95),.42,-.07,.03,'rdyel')
+    for a,b in(((.06,1.76),(.06,1.92)),((.06,1.92),(-.08,2.0)),((-.08,2.0),(-.02,2.12))): cyl((a[0],-.13,a[1]),(b[0],-.13,b[1]),.03,'rdink',4)
 def rd_chev():
     both((.38,.03,.6),(.05,.05,1.4),'rdzinc',0); box((0,0,1.2),(1.05,.04,.62),'rdyel',0)
     for x in(-.28,.12):
-        for s in(-1,1): box((x+.07,-.026,1.2+s*.12),(.12,.014,.33),'rdink',0,(0,-s*.6,0))
+        for s in(-1,1): box((x+.07,-.055,1.2+s*.12),(.12,.07,.33),'rdink',0,(0,-s*.6,0))
 def rd_fence():
     cyl((0,0,-.3),(0,0,1.25),.05,'rdwood',5,.045)
     for z in(.35,.68,1.0): cyl((0,0,z+.02),(0,3,z+.02),.008,'rdwire',3,cap=False)
