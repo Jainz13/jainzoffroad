@@ -19,7 +19,7 @@ void main(){
   if(k==5){em=vec3(1.,.35,.02)*(uLampOn.x*.35);}
   if(k==6){em=vec3(1.)*uLampOn.w*3.;}
   if(k==8){em=vec3(1.,.52,.18)*2.6;}
-  if(k==11){float g=smoothstep(.35,.6,texture(uNoise,vO.xy*2.1).r);em=mix(vec3(.05,.11,.13),vec3(.9,.42,.12),g*.5)*uLampOn.x*1.3;}
+  if(k==11)em=vec3(.020,.046,.055)*uLampOn.x;
   bool cabin=k>=10; if(k==2)N*=dot(N,V)<0.?-1.:1.;
   // dirt climbs from the sills, snow sits on what faces up
   float low=clamp(.62-vO.y*.95+uTurn,0.,1.3); float pat=no.r*.55+no.g*.35+no2.b*.2;
