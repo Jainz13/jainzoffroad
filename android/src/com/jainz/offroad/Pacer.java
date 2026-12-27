@@ -27,13 +27,15 @@ final class Pacer implements ApplicationListener, Choreographer.FrameCallback {
         if (g.state == OffroadGame.MAP || g.state == OffroadGame.MENU || g.state == OffroadGame.JOBS) return 30; if (g.state == OffroadGame.GARAGE || r.pace.slow || r.pace.heat > 1) return fast ? 40 : 30; return 60;
     }
     @Override public void render() {
-        int f = want(); float dt = 0; if (++frames % 300 == 0 && Build.VERSION.SDK_INT >= 29 && g.r != null && g.r.pace != null) g.r.pace.heat = New.heat(pm);
+        int f = want(), n = 1; float dt = 0; if (++frames % 300 == 0 && Build.VERSION.SDK_INT >= 29 && g.r != null && g.r.pace != null) g.r.pace.heat = New.heat(pm);
         if (f > 0 && on) {
-            int tell = f < 40 ? 60 : f; if (tell != asked && Build.VERSION.SDK_INT >= 30) New.rate(tell); asked = tell; long gap = 1000000000L / f, stop = System.nanoTime() + 100000000L;
-            synchronized (lock) { while (on && now - last < gap - beat * .4) { long left = (stop - System.nanoTime()) / 1000000; if (left <= 0) break; try { lock.wait(left); } catch (InterruptedException e) { break; } } if (last > 0 && now > last && now - last < 250000000L) dt = (now - last) / 1e9f; last = now; }
+            int tell = f < 40 ? 60 : f; if (tell != asked && Build.VERSION.SDK_INT >= 30) New.rate(tell); asked = tell; n = Math.max(1, (int) Math.round(1e9 / f / beat)); /* whole beats of this screen: 60, 75, 90, 100, 120 and 144 Hz all get even steps */ long stop = System.nanoTime() + 100000000L;
+            synchronized (lock) { while (on && now - last < (n - .4) * beat) { long left = (stop - System.nanoTime()) / 1000000; if (left <= 0) break; try { lock.wait(left); } catch (InterruptedException e) { break; } } if (last > 0 && now > last && now - last < 250000000L) dt = (now - last) / 1e9f; last = now; }
         }
-        g.paced = dt; g.mayMs = f > 0 ? 1000f / f : 16.7f; g.render();
+        g.paced = dt; g.mayMs = f > 0 ? Math.max(1000f / f, (float) (n * beat / 1e6)) : 16.7f; g.render();
     }
+    /** another screen: start from its own rate instead of creeping there */
+    void rate(float hz) { if (hz > 20 && hz < 400) synchronized (lock) { beat = 1e9 / hz; last = 0; } }
     @Override public void create() { beats(true); g.create(); }
     @Override public void resize(int w, int h) { asked = 0; g.resize(w, h); }
     @Override public void pause() { beats(false); g.pause(); }

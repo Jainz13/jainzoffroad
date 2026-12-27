@@ -7,7 +7,7 @@ import com.badlogic.gdx.backends.android.AndroidApplication;
 import com.badlogic.gdx.backends.android.AndroidApplicationConfiguration;
 
 public class MainActivity extends AndroidApplication implements Platform {
-    private boolean shown, ready; private Tilt tilt; private final int[] edge = new int[3];
+    private boolean shown, ready; private Tilt tilt; private Screen screen; private final int[] edge = new int[3];
 
     @Override protected void onCreate(Bundle b) {
         App.write("start.txt", "", false); wide(); super.onCreate(b); App.log("activity open");
@@ -25,7 +25,7 @@ public class MainActivity extends AndroidApplication implements Platform {
             c.stencil = 0;
             c.numSamples = 0;
             OffroadGame g = new OffroadGame(this); g.safe = getIntent().getBooleanExtra("safe", false); g.demo = getIntent().getStringExtra("demo");
-            initialize(new Pacer(this, g), c); wide(); watchEdges(); App.log("engine open" + (g.safe ? ", safe start" : ""));
+            Pacer p = new Pacer(this, g); initialize(p, c); wide(); screen = new Screen(this, graphics.getView(), p); watchEdges(); App.log("engine open" + (g.safe ? ", safe start" : ""));
         } catch (Throwable e) { fatal(App.trace(e)); }
     }
     /** the picture also fills the strip beside the camera hole */
@@ -34,13 +34,21 @@ public class MainActivity extends AndroidApplication implements Platform {
         if (Build.VERSION.SDK_INT >= 30) w.setDecorFitsSystemWindows(false);
     }
     /** which side the camera hole is on changes when the phone is turned round, without the picture changing size */
-    private void watchEdges() { getWindow().getDecorView().setOnApplyWindowInsetsListener(new View.OnApplyWindowInsetsListener() { public WindowInsets onApplyWindowInsets(View v, WindowInsets i) { edges(i); return v.onApplyWindowInsets(i); } }); }
+    private void watchEdges() { getWindow().getDecorView().setOnApplyWindowInsetsListener(new View.OnApplyWindowInsetsListener() { public WindowInsets onApplyWindowInsets(View v, WindowInsets i) { edges(i); if (screen != null) screen.insets(i); return v.onApplyWindowInsets(i); } }); }
     private void edges(WindowInsets i) {
         if (i == null || Build.VERSION.SDK_INT < 28) return; DisplayCutout c = i.getDisplayCutout(); int l = c == null ? 0 : c.getSafeInsetLeft(), r = c == null ? 0 : c.getSafeInsetRight(), k = 0;
         if (Build.VERSION.SDK_INT >= 31) for (int q = 0; q < 4; q++) { RoundedCorner o = i.getRoundedCorner(q); if (o != null) k = Math.max(k, o.getRadius()); }
         if (l != edge[0] || r != edge[1] || k != edge[2]) { edge[0] = l; edge[1] = r; edge[2] = k; App.log("edges left " + l + ", right " + r + ", corners " + k); }
     }
-    @Override public int edge(int which) { return edge[which]; }
+    @Override public int edge(int which) { int b = screen == null ? 0 : screen.bar; return b == 0 ? edge[which] : which == 2 ? 0 : Math.max(0, edge[which] - b); }
+    @Override public void shape(final int s) { runOnUiThread(new Runnable() { public void run() { if (screen != null) screen.shape(s); } }); }
+    @Override public int screens() { return screen == null ? 0 : screen.others; }
+    @Override public void otherScreen() { runOnUiThread(new Runnable() { public void run() { if (screen != null) screen.move(); } }); }
+    @Override protected void onDestroy() { if (screen != null) screen.close(); super.onDestroy(); }
+    @Override public void onWindowFocusChanged(boolean f) { super.onWindowFocusChanged(f); if (f && screen != null) screen.focus(); }
+    @Override public void onConfigurationChanged(android.content.res.Configuration c) { super.onConfigurationChanged(c); if (screen != null) screen.changed(); }
+    @Override public boolean dispatchKeyEvent(KeyEvent e) { if (screen != null) screen.used(); return super.dispatchKeyEvent(e); }
+    @Override public boolean dispatchTouchEvent(MotionEvent e) { if (screen != null) screen.used(); return super.dispatchTouchEvent(e); }
     @Override public boolean canTilt() { return tilt != null && tilt.there(); }
     @Override public void tilt(TiltSteer to) { if (tilt != null) tilt.send(to); }
 

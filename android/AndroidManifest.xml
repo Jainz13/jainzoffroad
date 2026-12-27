@@ -5,11 +5,17 @@
   <uses-feature android:name="android.hardware.sensor.gyroscope" android:required="false"/>
   <uses-permission android:name="android.permission.VIBRATE"/>
   <application android:name=".App" android:label="Jainz Offroad" android:icon="@drawable/icon" android:allowBackup="true" android:hardwareAccelerated="true" android:largeHeap="true" android:isGame="true" android:appCategory="game" android:extractNativeLibs="true" android:theme="@style/Game">
-    <meta-data android:name="android.max_aspect" android:value="3.0"/>
-    <activity android:name=".StartActivity" android:exported="true" android:process=":start" android:taskAffinity="" android:screenOrientation="sensorLandscape" android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|uiMode|density">
+    <meta-data android:name="android.max_aspect" android:value="5.0"/>
+    <meta-data android:name="android.supports_size_changes" android:value="true"/>
+    <!-- Samsung DeX: opens over the whole screen, and moving between phone and monitor doesn't end the game -->
+    <meta-data android:name="com.samsung.android.dex.launchwidth" android:value="0"/>
+    <meta-data android:name="com.samsung.android.dex.launchheight" android:value="0"/>
+    <meta-data android:name="com.samsung.android.keepalive.density" android:value="true"/>
+    <meta-data android:name="com.samsung.android.multidisplay.keep_process_alive" android:value="true"/>
+    <activity android:name=".StartActivity" android:exported="true" android:process=":start" android:taskAffinity="" android:resizeableActivity="true" android:screenOrientation="sensorLandscape" android:configChanges="mcc|mnc|locale|touchscreen|keyboard|keyboardHidden|navigation|orientation|screenLayout|uiMode|screenSize|smallestScreenSize|density|layoutDirection|colorMode|fontScale">
       <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>
     </activity>
-    <activity android:name=".MainActivity" android:exported="false" android:screenOrientation="sensorLandscape" android:launchMode="singleTask" android:resizeableActivity="true" android:configChanges="keyboard|keyboardHidden|navigation|orientation|screenSize|screenLayout|smallestScreenSize|uiMode|density">
+    <activity android:name=".MainActivity" android:exported="false" android:screenOrientation="sensorLandscape" android:launchMode="singleTask" android:resizeableActivity="true" android:configChanges="mcc|mnc|locale|touchscreen|keyboard|keyboardHidden|navigation|orientation|screenLayout|uiMode|screenSize|smallestScreenSize|density|layoutDirection|colorMode|fontScale">
     </activity>
   </application>
 </manifest>
