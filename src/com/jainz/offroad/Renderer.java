@@ -170,7 +170,7 @@ final class Renderer implements World.Listener {
     static final int IMPW = 13;
     private void impostors() {
         tImp = new Target(IMPW * 256, 1024, GL30.GL_RGBA8, GL20.GL_RGBA, GL20.GL_UNSIGNED_BYTE, true, GL30.GL_DEPTH_COMPONENT24, true); tImp.bind(); g.glDisable(GL20.GL_BLEND); g.glDisable(GL20.GL_CULL_FACE); g.glEnable(GL20.GL_DEPTH_TEST); g.glDepthMask(true); g.glClearColor(0, 0, 0, 0); g.glClear(GL20.GL_COLOR_BUFFER_BIT | GL20.GL_DEPTH_BUFFER_BIT); pBake.use(); pBake.tex("uBr", 5, tBr); pBake.f("uClip", 0, 0, 0, 0); pBake.f("uFade", 1e6f, 2e6f);
-        for (int i = 0; i < KINDS; i++) { nearBuf.clear(); nearBuf.put(new float[]{0, 0, 0, 1, 0, i}).flip(); g.glBindBuffer(GL20.GL_ARRAY_BUFFER, nearVbo); g.glBufferSubData(GL20.GL_ARRAY_BUFFER, 0, 24, nearBuf); Geo m = tree[i]; attr(m, nearVbo, 0); g.glViewport(i % IMPW * 256, i / IMPW * 512, 256, 512); pBake.m("uVP", M4.mul(M4.ortho(-BOXU[i * 4], BOXU[i * 4], BOXU[i * 4 + 1], BOXU[i * 4 + 2], -20, 20), M4.look(0, 0, 0, 0, 0, -1, 0, 1, 0))); g.glDrawElementsInstanced(GL20.GL_TRIANGLES, m.count, GL20.GL_UNSIGNED_INT, 0, 1); }
+        for (int i = 0; i < KINDS; i++) { nearBuf.clear(); nearBuf.put(new float[]{0, 0, 0, 1, 0, i}).flip(); g.glBindBuffer(GL20.GL_ARRAY_BUFFER, nearVbo); g.glBufferSubData(GL20.GL_ARRAY_BUFFER, 0, 24, nearBuf); Geo m = tree[i]; attr(m, nearVbo, 0); g.glViewport(i % IMPW * 256, i / IMPW * 512, 256, 512); pBake.m("uVP", M4.mul(M4.ortho(-BOXU[i * 4], BOXU[i * 4], BOXU[i * 4 + 1], BOXU[i * 4 + 2], -20, 20), M4.look(0, 0, 0, 0, -.287f, -.958f, 0, 1, 0))); /* a little from above, so flat branches show */ g.glDrawElementsInstanced(GL20.GL_TRIANGLES, m.count, GL20.GL_UNSIGNED_INT, 0, 1); }
         GLX.drop(GL20.GL_DEPTH_ATTACHMENT, 0); g.glBindFramebuffer(GL20.GL_FRAMEBUFFER, 0); g.glActiveTexture(GL20.GL_TEXTURE0); g.glBindTexture(TEX, tImp.color); g.glGenerateMipmap(TEX); g.glBindVertexArray(0);
     }
 
@@ -364,7 +364,7 @@ final class Renderer implements World.Listener {
     private void upNear() { if (nearReady) return; nearBuf.clear(); nearBuf.put(nearData, 0, nearTotal * 6).flip(); g.glBindBuffer(GL20.GL_ARRAY_BUFFER, nearVbo); g.glBufferData(GL20.GL_ARRAY_BUFFER, nearBuf.capacity() * 4, null, GL20.GL_DYNAMIC_DRAW); if (nearTotal > 0) g.glBufferSubData(GL20.GL_ARRAY_BUFFER, 0, nearTotal * 24, nearBuf); nearReady = true; }
     private void treesNear() {
         upNear(); g.glDisable(GL20.GL_CULL_FACE); common(pTree); pTree.tex("uBr", 5, tBr); pTree.f("uFade", q.trees, q.trees * 1.2f);
-        for (int k = 0; k < GK; k++) { int n = nearAt[k + 1] - nearAt[k]; if (n == 0) continue; if (k / 2 == KINDS) pTree.f("uFade", grassFar() * .62f, grassFar()); else if (k / 2 > KINDS) pTree.f("uFade", 8, 13); trees(k / 2, k & 1, nearVbo, nearAt[k], n); }
+        for (int k = 0; k < GK; k++) { int n = nearAt[k + 1] - nearAt[k]; if (n == 0) continue; pTree.f("uGrass", k / 2 >= KINDS ? 1 : 0); if (k / 2 == KINDS) pTree.f("uFade", grassFar() * .62f, grassFar()); else if (k / 2 > KINDS) pTree.f("uFade", 8, 13); trees(k / 2, k & 1, nearVbo, nearAt[k], n); }
     }
     private void treesFar() {
         g.glDisable(GL20.GL_CULL_FACE); common(pBill); pBill.tex("uImp", 5, tImp.color); pBill.f("uFade", q.trees, q.trees * 1.2f); pBill.v("uBox", BOXU, 4); g.glBindVertexArray(treeBillVao); g.glBindBuffer(GL20.GL_ARRAY_BUFFER, treeVbo); float far = q.name.equals("Low") ? 500 : 1000;

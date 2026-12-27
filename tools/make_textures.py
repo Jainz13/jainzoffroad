@@ -232,7 +232,7 @@ def more(sheet):
         a=math.atan2(p[1]-o[1],p[0]-o[0])
         for i in range(11): u=i*7; leaf(d,p[0]+u*math.cos(a),p[1]+u*math.sin(a),a+(.5 if i%2 else -.5),17,4,jit((172,146,92),16),False)
     cell(0,2,blades(150,(96,104,44),(150,136,66),.42,.90,.24,(5,7,9),.15,ear))
-    cell(1,2,blades(130,(104,92,40),(158,120,56),.45,.95,.30,(9,12,15),.10))
+    cell(1,2,blades(130,(92,90,50),(132,114,68),.45,.95,.30,(9,12,15),.10))
     def snowy(d,b):
         blades(95,(104,88,56),(140,118,76),.35,.8,.36,(6,8,10),.13)(d,b); a=np.asarray(b).astype(np.float32); al=a[...,3]/255; up=np.clip(al-np.roll(al,16,0),0,1); top=np.linspace(1,0,q)[:,None]; m=ss(.15,.9,blur(up,3)*2.2+.5*top-.08)*(al>.2); cap=np.zeros((q,q)); yy,xx=np.mgrid[0:q,0:q]; cap=ss(1.05,.92,np.hypot((xx-q/2)/(q*.30),(yy-q)/(q*.13)))
         a[...,:3]=a[...,:3]*(1-m[...,None])+np.array([214,224,238])*m[...,None]; a[...,:3]=a[...,:3]*(1-cap[...,None])+np.array([208,219,236])*cap[...,None]; a[...,3]=np.maximum(a[...,3],cap*255); b.paste(Image.fromarray(a.clip(0,255).astype(np.uint8),'RGBA'))
@@ -281,21 +281,21 @@ def more(sheet):
     cell(1,3,willow)
     def acacia(d,b):
         def tip(d,x,y,a):
-            for _ in range(7):
-                an=a+R.gauss(0,1.1); l=R.uniform(34,58)
-                for i in range(9): u=i/9; [leaf(d,x+l*u*math.cos(an),y+l*u*math.sin(an),an+s*1.2,13,4,jit((106,112,58),12,R.uniform(.7,1.2)),False) for s in(-1,1)]
-        spray(d,6,q//2,0,q*.62,14,(116,92,66),tip,3,.85)
+            for _ in range(11):
+                an=a+R.gauss(0,1.2); l=R.uniform(44,84)
+                for i in range(9): u=i/9; [leaf(d,x+l*u*math.cos(an),y+l*u*math.sin(an),an+s*1.2,13,4,jit((86,96,50),12,R.uniform(.6,1.2)),False) for s in(-1,1)]
+        spray(d,6,q//2,0,q*.62,14,(116,92,66),tip,2,1.0)
     cell(2,3,acacia)
     def broom(d,b):
         for k in range(210):
-            x=q/2+R.gauss(0,q*.05); a=-math.pi/2+R.gauss(0,.52); l=q*R.uniform(.35,.82); cu=R.uniform(-.3,.3); P=[(x+l*u*math.cos(a+cu*u),q-3+l*u*math.sin(a+cu*u)) for u in(0,.25,.5,.75,1)]; d.line(P,fill=jit((132,122,78) if k%3 else (112,92,64),14,.6+.55*k/210),width=5)
-            for u in(.55,.7,.85,1.): px,py=x+l*u*math.cos(a+cu*u),q-3+l*u*math.sin(a+cu*u); an=a+R.uniform(-.8,.8); d.line([px,py,px+30*math.cos(an),py+30*math.sin(an)],fill=jit((140,134,86),14),width=4)
+            x=q/2+R.gauss(0,q*.05); a=-math.pi/2+R.gauss(0,.52); l=q*R.uniform(.35,.82); cu=R.uniform(-.3,.3); P=[(x+l*u*math.cos(a+cu*u),q-3+l*u*math.sin(a+cu*u)) for u in(0,.25,.5,.75,1)]; d.line(P,fill=jit((108,99,64) if k%3 else (96,80,58),14,.6+.55*k/210),width=5)
+            for u in(.55,.7,.85,1.): px,py=x+l*u*math.cos(a+cu*u),q-3+l*u*math.sin(a+cu*u); an=a+R.uniform(-.8,.8); d.line([px,py,px+30*math.cos(an),py+30*math.sin(an)],fill=jit((112,106,68),14),width=4)
     cell(3,3,broom)
     def plume(d,p,o,k):
         if k%4: return
         a=math.atan2(p[1]-o[1],p[0]-o[0])
         for i in range(34): u=R.uniform(-20,46); an=a+R.uniform(-.7,.7); x,y=p[0]+u*math.cos(a),p[1]+u*math.sin(a); d.line([x,y,x+22*math.cos(an),y+22*math.sin(an)],fill=jit((150,120,88),14),width=4)
-    cell(4,3,blades(120,(140,118,66),(176,150,92),.6,.93,.10,(7,9,11),.17,plume))
+    cell(4,3,blades(64,(122,104,56),(160,136,80),.45,.88,.11,(7,9,11),.12,plume))
     def juniper(d,b):
         def tip(d,x,y,a):
             for _ in range(30): an=a+R.gauss(0,1.2); l=R.uniform(18,44); d.line([x,y,x+l*math.cos(an),y+l*math.sin(an)],fill=jit((62,82,50),12,R.uniform(.6,1.3)),width=5)
@@ -402,12 +402,12 @@ def along(p,y):
     return p[-1]
 def oldspruce(seed,H=15.5,snow=False):
     """broad, heavy, with branches that hang and turn up, and gaps where some broke off"""
-    R=random.Random(seed); t=TM(); p,r=stem(R,H,.30,5,.05); bark(t,p,r,7,0); n=15; fir=(0 if snow else 2,0)
+    R=random.Random(seed); t=TM(); p,r=stem(R,H,.30,5,.05); bark(t,p,r,7,0); n=16; fir=(0 if snow else 2,0)
     for k in range(n):
         f=k/(n-1); y=1.5+(H-1.9)*f**.95; L=3.7*(1-f)**.72+.35; m=max(4,int(8*(1-.4*f)))
         for j in range(m):
             if R.random()<.10 and f<.8: continue
-            a=k*1.3+6.283*j/m+R.uniform(-.25,.25); l=L*R.uniform(.72,1.12); frond(t,along(p,y),(math.cos(a),.10-.28*(1-f),math.sin(a)),l,l*.86,fir,.20*(1-f)+.05,R.uniform(-.3,.3),(.30,.95),.75)
+            a=k*1.3+6.283*j/m+R.uniform(-.25,.25); l=L*R.uniform(.72,1.12); frond(t,along(p,y),(math.cos(a),.10-.28*(1-f),math.sin(a)),l,l*(.86 if j%2 else .62),fir,.24*(1-f)+.06,R.uniform(-.3,.3) if j%2 else R.choice((-1,1))*R.uniform(.9,1.25),(.30,.95),.75)
     cross(t,2,.34,1.2,fir,H-.9); return t
 def bent(seed):
     """a young spruce bowed down by snow"""
@@ -420,7 +420,7 @@ def larch(seed):
     R=random.Random(seed); t=TM(); H=14.5; p,r=stem(R,H,.23,5,.09); bark(t,p,r,6,1)
     for k in range(24):
         f=k/23; y=2.4+(H-2.9)*f; L=(2.7*(1-f)**.8+.5)*R.uniform(.8,1.15)
-        for j in range(3 if f<.75 else 2): a=k*2.1+j*2.09+R.uniform(-.3,.3); frond(t,along(p,y),(math.cos(a),.12,math.sin(a)),L,L*.70,(4,0),.24,R.uniform(-.7,.7),(.5,1.),.7)
+        for j in range(3 if f<.75 else 2): a=k*2.1+j*2.09+R.uniform(-.3,.3); frond(t,along(p,y),(math.cos(a),.12,math.sin(a)),L,L*.74,(4,0),.28,R.choice((-1,1))*R.uniform(.3,1.15),(.5,1.),.7)
     cross(t,2,.30,1.1,(4,0),H-.8); return t
 def pine(seed,H=14.):
     """a bare orange trunk and a flat, uneven crown"""

@@ -36,7 +36,7 @@ void main(){
   // big soft patches keep wide fields from looking tiled
   float big=texture(uNoise,p*.0031).a;
   float wg=smoothstep(.25,.62,grass+(nz.g-.5)*.55-tar);
-  if(wg>.01){mediump vec4 a2,n1;ground(7.,.40,a2,n1);vec3 gc=a2.rgb*mix(vec3(1.25,1.02,.62),vec3(.70,.92,.62),smoothstep(.35,.65,big*.7+nz.b*.3));alb=mix(alb,gc,wg);dt=mix(dt,vec3(n1.xy*2.-1.,a2.a),wg);rough=mix(rough,n1.z,wg);mao=mix(mao,n1.w,wg);}
+  if(wg>.01){mediump vec4 a2,n1;ground(7.,.40,a2,n1);vec3 gc=a2.rgb*1.5*mix(vec3(1.18,1.02,.62),vec3(.74,.92,.60),smoothstep(.35,.65,big*.7+nz.b*.3));alb=mix(alb,gc,wg);dt=mix(dt,vec3(n1.xy*2.-1.,a2.a),wg);rough=mix(rough,n1.z,wg);mao=mix(mao,n1.w,wg);}
   float wood=uQ>0&&dist<220.?texture(uFar,vec3((p+2.)/8192.,3.)).b*(1.-pack):0.,wl=smoothstep(.16,.48,wood+(nz.g-.5)*.5)*(1.-tar)*(1.-.5*wg)*.9;
   if(wl>.01){mediump vec4 a2,n1;ground(9.,.45,a2,n1);alb=mix(alb,a2.rgb*mix(.75,1.15,nz.b),wl);dt=mix(dt,vec3(n1.xy*2.-1.,a2.a),wl);rough=mix(rough,n1.z,wl);mao=mix(mao,n1.w,wl);}
   float wa=smoothstep(.22,.60,sand+(nz.r-.5)*.45);
