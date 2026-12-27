@@ -6,7 +6,7 @@ vec3 skyColor(vec3 d,bool detail){
   c*=.75+.25*smoothstep(-.02,.25,d.y);
   if(d.y>.01){vec2 u=d.xz/(d.y+.16); vec4 a=textureLod(uNoise,u*.055+uTimeS*.00025,0.),b=textureLod(uNoise,u*vec2(.16,.10)+a.rg*.07-uTimeS*.0005,0.);
     float cl=smoothstep(.50,.86,a.a*.62+b.r*.42+b.g*.10+uSkyP.x*.18-.10)*smoothstep(.0,.14,d.y); float lit=.35+.65*pow(az,1.5);
-    vec3 cc=mix(uZen*1.2+uHor*.22,uGlow*.95+uHor*.35,lit*exp(-h*1.6)); cc*=.72+.55*b.g; c=mix(c,cc,cl*.80*uSkyP.x);}
+    vec3 cc=mix(uZen*.75+uHor*.50,uGlow*.95+uHor*.42,lit*exp(-h*1.1)); cc*=.70+.62*b.g; c=mix(c,cc,cl*.80*uSkyP.x);}
   float st=uSkyP.w; if(st>.01){ // heavy cloud: broad banks, torn lower edges, light leaking in at the horizon
     float dy=max(d.y,0.);vec2 u=d.xz/(dy*.85+.13),sd2=normalize(uSunDir.xz);float t=uTimeS;
     float n1=textureLod(uNoise,u*.030+t*vec2(.0009,.0004),0.).a,n2=textureLod(uNoise,u*.083+n1*.16+t*vec2(.0021,.0008),0.).r,n3=textureLod(uNoise,u*.24-n1*.2+t*vec2(.0040,.0017),0.).g;
