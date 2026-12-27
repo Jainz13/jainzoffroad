@@ -357,7 +357,7 @@ class ji_Body:
 FY=Vector((0,1,0)); RY=Vector((0,-1,0)); UZ=Vector((0,0,1)); SX=lambda k:Vector((k,0,0))
 def ji_n(fn,n0,a,b,e=.012):
     n=(fn(a+e,b)-fn(a-e,b)).cross(fn(a,b+e)-fn(a,b-e)); n.normalize(); return -n if n.dot(n0)<0 else n
-def ji_on(fn,n0,q,t0,t1,mat,nu=1,nv=1,bevel=0,seg=1):
+def ji_on(fn,n0,q,t0,t1,mat,nu=1,nv=1,bevel=0,seg=1,back=False):
     """a sheet from t0 to t1 above a surface fn(a,b); q: its four corners in a and b"""
     v=[]; k=nu+1
     for t in(t1,t0):
@@ -366,7 +366,9 @@ def ji_on(fn,n0,q,t0,t1,mat,nu=1,nv=1,bevel=0,seg=1):
                 u,w=i/nu,j/nv; a,b=[(q[0][c]*(1-u)+q[1][c]*u)*(1-w)+(q[3][c]*(1-u)+q[2][c]*u)*w for c in(0,1)]; v.append(fn(a,b)+ji_n(fn,n0,a,b)*t)
     m=k*(nv+1); f=[(j*k+i,j*k+i+1,(j+1)*k+i+1,(j+1)*k+i) for j in range(nv) for i in range(nu)]
     ring=[i for i in range(k)]+[j*k+nu for j in range(1,nv+1)]+[nv*k+i for i in range(nu-1,-1,-1)]+[j*k for j in range(nv-1,0,-1)]
-    f+=[(a,b,b+m,a+m) for a,b in zip(ring,ring[1:]+ring[:1])]; return add(v,f,mat,bevel,seg)
+    f+=[(a,b,b+m,a+m) for a,b in zip(ring,ring[1:]+ring[:1])]
+    if back: f+=[(m+j*k+i,m+(j+1)*k+i,m+(j+1)*k+i+1,m+j*k+i+1) for j in range(nv) for i in range(nu)]      # seen from inside too
+    return add(v,f,mat,bevel,seg)
 def ji_r(a0,a1,b0,b1): return [(a0,b0),(a1,b0),(a1,b1),(a0,b1)]
 def ji_disc(fn,n0,a,b,ra,rb,t0,t1,mat,n=14):
     v=[]
@@ -407,14 +409,14 @@ def ji_house(bz,tz,f0,f1,b0,b1,w0,w1,side,back,bow=.09,rb=.04,barrel=.014,a=.05,
     LAY[0]='body'
     def strip(fn,n0,s,su,nu):
         q=ji_r(*s[:4]) if not isinstance(s[0],list) else s[0]; mat=s[-1] if isinstance(s[-1],str) else pil; tall=abs(q[3][1]-q[0][1])>.4; g=(4,1) if tall else (1,nu)
-        ji_on(fn,n0,q,-.020,.020 if mat!='black' else .017,mat,g[1],g[0],.007)
+        ji_on(fn,n0,q,-.020,.020 if mat!='black' else .017,mat,g[1],g[0],.007,back=True)
         if mat=='black': return
         c=[sum(p[i] for p in q)/4 for i in(0,1)]; e=(.016/su,.030); ji_on(fn,n0,[(p[0]+math.copysign(e[0],p[0]-c[0]),p[1]+math.copysign(e[1] if not tall else 0,p[1]-c[1])) for p in q],-.014,.010,'black',g[1],g[0])
     for k in(1,-1):
         for s in side: strip(sd(k),SX(k),s,f0-b0,1)
     for s in back: strip(bk,RY,s,2*w0,6)
     for s in((0,a,0,1),(1-a,1,0,1),(0,1,ft,1.01)): strip(fr,FY,s,2*w0,8)
-    ji_on(fr,FY,ji_r(0,1,-.04,.05),-.022,.016,'black',8,1)
+    ji_on(fr,FY,ji_r(0,1,-.04,.05),-.022,.016,'black',8,1,back=True)
     LAY[0]='fine'
     for x in wip: ji_on(fr,FY,[(x,.055),(x+.02,.055),(x+.34,.145),(x+.34,.125)],.012,.026,'black',4,1); p=fr(x+.01,.05); cyl(p,p+Vector((0,.03,.02)),.014,'black',6)
     LAY[0]='body'; return fr,bk,sd
