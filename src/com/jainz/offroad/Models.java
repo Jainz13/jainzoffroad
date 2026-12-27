@@ -8,7 +8,7 @@ import java.util.HashMap;
 /** Reads the model files written by tools/make_models.py and tools/make_textures.py. */
 public final class Models {
     public static float[][] rockTops(DataInputStream in) throws IOException {
-        byte[] b = all(in); FloatBuffer f = ByteBuffer.wrap(b).order(ByteOrder.LITTLE_ENDIAN).asFloatBuffer(); float[][] t = new float[4][World.RH * World.RH]; for (float[] a : t) f.get(a); return t;
+        byte[] b = all(in); FloatBuffer f = ByteBuffer.wrap(b).order(ByteOrder.LITTLE_ENDIAN).asFloatBuffer(); float[][] t = new float[b.length / (World.RH * World.RH * 4)][World.RH * World.RH]; for (float[] a : t) f.get(a); return t;
     }
     static byte[] all(InputStream in) throws IOException { ByteArrayOutputStream o = new ByteArrayOutputStream(); byte[] b = new byte[65536]; int n; while ((n = in.read(b)) > 0) o.write(b, 0, n); in.close(); return o.toByteArray(); }
     static HashMap<String, GLX.Geo> load(InputStream in, boolean tree) throws IOException {

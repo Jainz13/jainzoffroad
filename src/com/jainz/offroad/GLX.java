@@ -12,7 +12,7 @@ import java.util.HashMap;
 final class GLX {
     static GL30 g;
     static final IntBuffer I1 = BufferUtils.newIntBuffer(16);
-    static final FloatBuffer F16 = BufferUtils.newFloatBuffer(64);
+    static final FloatBuffer F16 = BufferUtils.newFloatBuffer(256);
 
     static int gen(int kind) { I1.clear(); switch (kind) { case 0: return g.glGenTexture(); case 1: return g.glGenBuffer(); case 2: return g.glGenFramebuffer(); case 3: g.glGenVertexArrays(1, I1); return I1.get(0); default: return g.glGenRenderbuffer(); } }
 

@@ -3,7 +3,7 @@ uniform mediump sampler2D uBr; uniform vec4 uClip; uniform float uGrass;
 void main(){
   if(uClip.y>.5&&(vP.y-uClip.x)*uClip.z<0.) discard;
   vec4 t=texture(uBr,vT); if(t.a<.42) discard; if(vF>0.&&hash12(gl_FragCoord.xy)<vF) discard;
-  vec3 alb=t.rgb*t.rgb; {float w=clamp((alb.r-alb.b)/(alb.r+.02)*1.3-.35,0.,1.)*step(alb.g,alb.r);alb=mix(alb,dot(alb,vec3(.4,.5,.1))*vec3(1.22,.94,.48),w*.62);} vec3 N=normalize(vN),V=normalize(uCam-vP); vec4 mb=mapB(vP.xz);
+  vec3 alb=t.rgb*t.rgb; {float w=clamp((alb.r-alb.b)/(alb.r+.02)*1.3-.35,0.,1.)*step(alb.g,alb.r);alb=mix(alb,dot(alb,vec3(.4,.5,.1))*vec3(1.22,.94,.48),w*.62*(1.-.55*uGrass));alb*=1.-.50*uGrass*(1.-smoothstep(.30,.55,alb.b));} vec3 N=normalize(vN),V=normalize(uCam-vP); vec4 mb=mapB(vP.xz);
 #ifdef BAKE
   oC=vec4(sqrt(alb)*mix(.45,1.,vA),1.); return;
 #endif

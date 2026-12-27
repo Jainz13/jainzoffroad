@@ -26,8 +26,11 @@ void main(){
   vec3 N=normalize(vN),V=normalize(uCam-vP); int k=int(vX.z+.5); vec3 alb=vC.rgb*vC.rgb; float rough=vX.x,metal=vX.y,ao=vC.a; vec3 em=vec3(0.); float sss=0.;
   vec4 mb=mapB(vP.xz); float sun=mix(1.,mb.b,uInMap);
 #ifdef ROCK
-  vec3 an=abs(N);vec2 q=an.y>.6?vO.xz:(an.x>an.z?vO.zy:vO.xy);vec4 ta=texture(uGA,vec3(q*.42,3.)),tn=texture(uGN,vec3(q*.42,3.));alb=ta.rgb*ta.rgb*1.05;rough=tn.z;ao*=tn.w*mix(.6,1.,mb.g);
-  N=normalize(N+vec3(tn.x-.5,0.,tn.y-.5)*.7);float sn=smoothstep(.52,.72,N.y+(texture(uNoise,vP.xz*.25).r-.5)*.5);vec4 s0=texture(uGA,vec3(vP.xz*.25,0.));alb=mix(alb,s0.rgb*s0.rgb,sn);rough=mix(rough,.65,sn);sss=sn;
+  vec3 an=abs(N);vec2 q=an.y>.6?vO.xz:(an.x>an.z?vO.zy:vO.xy);vec4 ta=texture(uGA,vec3(q*.42,3.)),tn=texture(uGN,vec3(q*.42,3.));alb=ta.rgb*ta.rgb*1.05;rough=tn.z;
+  {float rw=winW(vP.xz);vec4 g2=land4(vP.xz,2.,rw);float dry=smoothstep(.12,.5,g2.b),st=texture(uNoise,vec2(vP.y*.32,vO.x*.03)).r; // sandstone with its beds in the desert, moss on the shady tops in the woods
+    alb=mix(alb,dot(alb,vec3(.34))*mix(vec3(2.7,1.62,.92),vec3(3.2,2.25,1.42),smoothstep(.35,.65,st)),dry);
+    float wood=texture(uFar,vec3((vP.xz+2.)/8192.,3.)).b;float ms=smoothstep(.35,.75,N.y*.6+(texture(uNoise,q*.6).g-.5)*.9+(1.-mb.b)*.2)*smoothstep(.10,.35,wood+g2.g*.5)*(1.-dry);alb=mix(alb,vec3(.055,.075,.022)*(.6+.9*ta.a),ms*.85);rough=mix(rough,.95,ms);}ao*=tn.w*mix(.6,1.,mb.g);
+  N=normalize(N+vec3(tn.x-.5,0.,tn.y-.5)*.7);float sn=smoothstep(.52,.72,N.y+(texture(uNoise,vP.xz*.25).r-.5)*.5)*smoothstep(.04,.14,land4(vP.xz,1.,winW(vP.xz)).r);vec4 s0=texture(uGA,vec3(vP.xz*.25,0.));alb=mix(alb,s0.rgb*s0.rgb,sn);rough=mix(rough,.65,sn);sss=sn;
 #else
   vec3 no=texture(uNoise,vO.zy*.55+vO.x*.13).rgb,no2=texture(uNoise,vO.xz*.45).rgb; float coat=0.; vec3 N0=N; float dc=length(vP-uCam);
   float water=0.; bool lens=k>=3&&k<=7; vec2 lu=vC.rg*2.-1.; float core=0.,cell=1.; // lamps and panes carry their place on the part in place of a colour

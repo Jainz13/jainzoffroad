@@ -1,0 +1,13 @@
+package com.jainz.offroad;
+import com.badlogic.gdx.*; import com.badlogic.gdx.graphics.*; import com.badlogic.gdx.backends.lwjgl3.*;
+/** Pictures of many places in one run: size q out then name:x,z,yaw,look,tod,cam ... (cam 0 behind; hide=1 on the end leaves the car out) */
+public class Places4 {
+    public static void main(final String[] a) {
+        String[] sz=a[0].split("x"); Lwjgl3ApplicationConfiguration c=new Lwjgl3ApplicationConfiguration(); c.setWindowedMode(Integer.parseInt(sz[0]),Integer.parseInt(sz[1])); c.useVsync(false); c.setForegroundFPS(0); c.disableAudio(true); c.setOpenGLEmulation(Lwjgl3ApplicationConfiguration.GLEmulation.GL30,4,5); c.setPreferencesConfig("/tmp/prefs-places4",Files.FileType.Absolute);
+        final long t0=System.nanoTime(); final OffroadGame g=new OffroadGame(new Platform(){public void fatal(String t){System.err.println("FATAL "+t);System.exit(3);}public void log(String s){if(s.contains("ERR")||s.contains("left"))System.out.println("log "+s);} public String device(){return "desktop";} public boolean canTilt(){return false;} public void tilt(TiltSteer t){} public int edge(int i){return 0;}}).fixed(.0333f);
+        g.script=new Runnable(){ int n=3,fr=-1; float yaw; public void run(){ g.msgT=0; g.msg="";
+            if(fr==-1){ fr=-2; if(n==3){ int f=g.r.tImp.fbo,W=g.r.tImp.w,H=g.r.tImp.h; Gdx.gl.glBindFramebuffer(GL20.GL_FRAMEBUFFER,f); Pixmap q=Pixmap.createFromFrameBuffer(0,0,W,H); PixmapIO.writePNG(Gdx.files.absolute(a[2]+"/atlas.png"),q,1,true); Gdx.gl.glBindFramebuffer(GL20.GL_FRAMEBUFFER,0); System.out.printf("loaded in %.1f s%n",(System.nanoTime()-t0)/1e9); g.qual=Integer.parseInt(a[1]); g.r.quality(g.quals[g.qual]);} final String[] p=a[n].split(":")[1].split(","); yaw=(float)Math.toRadians(Float.parseFloat(p[2])); g.tod=Integer.parseInt(p[4]); g.setSky(true); g.lamps=false; g.home=0; g.travel(Float.parseFloat(p[0]),Float.parseFloat(p[1]),"",new Runnable(){public void run(){ g.spawnGarage(); g.startDrive(false); g.v.place(Float.parseFloat(p[0]),Float.parseFloat(p[1]),yaw); g.camInit=false; g.offYaw=(float)Math.toRadians(Float.parseFloat(p[3])); g.camMode=Integer.parseInt(p[5]); fr=0; }}); }
+            else if(fr>=0){ g.offYaw=(float)Math.toRadians(Float.parseFloat(a[n].split(":")[1].split(",")[3])); g.offIdle=0; if(++fr==8){ Pixmap p=Pixmap.createFromFrameBuffer(0,0,Gdx.graphics.getBackBufferWidth(),Gdx.graphics.getBackBufferHeight()); PixmapIO.writePNG(Gdx.files.absolute(a[2]+"/"+a[n].split(":")[0]+".png"),p,1,true); System.out.printf("%s draws %d tris %dk err %d%n",a[n].split(":")[0],g.r.draws,g.r.tris/1000,Gdx.gl.glGetError()); fr=-1; if(++n==a.length)Runtime.getRuntime().halt(0); } } } };
+        new Lwjgl3Application(g,c);
+    }
+}

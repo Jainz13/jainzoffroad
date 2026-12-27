@@ -419,7 +419,7 @@ public final class Vehicle {
             float oz = rear ? s.zBack : s.zBack + s.length, ox = wx(0, -.05f, oz), oy = wy(0, -.05f, oz), ozw = wz(0, -.05f, oz), dir = rear ? -1 : 1;
             int gx = (int) (ox / 8), gz = (int) (ozw / 8), n = (int) (s.rope / 8) + 1;
             for (int c = gz - n; c <= gz + n; c++) for (int a = gx - n; a <= gx + n; a++) for (int t : w.treesIn(a, c)) {
-                if (w.trees[t + 4] == 4 || w.trees[t + 4] == 7 || w.trees[t + 2] < .61f) continue;
+                if (!World.holds(w.trees, t)) continue;
                 float dx = w.trees[t] - ox, dz = w.trees[t + 1] - ozw, d = (float) Math.sqrt(dx * dx + dz * dz); if (d > s.rope || d < 3) continue;
                 float cs = (dx * m[6] + dz * m[8]) * dir / d; if (cs < .5f) continue;
                 float score = d * .6f + (1 - cs) * 45 + (rear ? 25 : 0); if (score < best) { best = score; bx = w.trees[t]; bz = w.trees[t + 1]; by = w.base(bx, bz) + 1.0f; br = rear; }
