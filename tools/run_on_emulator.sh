@@ -21,7 +21,7 @@ ok=1; P=; for i in $(seq 1 90); do sleep 7; kill -0 $EMU 2>/dev/null || { died; 
   case $i in 4) adb shell wm size 360x640;; 8) adb shell wm size 480x640; adb shell wm density 200;; 12) adb shell wm size 400x720; adb shell wm density 160;; esac # another screen: 16:9, 4:3 with other density, and back
   if grep -q "CRASH" result/now.txt; then break; fi; if [ $i -gt 4 ] && [ -z "$(timeout 20 adb shell pidof com.jainz.offroad)" ]; then echo "the game is gone"; break; fi; done
 if kill -0 $EMU 2>/dev/null; then [ $ok = 1 ] && { timeout 20 adb shell run-as com.jainz.offroad true; timeout 20 adb shell dumpsys activity exit-info com.jainz.offroad | head -30; }; timeout 60 adb logcat -d > result/logcat.txt; timeout 20 adb shell dumpsys meminfo com.jainz.offroad | grep -E "TOTAL|Graphics|Native Heap|Java Heap" | head -8 | tee result/mem.txt; fi
-grep -E "offroad *:|AndroidRuntime|DEBUG  *:" result/logcat.txt result/now.txt 2>/dev/null | cut -d: -f2- | sort -u | tail -90 > result/summary.txt
+grep -E "offroad *:|AndroidRuntime|DEBUG  *:" result/logcat.txt result/now.txt 2>/dev/null | cut -d: -f2- | sort -u | tail -120 > result/summary.txt
 rm -f result/now.raw; [ "$(grep -c 'colours.*ok$' result/look.txt)" -ge 2 ] || { echo "no real picture seen"; ok=1; }
 grep -q "GL ERROR\|gl error [1-9]" result/summary.txt && ok=1; grep "left out\|GL ERROR" result/summary.txt
 [ $ok = 0 ] && echo "PASSED on Android $API, $GPU" | tee -a result/summary.txt || echo "FAILED on Android $API, $GPU" | tee -a result/summary.txt; kill $EMU 2>/dev/null; exit $ok

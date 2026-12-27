@@ -44,7 +44,7 @@ public class OffroadGame extends ApplicationAdapter implements InputProcessor {
             steerMode = Math.max(0, Math.min(2, steerMode)); if (steerMode == 2 && !platform.canTilt()) steerMode = 0; tilt.feel = Math.max(0, Math.min(2, pref.getInteger("tilt", 1)));
             shape = pref.getInteger("shape", 0) & 1; platform.shape(shape);
             pads.load();
-            if (safe) { qual = 0; quals[0] = Quality.safe(); } platform.log("graphics " + Gdx.gl.glGetString(GL20.GL_RENDERER) + ", " + Gdx.gl.glGetString(GL20.GL_VERSION) + ", " + Gdx.graphics.getWidth() + "x" + Gdx.graphics.getHeight() + ", GL30 " + (Gdx.gl30 != null)); if (Gdx.gl30 == null) throw new RuntimeException("This phone offers no OpenGL ES 3");
+            if (safe) { qual = 0; quals[0] = Quality.safe(); } platform.log("graphics " + Gdx.gl.glGetString(GL20.GL_RENDERER) + ", " + Gdx.gl.glGetString(GL20.GL_VERSION) + ", " + Gdx.graphics.getWidth() + "x" + Gdx.graphics.getHeight() + ", GL30 " + (Gdx.gl30 != null)); if (Gdx.gl30 == null) throw new RuntimeException("This phone offers no OpenGL ES 3"); if (demo != null) Trace.on(platform);
             ui = new Ui(); w = new World(); platform.log("letters drawn"); Gdx.input.setInputProcessor(this); Gdx.input.setCatchKey(Input.Keys.BACK, true);
             Thread t = new Thread("world") { public void run() { try { w.load(Gdx.files.internal("world.bin").read(1 << 16)); w.setRocks(Models.rockTops(new DataInputStream(Gdx.files.internal("rocks.bin").read()))); jobs = new Jobs(w); int at = home < w.sites.length && w.sites[home].kind == 1 ? home : 0; w.centre(jobs.places.all[at].bx, jobs.places.all[at].bz, false); worldReady = true; } catch (Throwable e) { bad = e; } } }; t.start();
         } catch (Throwable e) { fail(e); }

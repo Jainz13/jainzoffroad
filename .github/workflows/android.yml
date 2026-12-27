@@ -27,6 +27,7 @@ jobs:
         include:
           - {api: 30, gpu: host}
           - {api: 34, gpu: host}
+          - {api: 34, gpu: host, again: 2}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
@@ -39,4 +40,4 @@ jobs:
         run: cat result/summary.txt || true
       - if: always()
         uses: actions/upload-artifact@v4
-        with: {name: 'android-${{ matrix.api }}-${{ matrix.gpu }}', path: result}
+        with: {name: 'android-${{ matrix.api }}-${{ matrix.gpu }}${{ matrix.again }}', path: result}
