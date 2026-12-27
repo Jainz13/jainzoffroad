@@ -1,4 +1,4 @@
-precision highp float; in vec2 vUV; layout(location=0) out vec4 oC; uniform sampler2D uT,uBloom,uVol,uAO,uDepth; uniform vec4 uP; // exposure, bloom, vignette, time
+precision highp float; in vec2 vUV; layout(location=0) out vec4 oC; uniform mediump sampler2D uT,uBloom,uVol,uAO; uniform sampler2D uDepth; uniform vec4 uP; // exposure, bloom, vignette, time
 uniform vec4 uG; // saturation, contrast, warmth, grain
 uniform vec4 uS; // speed 0..1, ao on, vol texel
 float hash12(vec2 p){vec3 p3=fract(vec3(p.xyx)*.1031);p3+=dot(p3,p3.yzx+33.33);return fract((p3.x+p3.y)*p3.z);}

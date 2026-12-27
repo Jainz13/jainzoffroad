@@ -1,5 +1,5 @@
 in vec3 vP,vN; in vec2 vT; in float vA,vF; layout(location=0) out vec4 oC;
-uniform sampler2D uBr; uniform vec4 uClip; uniform float uGrass;
+uniform mediump sampler2D uBr; uniform vec4 uClip; uniform float uGrass;
 void main(){
   if(uClip.y>.5&&(vP.y-uClip.x)*uClip.z<0.) discard;
   vec4 t=texture(uBr,vT); if(t.a<.42) discard; if(vF>0.&&hash12(gl_FragCoord.xy)<vF) discard;

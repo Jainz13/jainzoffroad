@@ -6,14 +6,14 @@ precision highp sampler2DShadow;
 precision highp samplerCube;
 uniform vec3 uCam, uSunDir, uSunCol, uSH[9];
 uniform vec4 uFog;            // density, height falloff, base height, amount of light in the haze
-uniform samplerCube uSky;
+uniform mediump samplerCube uSky; // colours need only half precision, which phones draw faster; heights, places and depth stay exact
 uniform sampler2DShadow uShadow0, uShadow1;
 uniform mat4 uSM0, uSM1;
 uniform vec4 uShadowP;        // texel size, softness, use baked long shadows, sample count
 uniform vec3 uHP[2], uHD, uHC; // headlamps: positions, direction, colour
 uniform vec4 uTail;           // rear lamps: position, strength
-uniform sampler2D uNoise;
-uniform sampler2DArray uWin,uFar; uniform vec4 uWinP; // detailed ground around the player, and the whole island; centre x,z, reach
+uniform mediump sampler2D uNoise;
+uniform mediump sampler2DArray uWin,uFar; uniform vec4 uWinP; // detailed ground around the player, and the whole island; centre x,z, reach
 uniform vec4 uWx;             // rain falling, wetness of the ground, lightning, time
 uniform vec4 uMist;           // valley mist: density, height falloff, level it lies at, 1 = patchy
 const float PI=3.14159265;
@@ -34,6 +34,7 @@ float pcf(sampler2DShadow s,vec3 c,float r,float a){
 }
 /** soft sun shadow: sharp map near the truck, wide map for the forest, baked hills beyond */
 float sunShadow(vec3 p,vec3 n,float baked){
+  float hill=mix(1.,baked,uShadowP.z); if(hill<.004)return 0.; // behind a hill: nothing to look up
   float a=hash12(gl_FragCoord.xy)*6.2832; vec3 q=p+n*.05;
   vec4 c=uSM0*vec4(q,1.); vec3 e=abs(c.xyz*2.-1.); float m=max(e.x,e.y);
   float w0=1.-smoothstep(.86,.97,m);
@@ -41,7 +42,7 @@ float sunShadow(vec3 p,vec3 n,float baked){
   vec4 d=uSM1*vec4(p+n*.16,1.); vec3 f=abs(d.xyz*2.-1.); float m1=max(f.x,f.y);
   if(w0<1.){ float w1=1.-smoothstep(.85,.98,m1); s=w1>0.?mix(1.,pcf(uShadow1,vec3(d.xy,d.z-.0012),uShadowP.x*1.7,a),w1):1.; }
   if(w0>0.) s=mix(s,pcf(uShadow0,vec3(c.xy,c.z-.0011),uShadowP.x*uShadowP.y,a),w0);
-  return s*mix(1.,baked,uShadowP.z);
+  return s*hill;
 }
 vec3 skyRefl(vec3 r,float rough){return textureLod(uSky,r,rough*6.).rgb;}
 float D_GGX(float nh,float a){float a2=a*a;float d=nh*nh*(a2-1.)+1.;return a2/(PI*d*d);}
