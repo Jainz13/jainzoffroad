@@ -1,0 +1,738 @@
+/// Holds a speed (cruise) or drives to the target along the roads (auto). Asked once per frame before the steps of the physics; writes gas, brake
+/// and steering of the player's car, s.cars[0].
+/// The buttons call `tap_cruise` and `tap_auto`; `cruise`, `auto` say which is lit; `set` is the speed held, km/h; when `say` isn't "", show it for
+/// `say_t` seconds and set it to "". `off` lets go without a word: for a new car, a tow to the garage and so on.
+/// A waypoint of the map is `to.target(x, z)`, cleared with `to.on = false`; it goes before the job's own way (`way_on` tells whether there is any target).
+namespace auto
+
+pub struct Auto {
+    pub cruise: bool = false, pub auto: bool = false, pub set: f32 = 0.0, pub say: str = "", pub say_t: f32 = 0.0
+    /// the way to a waypoint; switched off means the way of the job
+    pub to: route.Route
+    parking: bool = false, blocked: bool = false, gear: i32 = 1, keep_drive: i32 = 1, backs: i32 = 0, keep_lock: bool = false
+    sum: f32 = 0.0, thr: f32 = 0.0, brk: f32 = 0.0, turn: f32 = 0.0, st0: f32 = 0.0, slow: f32 = 0.0, stuck: f32 = 0.0, backing: f32 = 0.0, back_steer: f32 = 0.0, scan: f32 = 0.0, limit: f32 = 0.0, tight: f32 = 0.0, wait_t: f32 = 0.0
+    tx: f32 = 0.0, tz: f32 = 0.0, end_x: f32 = 0.0, end_z: f32 = 0.0, end_gap: f32 = 0.0, lx: f32 = 0.0, lz: f32 = 0.0, mx: f32 = 0.0, mz: f32 = 0.0, move_t: f32 = 0.0, calm: f32 = 0.0
+    dodge: f32 = 0.0, lock_t: f32 = 0.0, spin: f32 = 0.0, back_at: f32 = -99.0, run_to: f32 = 0.0, run_t: f32 = 0.0
+    /// the line to drive: x, z pairs; metres along it, speed each spot allows, room to either side, slope
+    p: Vec<f32> = [], s: Vec<f32> = [], v: Vec<f32> = [], lt: Vec<f32> = [], gr: Vec<f32> = []
+    at: u64 = 0, s0: f32 = 0.0, side: f32 = 0.0, towed: bool = false, cross: i32 = 0
+    /// a point ahead; the road here: how far, level, kind
+    g: [f32; 2] = [0.0; 2], r: [f32; 3] = [99.0, 0.0, 2.0]
+}
+const AH: [f32; 8] = [8.0, 15.0, 23.0, 32.0, 42.0, 54.0, 68.0, 84.0]
+const STEP: f32 = 2.0
+/// metres to the outside in a climbing hairpin, slowest speed up a steep climb, least gas and slip before wheelspin is held back
+const SH: f32 = 1.9
+const V0: f32 = 4.0
+const TF: f32 = 0.45
+const TC: f32 = 1.2
+/// km/h for a kind of road: alone, with a trailer, with a car on the rope
+const PACE: [[f32; 3]; 5] = [[66.0, 46.0, 30.0], [42.0, 28.0, 28.0], [27.0, 20.0, 20.0], [96.0, 62.0, 40.0], [20.0, 16.0, 16.0]]
+
+/// `jobs_way`: the route of the jobs, whose roads are shared out.
+pub fn Auto.new(jobs_way: route.Route) -> Auto { Auto { to: jobs_way.second() } }
+@inline fn mn(a: f32, b: f32) -> f32 { if a < b { a } else { b } }
+@inline fn mx(a: f32, b: f32) -> f32 { if a > b { a } else { b } }
+@inline fn ab(a: f32) -> f32 { std.f32.abs(a) }
+@inline fn lim(v: f32, lo: f32, hi: f32) -> f32 { mx(lo, mn(hi, v)) }
+@inline fn sgn(a: f32) -> f32 { if a > 0.0 { 1.0 } else if a < 0.0 { -1.0 } else { 0.0 } }
+fn ang(a: f32) -> f32 { jobs.ang(a) }
+fn ease(t0: f32) -> f32 { let t = lim(t0, 0.0, 1.0)
+    t * t * (3.0 - 2.0 * t) }
+@inline fn round(v: f32) -> i32 { std.f32.floor(v + 0.5).to_i32() }
+/// The nearest road within its 64 m square, however far: how far, level, kind. What isn't found stays as it was in `r`.
+fn near(l: land.Land, x: f32, z: f32, mut r: [f32; 3]) -> bool {
+    let cx = (x / land.SC).to_i32()
+    let cz = (z / land.SC).to_i32()
+    if cx < 0 || cz < 0 || cx >= land.SN || cz >= land.SN { return false }
+    let best: f32 = 1.0e9
+    for s in l.pieces((cz * land.SN + cx).to_u64()) {
+        let i = (s >> 16).to_u64()
+        let p: [f32] = l.roads[i]
+        let k = (s & 0xffff).to_u64() * 3
+        let ax = p[k]
+        let az = p[k + 1]
+        let bx = p[k + 3] - ax
+        let bz = p[k + 4] - az
+        let l2 = bx * bx + bz * bz
+        let t = lim(if l2 > 0.0 { ((x - ax) * bx + (z - az) * bz) / l2 } else { 0.0 }, 0.0, 1.0)
+        let dx = x - ax - bx * t
+        let dz = z - az - bz * t
+        let d = dx * dx + dz * dz
+        if d < best { best = d
+            r[1] = p[k + 2] + (p[k + 5] - p[k + 2]) * t
+            r[2] = l.road_kind[i].to_f32() }
+    }
+    if best > 9.0e8 { return false }
+    r[0] = std.f32.sqrt(best)
+    best < 400.0
+}
+/// Is there anywhere to go: a waypoint or a job?
+pub fn Auto.way_on(a: Auto, job: route.Route) -> bool { a.to.on || job.on }
+pub fn Auto.on(a: Auto) -> bool { a.cruise || a.auto }
+/// Where the waypoint or the job lies; the waypoint goes first.
+fn Auto.goal(a: Auto, job: route.Route) -> [f32; 2] { if a.to.on { [a.to.tx, a.to.tz] } else { [job.tx, job.tz] } }
+fn Auto.tell(mut a: Auto, move t: str, sec: f32) { a.say = t
+    a.say_t = sec }
+fn Auto.begin(mut a: Auto, n: veh.Vehicle) {
+    a.gear = 1
+    a.sum = 0.0
+    a.brk = 0.0
+    a.turn = n.steer_in
+    a.thr = n.throttle
+    a.slow = 0.0
+    a.stuck = 0.0
+    a.backing = 0.0
+    a.scan = 0.0
+    a.wait_t = 0.0
+    a.move_t = 0.0
+    a.calm = 0.0
+    a.backs = 0
+    a.limit = 0.0
+    a.run_t = 0.0
+    a.lock_t = 0.0
+    a.back_at = -99.0
+    a.parking = false
+    a.blocked = false
+    a.lx = n.p[0]
+    a.mx = n.p[0]
+    a.lz = n.p[2]
+    a.mz = n.p[2]
+    a.keep_drive = n.drive
+    a.keep_lock = n.lockers
+}
+/// Lets go without a word, for a new car, a tow to the garage and so on.
+pub fn Auto.off(mut a: Auto, mut s: sim.Sim) {
+    if a.auto && s.cars.len() > 0 {
+        s.cars[0].drive = a.keep_drive
+        s.cars[0].lockers = a.keep_lock
+        if s.cars[0].gear_mode < 0 && a.backing > 0.0 { s.cars[0].gear_mode = 1 }
+    }
+    a.cruise = false
+    a.auto = false
+    a.parking = false
+}
+/// The cruise button. `hand`: the parking brake is on.
+pub fn Auto.tap_cruise(mut a: Auto, mut s: sim.Sim, hand: bool) {
+    if a.cruise { a.off(mut s)
+        a.tell("Cruise off", 1.5)
+        return }
+    a.off(mut s)
+    if hand { a.tell("Let the parking brake off first", 2.0)
+        return }
+    if s.cars[0].gear_mode != 1 { a.tell("Cruise needs D", 2.0)
+        return }
+    if s.cars[0].winch_on && s.cars[0].roped < 0 { a.tell("Let the winch go first", 2.0)
+        return }
+    if !s.cars[0].engine_on { a.tell("The engine isn't running", 2.0)
+        return }
+    a.begin(s.cars[0])
+    a.cruise = true
+    a.set = mx(10.0, s.cars[0].speed() * 3.6)
+    a.tell("Holding ${round(a.set)} km/h", 2.0)
+}
+/// The auto drive button. `job`: the route of the jobs; `steer`: what the steering input says now.
+pub fn Auto.tap_auto(mut a: Auto, mut w: world.World, mut s: sim.Sim, job: route.Route, hand: bool, steer: f32) {
+    if a.auto { a.off(mut s)
+        a.tell("You have control", 1.8)
+        return }
+    a.off(mut s)
+    if s.cars[0].m[4] < 0.5 { a.tell("The car lies on its side", 2.0)
+        return }
+    if !a.way_on(job) { a.tell("Pick a job or set a waypoint first", 3.0)
+        return }
+    if hand { a.tell("Let the parking brake off first", 2.0)
+        return }
+    if s.cars[0].winch_on && s.cars[0].roped < 0 { a.tell("Let the winch go first", 2.0)
+        return }
+    if !s.cars[0].engine_on { a.tell("The engine isn't running", 2.0)
+        return }
+    if ab(s.cars[0].speed()) > 2.5 && s.cars[0].gear_mode != 1 { a.tell("Slow down first", 2.0)
+        return }
+    a.begin(s.cars[0])
+    a.aim(w, s.cars[0], job)
+    if a.arrived(s.cars[0]) && !(a.end_gap > 22.0 && a.end_gap < 60.0) { a.tell("You are there already", 2.0)
+        return }
+    if land.hyp(a.p[0] - s.cars[0].p[0], a.p[1] - s.cars[0].p[2]) > 90.0 { a.tell("No road within reach. Drive to one first", 4.0)
+        return }
+    s.cars[0].gear_mode = 1
+    a.auto = true
+    a.st0 = steer
+    a.tell("Driving to the target. Steer or use a pedal to take over", 3.0)
+}
+/// plans the way: the last bit of road before the target, and how far off the road the target lies
+fn Auto.aim(mut a: Auto, w: world.World, v: veh.Vehicle, job: route.Route) {
+    let t = a.goal(job)
+    a.tx = t[0]
+    a.tz = t[1]
+    let q = if a.to.on { a.to.path(v.p[0], v.p[2]) } else { job.path(v.p[0], v.p[2]) }
+    let k = q.len() - 4
+    a.end_x = q[k]
+    a.end_z = q[k + 1]
+    a.end_gap = land.hyp(a.tx - a.end_x, a.tz - a.end_z)
+    a.cross = 0
+    a.towed = v.trailer >= 0
+    a.line(w, v, q, if a.end_gap > 22.0 { k / 2 + 1 } else { k / 2 + 2 })
+}
+@inline fn heading(q: [f32], a: u64, b: u64) -> f32 { land.atan2f(q[b * 2] - q[a * 2], q[b * 2 + 1] - q[a * 2 + 1]) }
+/// turns the road points into a smooth line that takes bends wide within the width of the road, with the speed each spot allows
+priv fn Auto.line(mut a: Auto, w: world.World, v: veh.Vehicle, p: Vec<f32>, n: u64) {
+    let len: f32 = 0.0
+    for i in 1..n { len += land.hyp(p[i * 2] - p[i * 2 - 2], p[i * 2 + 1] - p[i * 2 - 1]) }
+    let m = std.num.max(2, (len / STEP).to_u64() + 1)
+    let d = len / (m - 1).to_f32()
+    let q: Vec<f32> = Vec.filled(m * 2, 0.0)
+    let j: u64 = 0
+    let pos: f32 = 0.0
+    let seg: f32 = 0.0
+    for i in 0..m {
+        let g = i.to_f32() * d
+        while j + 2 < n {
+            seg = land.hyp(p[j * 2 + 2] - p[j * 2], p[j * 2 + 3] - p[j * 2 + 1])
+            if seg + pos >= g { break }
+            pos += seg
+            j += 1
+        }
+        if n > 1 { seg = land.hyp(p[j * 2 + 2] - p[j * 2], p[j * 2 + 3] - p[j * 2 + 1]) }
+        let t = if seg < 0.01 || n < 2 { 0.0 } else { mn(1.0, (g - pos) / seg) }
+        let e = if n < 2 { j } else { j + 1 }
+        q[i * 2] = p[j * 2] + (p[e * 2] - p[j * 2]) * t
+        q[i * 2 + 1] = p[j * 2 + 1] + (p[e * 2 + 1] - p[j * 2 + 1]) * t
+    }
+    // the room in tight bends, worked out the way the land widens them
+    let t0: Vec<f32> = Vec.filled(n, 0.0)
+    let wd: Vec<f32> = Vec.filled(m, 0.0)
+    for i in 2..n { if i + 2 >= n { break }
+        t0[i] = 2.6 * ease((ab(ang(heading(p, i - 2, i) - heading(p, i, i + 2))) - 0.45) / 0.9) }
+    j = 0
+    pos = 0.0
+    for i in 0..m {
+        let g = i.to_f32() * d
+        while j + 2 < n {
+            seg = land.hyp(p[j * 2 + 2] - p[j * 2], p[j * 2 + 3] - p[j * 2 + 1])
+            if seg + pos >= g { break }
+            pos += seg
+            j += 1
+        }
+        for k in 0..5 {
+            if j + k < 2 || j + k - 2 >= n { continue }
+            let far = ab(k.to_f32() - 2.0)
+            wd[i] = mx(wd[i], t0[j + k - 2] * (1.0 - mx(0.0, far - 1.0) * 0.33))
+        }
+    }
+    a.lt = Vec.filled(m, 0.0)
+    a.gr = Vec.filled(m, 0.0)
+    a.v = Vec.filled(m, 0.0)
+    a.s = Vec.filled(m, 0.0)
+    let y: Vec<f32> = Vec.filled(m, 0.0)
+    let lane: Vec<f32> = Vec.filled(m, 0.0)
+    let half = v.s.width / 2.0
+    for i in 0..m {
+        a.r[0] = 99.0
+        a.r[2] = 2.0
+        let _ = near(w.land, q[i * 2], q[i * 2 + 1], mut a.r)
+        let off = a.r[0]
+        let kd = a.r[2].to_u64()
+        y[i] = if off < 6.0 { a.r[1] } else if i > 0 { y[i - 1] } else { 0.0 }
+        a.lt[i] = if off > 6.0 { 1.5 } else if kd == 3 { 0.7 } else { mx(0.35, land.HW[kd] - half - 0.45 + (if kd > 0 { wd[i] * 0.7 } else { 0.0 })) }
+        lane[i] = if off > 6.0 || i < 5 || i + 14 > m { 0.0 } else if kd == 3 { 5.8 } else if kd == 0 { 1.45 } else { 0.0 }
+        if lane[i] > 0.0 && kd == 0 { a.lt[i] = mx(0.35, a.lt[i] - 1.1) }
+    }
+    shift(mut q, mut lane, m, d)
+    // the bank on the inside of a climbing bend is steep: there the line runs on the outer half
+    let c = q.clone()
+    for i in 4..m { if i + 4 >= m { break }
+        if wd[i] < 0.1 { continue }
+        let up: f32 = 0.0
+        for k in i - 3..i + 4 {
+            let b = if k > 2 { k - 2 } else { 0 }
+            let e = std.num.min(m - 1, k + 2)
+            up = mx(up, ab(y[e] - y[b]) / mx(1.0, (e - b).to_f32() * d))
+        }
+        let x = (c[i * 2 - 8] + c[i * 2 + 8]) / 2.0 - c[i * 2]
+        let z = (c[i * 2 - 7] + c[i * 2 + 9]) / 2.0 - c[i * 2 + 1]
+        let l = land.hyp(x, z)
+        let o = SH * mn(1.0, wd[i] / 2.2) * mn(1.0, l / 1.5) * ease((up - 0.1) / 0.12)
+        if l < 0.3 { continue }
+        q[i * 2] -= x / l * o
+        q[i * 2 + 1] -= z / l * o
+        a.lt[i] = mx(0.35, a.lt[i] - o)
+    }
+    c = q.clone()
+    for _ in 0..90 { for i in 2..m { if i + 2 >= m { break }
+        let bx = q[i * 2]
+        let bz = q[i * 2 + 1]
+        let x = (4.0 * (c[i * 2 - 2] + c[i * 2 + 2]) - c[i * 2 - 4] - c[i * 2 + 4]) / 6.0 - bx
+        let z = (4.0 * (c[i * 2 - 1] + c[i * 2 + 3]) - c[i * 2 - 3] - c[i * 2 + 5]) / 6.0 - bz
+        let l = std.f32.sqrt(x * x + z * z)
+        if l > a.lt[i] { x *= a.lt[i] / l
+            z *= a.lt[i] / l }
+        c[i * 2] = bx + x
+        c[i * 2 + 1] = bz + z
+    } }
+    a.p = c
+    for i in 1..m { a.s[i] = a.s[i - 1] + land.hyp(a.p[i * 2] - a.p[i * 2 - 2], a.p[i * 2 + 1] - a.p[i * 2 - 1]) }
+    for i in 0..m {
+        let b = if i > 4 { i - 4 } else { 0 }
+        let e = std.num.min(m - 1, i + 4)
+        a.gr[i] = if a.s[e] - a.s[b] < 1.0 { 0.0 } else { (y[e] - y[b]) / (a.s[e] - a.s[b]) }
+    }
+    let al: f32 = if a.towed { 1.5 } else { 2.4 }
+    let br: f32 = if a.towed { 1.1 } else { 1.6 }
+    let i = m
+    while i > 0 {
+        i -= 1
+        let b = if i > 2 { i - 2 } else { 0 }
+        let e = std.num.min(m - 1, i + 2)
+        let t = if b == i || e == i { 0.0 } else { ab(ang(heading(a.p, b, i) - heading(a.p, i, e))) }
+        let cv = t / mx(1.0, (a.s[e] - a.s[b]) / 2.0)
+        let g = al * (if world.at(w.snow, a.p[i * 2], a.p[i * 2 + 1]) > 0.12 { 0.7 } else { 1.0 })
+        a.v[i] = mx(2.4, std.f32.sqrt(g / mx(0.001, cv)))
+        if i + 1 < m { a.v[i] = mn(a.v[i], std.f32.sqrt(a.v[i + 1] * a.v[i + 1] + 2.0 * br * (a.s[i + 1] - a.s[i]))) }
+    }
+    // steep climbs need some way on
+    for i in 0..m {
+        let up: f32 = 0.0
+        for k in i..std.num.min(m, i + 7) { up = mx(up, a.gr[k]) }
+        if up > 0.24 { a.v[i] = mx(a.v[i], V0) }
+    }
+    a.at = 0
+    a.s0 = 0.0
+    a.side = 0.0
+    a.back_at = -99.0
+    a.run_t = 0.0
+}
+/// keeps to the right: moves the line over to its lane, gently at both ends and where the kind of road changes
+priv fn shift(mut q: Vec<f32>, mut lane: Vec<f32>, m: u64, d: f32) {
+    let up = mn(1.0, 0.14 * d)
+    for i in 1..m { lane[i] = mn(lane[i], lane[i - 1] + up) }
+    let i = m - 1
+    while i > 0 { i -= 1
+        lane[i] = mn(lane[i], lane[i + 1] + up) }
+    let c = q.clone()
+    for i in 0..m {
+        if lane[i] <= 0.0 { continue }
+        let a = if i > 2 { i - 2 } else { 0 }
+        let b = std.num.min(m - 1, i + 2)
+        let ux = c[b * 2] - c[a * 2]
+        let uz = c[b * 2 + 1] - c[a * 2 + 1]
+        let l = mx(0.01, land.hyp(ux, uz))
+        q[i * 2] -= uz / l * lane[i]
+        q[i * 2 + 1] += ux / l * lane[i]
+    }
+}
+/// keeps the place on the way, only ever moving on along it; plans again after getting far off it
+fn Auto.follow(mut a: Auto, mut w: world.World, v: veh.Vehicle, job: route.Route) {
+    let t = a.goal(job)
+    if t[0] != a.tx || t[1] != a.tz || a.towed != (v.trailer >= 0) { a.aim(w, v, job) }
+    let e = a.s.len() - 1
+    let x = v.p[0]
+    let z = v.p[2]
+    let bd: f32 = 1.0e9
+    let b = a.at
+    for i in (if a.at > 3 { a.at - 3 } else { 0 })..std.num.min(e, a.at + 6) {
+        let ux = a.p[i * 2 + 2] - a.p[i * 2]
+        let uz = a.p[i * 2 + 3] - a.p[i * 2 + 1]
+        let l = mx(0.01, std.f32.sqrt(ux * ux + uz * uz))
+        let t = lim(((x - a.p[i * 2]) * ux + (z - a.p[i * 2 + 1]) * uz) / l, 0.0, l)
+        let dx = x - a.p[i * 2] - ux * t / l
+        let dz = z - a.p[i * 2 + 1] - uz * t / l
+        let d = dx * dx + dz * dz
+        if d < bd - 0.01 { bd = d
+            b = i
+            a.s0 = a.s[i] + t
+            a.side = std.f32.sqrt(d) * (if dx * uz - dz * ux > 0.0 { 1.0 } else { -1.0 }) }
+    }
+    a.at = b
+    if bd > (if a.at < 8 { 9025.0 } else { 36.0 }) && a.cross < 1 {
+        a.r[0] = 99.0
+        if near(w.land, x, z, mut a.r) && a.r[0] < land.HW[a.r[2].to_u64()] + 0.3 || bd > 900.0 { a.aim(w, v, job) }
+    }
+    if a.cross == 0 && a.end_gap > 22.0 && a.end_gap < 60.0 && a.s[e] - a.s0 < 26.0 {
+        a.cross = if a.clear(mut w, v) { 1 } else { 2 }
+        if a.cross == 1 {
+            let q: Vec<f32> = []
+            for i in a.at..e + 1 { q.push(a.p[i * 2])
+                q.push(a.p[i * 2 + 1]) }
+            q.push(a.tx)
+            q.push(a.tz)
+            a.line(w, v, q, q.len() / 2)
+        }
+    }
+}
+/// the ground from the end of the road to the target: gentle, dry, and no tree, rock or wall on it
+priv fn Auto.clear(a: Auto, mut w: world.World, v: veh.Vehicle) -> bool {
+    let ux = (a.tx - a.end_x) / a.end_gap
+    let uz = (a.tz - a.end_z) / a.end_gap
+    let half = v.s.width / 2.0 + 0.7
+    let y0 = w.ground(a.end_x, a.end_z)
+    let s: f32 = 2.0
+    while s <= a.end_gap - 10.0 {
+        for q in 0..3 {
+            let k = q.to_f32() - 1.0
+            let x = a.end_x + ux * s + uz * half * k
+            let z = a.end_z + uz * s - ux * half * k
+            let y = w.ground(x, z)
+            if q == 1 { if ab(y - y0) > 0.5 { return false }
+                y0 = y } else if ab(y - y0) > 0.55 { return false }
+            if w.water_depth(x, z) > 0.15 { return false }
+            for r in w.rocks_near(x, z) { if w.rock_at(r, x, z) > y + 0.25 { return false } }
+        }
+        s += 2.0
+    }
+    for o in w.solids { if a.beside(o[0], o[1], ux, uz) < half + o[2] { return false } }
+    for gz in (mn(a.end_z, a.tz) / 8.0).to_i32() - 1..std.f32.floor(mx(a.end_z, a.tz) / 8.0 + 1.0).to_i32() + 1 { for gx in (mn(a.end_x, a.tx) / 8.0).to_i32() - 1..std.f32.floor(mx(a.end_x, a.tx) / 8.0 + 1.0).to_i32() + 1 { for t0 in w.trees_in(gx, gz) {
+        let t = t0.to_u64()
+        let q = w.tree_radius(t)
+        if q > 0.0 && a.beside(w.trees[t], w.trees[t + 1], ux, uz) < half + q { return false }
+    } } }
+    true
+}
+fn Auto.beside(a: Auto, x0: f32, z0: f32, ux: f32, uz: f32) -> f32 {
+    let x = x0 - a.end_x
+    let z = z0 - a.end_z
+    let s = x * ux + z * uz
+    if s < 0.0 || s > a.end_gap - 8.0 { 99.0 } else { ab(x * uz - z * ux) }
+}
+/// a point of the way after driving this far along it, into g
+fn Auto.along(mut a: Auto, ah: f32) {
+    let e = a.s.len() - 1
+    let i = a.at
+    let s = a.s0 + ah
+    while i + 1 < e && a.s[i + 1] < s { i += 1 }
+    if e < 1 { a.g = [a.p[0], a.p[1]]
+        return }
+    let t = lim((s - a.s[i]) / mx(0.01, a.s[i + 1] - a.s[i]), 0.0, 1.0)
+    a.g = [a.p[i * 2] + (a.p[i * 2 + 2] - a.p[i * 2]) * t, a.p[i * 2 + 1] + (a.p[i * 2 + 3] - a.p[i * 2 + 1]) * t]
+}
+fn Auto.index(a: Auto, s: f32) -> u64 { let i = a.at
+    let e = a.s.len() - 1
+    while i < e && a.s[i] < s { i += 1 }
+    i }
+fn Auto.grade(a: Auto, s: f32) -> f32 { a.gr[a.index(s)] }
+fn Auto.left(a: Auto, v: veh.Vehicle) -> f32 {
+    let d = land.hyp(a.tx - v.p[0], a.tz - v.p[2])
+    if a.end_gap > 22.0 && a.cross != 1 { mn(d, land.hyp(a.end_x - v.p[0], a.end_z - v.p[2])) } else { d }
+}
+fn Auto.stop_at(a: Auto, v: veh.Vehicle) -> f32 { if a.end_gap > 22.0 && a.cross != 1 || v.roped >= 0 { 9.0 } else { 14.5 } }
+fn Auto.arrived(a: Auto, v: veh.Vehicle) -> bool { a.left(v) < a.stop_at(v) }
+/// Comes to a halt here; the message has been given by the caller.
+pub fn Auto.stop(mut a: Auto) { a.parking = true }
+fn Auto.park(mut a: Auto, move t: str) { a.parking = true
+    a.tell(t, 4.0) }
+/// Once a frame. `touch`: a finger or key is on the steering; `steer`: what the steering input says; `gas`, `brake`: the pedals. True when it has set them on the car.
+pub fn Auto.update(mut a: Auto, mut w: world.World, mut s: sim.Sim, job: route.Route, touch: bool, steer: f32, gas: f32, brake: f32, hand: bool, dt: f32) -> bool {
+    if !a.on() { return false }
+    let p = s.cars[0].p
+    let sp = s.cars[0].speed()
+    if land.hyp(p[0] - a.lx, p[2] - a.lz) > 6.0 + ab(sp) * dt * 2.0 { a.off(mut s)
+        return false }
+    a.lx = p[0]
+    a.lz = p[2]
+    let winch = s.cars[0].winch_cmd != 0 || s.cars[0].winch_on && s.cars[0].roped < 0
+    if a.cruise {
+        let why = if brake > 0.05 || s.cars[0].gear_mode != 1 || hand || winch { "Cruise off" } else if !s.cars[0].engine_on { "Engine stopped. Cruise off" } else if s.cars[0].m[4] < 0.5 { "Cruise off" } else { "" }
+        a.stuck = if sp < 1.0 && a.thr > 0.8 { a.stuck + dt } else { 0.0 }
+        if a.stuck > 5.0 { why = "Stuck. Cruise off" }
+        if why.len() > 0 { a.off(mut s)
+            a.tell(why, 1.8)
+            return false }
+        if gas > 0.05 {
+            a.set = mx(a.set, sp * 3.6)
+            a.hold(mut s.cars[0], a.set / 3.6, dt)
+            a.thr = mx(gas, s.cars[0].throttle)
+            s.cars[0].throttle = a.thr
+            a.brk = 0.0
+            s.cars[0].brake = 0.0
+            return true
+        }
+        a.hold(mut s.cars[0], a.set / 3.6, dt)
+        return true
+    }
+    if touch || ab(steer - a.st0) > 0.3 || gas > 0.05 || brake > 0.05 { a.off(mut s)
+        a.tell("You have control", 1.8)
+        return false }
+    if hand || s.cars[0].gear_mode != a.gear || winch { a.off(mut s)
+        a.tell("Auto drive off", 1.8)
+        return false }
+    if !a.parking {
+        if !s.cars[0].engine_on { a.park("Engine stopped. Auto drive off") }
+        else if s.cars[0].m[4] < 0.45 { a.park("On its side. Auto drive off") }
+        else if !a.way_on(job) { a.park("No target any more. Auto drive off") }
+        else {
+            a.follow(mut w, s.cars[0], job)
+            if a.arrived(s.cars[0]) {
+                a.park(if a.end_gap > 22.0 && a.cross != 1 { "End of the road. The target is ${round(a.end_gap / 10.0) * 10} m away" } else { "You are there" })
+            } else { a.go(mut w, mut s, sp, dt) }
+        }
+    }
+    if a.parking {
+        a.thr = 0.0
+        a.brk = mn(0.8, mx(a.brk, 0.2) + dt * 1.2)
+        s.cars[0].throttle = 0.0
+        s.cars[0].steer_in = a.turn
+        s.cars[0].brake = a.brk
+        if ab(sp) < 0.3 { a.calm += dt
+            if a.calm > 0.3 { a.off(mut s) } }
+    }
+    true
+}
+/// gas and brake for one speed in m/s: the sum learns what a hill or soft ground needs
+fn Auto.hold(mut a: Auto, mut v: veh.Vehicle, want: f32, dt: f32) {
+    let e = want - v.speed()
+    if ab(e) < 3.0 { a.sum = lim(a.sum + e * 0.22 * dt * (if e * a.sum < 0.0 { 2.5 } else { 1.0 }), -0.6, 1.0) }
+    let u = 0.06 + want * 0.008 + e * 0.45 + a.sum
+    let t = lim(u, 0.0, 1.0)
+    a.thr += mx(-3.0 * dt, mn(1.4 * dt, t - a.thr))
+    if a.spin > TC { a.thr = mn(a.thr, mx(TF, 1.0 - (a.spin - TC) * 0.4)) }
+    v.throttle = a.thr
+    let b = if e < -0.35 && u < 0.0 { mn(0.8, -u * 0.7) } else { 0.0 }
+    a.brk += mx(-2.0 * dt, mn(2.5 * dt, b - a.brk))
+    v.brake = a.brk
+    if a.brk > 0.02 { a.thr = 0.0
+        v.throttle = 0.0 }
+}
+/// sets gas, brake and wheel at once
+fn Auto.put(mut a: Auto, mut v: veh.Vehicle, thr: f32, brk: f32, turn: f32) {
+    a.thr = thr
+    a.brk = brk
+    a.turn = turn
+    v.throttle = thr
+    v.brake = brk
+    v.steer_in = turn
+}
+fn Auto.shift(mut a: Auto, mut v: veh.Vehicle, gear: i32) { a.gear = gear
+    v.gear_mode = gear }
+fn Auto.go(mut a: Auto, mut w: world.World, mut s: sim.Sim, sp: f32, dt: f32) {
+    // no way forward: low gears first, then back off a little, then give up. Low range and locks go in before a steep stretch, not on it
+    a.slow = if sp < 0.8 && !a.blocked { a.slow + dt } else { mx(-3.0, a.slow - dt * 0.7) }
+    let i0 = a.index(a.s0)
+    let i1 = a.index(a.s0 + 14.0)
+    let up = s.cars[0].m[7]
+    let bend = false
+    for i in i0..i1 + 1 { up = mx(up, ab(a.gr[i]))
+        if a.v[i] < 4.2 { bend = true } }
+    let steep = up > 0.13
+    let spins = false
+    for i in 0..4 { if ab(s.cars[0].slip[i]) > 1.3 { spins = true } }
+    if steep && (sp < 4.5 || bend) && s.cars[0].drive != veh.L4 { s.cars[0].drive = veh.L4 }
+    if a.slow > 1.3 { s.cars[0].drive = veh.L4 }
+    if a.slow > 0.7 || steep && spins { s.cars[0].lockers = true
+        a.lock_t = 1.5 }
+    else { a.lock_t -= dt
+        if a.lock_t < 0.0 { s.cars[0].lockers = a.keep_lock } }
+    if a.slow < -2.0 && !steep && !bend && sp > 2.0 && s.cars[0].drive == veh.L4 { s.cars[0].drive = a.keep_drive }
+    let p = s.cars[0].p
+    let yaw = s.cars[0].yaw()
+    a.move_t += dt
+    if a.blocked || land.hyp(p[0] - a.mx, p[2] - a.mz) > 3.0 { a.mx = p[0]
+        a.mz = p[2]
+        a.move_t = 0.0
+        if a.s0 > a.back_at + 12.0 { a.backs = 0 } }
+    if a.move_t > 5.2 { a.park("Stuck. Over to you")
+        return }
+    // a run at a steep stretch: back down along the way to where it is flatter, then go with more speed
+    if a.run_t > 0.0 {
+        a.run_t -= dt
+        let b = a.s0 - 5.0
+        let k = a.at
+        while k > 0 && a.s[k] > b { k -= 1 }
+        let er = ang(land.atan2f(a.p[k * 2] - p[0], a.p[k * 2 + 1] - p[2]) - yaw - std.f32.PI)
+        a.shift(mut s.cars[0], -1)
+        s.cars[0].lockers = false
+        let t = a.turn + lim(lim(-2.0 * er, -1.0, 1.0) - a.turn, -4.0 * dt, 4.0 * dt)
+        a.put(mut s.cars[0], if sp < -1.9 { 0.0 } else { 0.4 }, if sp < -2.3 { 0.4 } else { 0.0 }, t)
+        a.slow = 0.0
+        if a.s0 <= a.run_to || k == 0 || ab(a.side) > 3.5 && a.s0 < a.back_at - 4.0 || a.move_t > 3.0 { a.run_t = 0.0 }
+        if a.run_t <= 0.0 { a.shift(mut s.cars[0], 1)
+            a.thr = 0.0
+            a.sum = 0.5
+            a.move_t = 0.0 }
+        return
+    }
+    if a.backing > 0.0 {
+        a.backing -= dt
+        let b = s.cars[0].point(0.0, 0.0, -5.0)
+        if w.ground(p[0], p[2]) - w.ground(b[0], b[2]) > 0.9 { a.backing = mn(a.backing, 0.0) }     // never backwards over an edge
+        a.shift(mut s.cars[0], -1)
+        a.put(mut s.cars[0], if sp < -1.6 { 0.0 } else { 0.5 }, if sp < -2.0 { 0.4 } else { 0.0 }, a.back_steer)
+        if a.backing <= 0.0 { a.shift(mut s.cars[0], 1)
+            a.slow = 0.0
+            a.thr = 0.0
+            a.sum = 0.0 }
+        return
+    }
+    let s1 = mx(0.0, sp)
+    let far = a.head(s.cars[0], 12.0 + s1 * 2.2)
+    let tow = s.cars[0].trailer >= 0
+    let alone = !tow && s.cars[0].roped < 0
+    let kd = a.r[2].to_i32()
+    if ((a.slow > 3.0 || a.move_t > 3.2) && a.backs < (if a.grade(a.s0) > 0.2 || land.rutted(kd) { 4 } else { 1 }) || ab(far) > 1.4 && a.slow > 1.6 && a.backs < 5) && alone {
+        a.backs += 1
+        a.back_at = mx(a.back_at, a.s0)
+        if ab(far) < 1.5 && a.grade(a.s0) > 0.2 && a.backs < 5 {
+            let k = a.at
+            while k > 0 && (a.gr[k] > 0.16 || a.s0 - a.s[k] < 7.0) && a.s0 - a.s[k] < 22.0 { k -= 1 }
+            a.run_to = a.s[k]
+            a.run_t = 14.0
+            a.move_t = 0.0
+            a.tell("Taking a run at the climb", 2.0)
+            return
+        }
+        a.move_t = 0.0
+        a.backing = 2.6
+        a.back_steer = if ab(far) > 1.0 { -sgn(far) } else { -a.turn * 0.6 }
+        return
+    }
+    // too wide in a hairpin with the slope falling away ahead: stop there, back off with the other lock and turn in again
+    if alone && ab(far) > 0.9 && a.r[0] < 90.0 && a.r[0] > land.HW[kd.to_u64()] + 1.1 {
+        let q = s.cars[0].point(0.0, 0.0, 6.0)
+        if w.ground(p[0], p[2]) - w.ground(q[0], q[2]) > 1.1 {
+            if sp > 0.5 { a.put(mut s.cars[0], 0.0, mn(0.8, a.brk + 3.0 * dt), a.turn)
+                a.slow = 0.0
+                return }
+            if a.backs >= 5 { a.park("Too tight here. Over to you")
+                return }
+            a.backs += 1
+            a.back_at = mx(a.back_at, a.s0)
+            a.move_t = 0.0
+            a.backing = 3.0
+            a.back_steer = -sgn(far)
+            return
+        }
+    }
+    // steer after a point close by, wide round a corner with a trailer
+    let tight_v = a.v[i0]
+    for i in i0..a.index(a.s0 + 7.0) + 1 { tight_v = mn(tight_v, a.v[i]) }
+    let e = a.head(s.cars[0], if tight_v < 4.6 { 2.9 + s1 * 0.55 } else { 5.0 + s1 * 0.75 })
+    if tow && ab(far) > 0.6 && ab(far) < 2.4 {
+        let hy = land.atan2f(a.g[0] - p[0], a.g[1] - p[2])
+        let sd = -sgn(far) * 1.4
+        e = ang(land.atan2f(a.g[0] + land.cosf(hy) * sd - p[0], a.g[1] - land.sinf(hy) * sd - p[2]) - yaw)
+    }
+    if ab(e) > 1.6 && ab(far) < ab(e) { e = far }
+    e += a.dodge
+    a.tight = ab(e)
+    let want = lim(e * 2.0, -1.0, 1.0)
+    a.turn += lim(want - a.turn, -5.0 * dt, 5.0 * dt)
+    s.cars[0].steer_in = a.turn
+    a.shift(mut s.cars[0], 1)
+    let sl = s.cars[0].slip
+    a.spin = mx(0.0, mx(mn(sl[0], sl[1]), mn(sl[2], sl[3])))
+    a.scan -= dt
+    if a.scan <= 0.0 { a.scan = 0.1
+        a.look(mut w, s, s1) }
+    let k: f32 = if a.tight > 0.6 { 9.0 } else if a.tight > 0.35 { 14.0 } else if a.tight > 0.22 { 25.0 } else { 99.0 }
+    a.hold(mut s.cars[0], mn(a.limit, k / 3.6), dt)
+    if a.limit < 0.3 { a.thr = 0.0
+        a.brk = mx(a.brk, 0.5)
+        s.cars[0].throttle = 0.0
+        s.cars[0].brake = a.brk }
+    if a.blocked && sp < 0.4 { a.wait_t += dt
+        if a.wait_t > 2.0 { a.park("Something is in the way. Over to you") } } else { a.wait_t = 0.0 }
+}
+/// beside the road trees, rocks and walls stand about: free metres in one direction
+fn free(w: world.World, v: veh.Vehicle, yaw: f32) -> f32 {
+    let s = land.sinf(yaw)
+    let c = land.cosf(yaw)
+    let f: f32 = 14.0
+    let half = v.s.width / 2.0 + 0.3
+    for o in w.solids { f = mn(f, gap(v, o[0], o[1], o[2], s, c, half)) }
+    let gx = (v.p[0] / 8.0).to_i32()
+    let gz = (v.p[2] / 8.0).to_i32()
+    for z in gz - 2..gz + 3 { for x in gx - 2..gx + 3 { for t0 in w.trees_in(x, z) {
+        let t = t0.to_u64()
+        let q = w.tree_radius(t)
+        if q > 0.0 { f = mn(f, gap(v, w.trees[t], w.trees[t + 1], q, s, c, half)) }
+    } } }
+    f
+}
+@inline fn gap(v: veh.Vehicle, x: f32, z: f32, r: f32, s: f32, c: f32, half: f32) -> f32 {
+    let dx = x - v.p[0]
+    let dz = z - v.p[2]
+    let a = dx * s + dz * c
+    if a < 0.0 || ab(dx * c - dz * s) > half + r { 14.0 } else { mx(0.0, a - r - v.s.length / 2.0) }
+}
+/// the direction closest to the wanted one that is open
+fn open(w: world.World, v: veh.Vehicle, e: f32) -> f32 {
+    let b = e
+    let bs: f32 = -1.0e9
+    let y = v.yaw()
+    for i in 0..13 {
+        let o = ((i + 1) / 2).to_f32() * 0.2 * (if i & 1 == 0 { 1.0 } else { -1.0 })
+        let h = e + o
+        if ab(h) > 1.7 && i > 0 { continue }
+        let q = mn(free(w, v, y + h), 14.0) - ab(o) * 5.0
+        if q > bs { bs = q
+            b = h }
+    }
+    b - e
+}
+/// how far to turn to face the way some metres on
+fn Auto.head(mut a: Auto, v: veh.Vehicle, ah: f32) -> f32 { a.along(ah)
+    ang(land.atan2f(a.g[0] - v.p[0], a.g[1] - v.p[2]) - v.yaw()) }
+/// how fast this stretch can be driven: kind of road, bends ahead, vehicles in the way, the end
+fn Auto.look(mut a: Auto, mut w: world.World, s: sim.Sim, sp: f32) {
+    let tow = s.cars[0].trailer >= 0
+    let rope = s.cars[0].roped >= 0
+    let p = s.cars[0].p
+    a.r[0] = 99.0
+    a.r[2] = 2.0
+    let _ = near(w.land, p[0], p[2], mut a.r)
+    let off = a.r[0]
+    let kd = a.r[2].to_u64()
+    let edge = mx(5.0, land.HW[kd] + 1.0)
+    let k = if off > edge { 18.0 } else { PACE[kd][if rope { 2 } else if tow { 1 } else { 0 }] }
+    let q = s.cars[0].point(0.0, 0.0, 5.0)
+    if w.water_depth(q[0], q[2]) > 0.12 { k = mn(k, 12.0) }
+    if s.cars[0].damage > 0.6 { k = mn(k, 30.0) }
+    a.dodge = 0.0
+    let none = w.solids.len() == 0
+    let room0 = if none && off < edge + 3.0 { 14.0 } else { free(w, s.cars[0], s.cars[0].yaw()) }
+    let yard = !none && room0 < 13.0
+    if off > edge + 3.0 && !land.rutted(kd.to_i32()) || yard {
+        let e = a.head(s.cars[0], 9.0)
+        a.dodge = open(w, s.cars[0], e)
+        k = mn(k, 13.0)
+        if room0 < 13.0 { k = mn(k, 3.6 * std.f32.sqrt(1.0 + 3.0 * mx(0.0, room0 - 1.5))) }
+    }
+    let acc: f32 = if tow { 1.3 } else { 1.9 }
+    let li = k / 3.6
+    let x = p[0]
+    let z = p[2]
+    let done: f32 = 0.0
+    let bar: f32 = 1.0e9
+    a.blocked = false
+    let reach = 14.0 + sp * sp / (2.0 * acc) + sp
+    li = mn(li, a.v[a.index(a.s0 + mx(1.0, sp * 0.35))])
+    if a.cross == 1 { li = mn(li, 3.2) }
+    let gr = a.grade(a.s0 + 4.0)
+    if gr < -0.1 { li = mn(li, mx(2.4, 7.0 + gr * 12.0)) }
+    if gr > 0.1 && !land.paved(kd.to_i32()) { li = mn(li, 8.0) }
+    for i in 0..8 {
+        a.along(AH[i])
+        let dx = a.g[0] - x
+        let dz = a.g[1] - z
+        let l = std.f32.sqrt(dx * dx + dz * dz)
+        if l < 1.5 { continue }
+        for n in 1..s.cars.len() {
+            if n.to_i32() == s.cars[0].trailer || n.to_i32() == s.cars[0].roped { continue }
+            let ox = s.cars[n].p[0] - x
+            let oz = s.cars[n].p[2] - z
+            let f = (ox * dx + oz * dz) / l
+            let side = ab(ox * dz - oz * dx) / l
+            if f > -1.0 && f < l + 3.0 && side < s.cars[0].s.width / 2.0 + s.cars[n].s.width / 2.0 + 0.5 + ab(s.cars[n].m[6] * dz - s.cars[n].m[8] * dx) / l * (s.cars[n].s.length - s.cars[n].s.width) / 2.0 { bar = mn(bar, done + f - s.cars[n].s.length / 2.0 - s.cars[0].s.length / 2.0) }
+        }
+        x = a.g[0]
+        z = a.g[1]
+        done += l
+        if done > reach && i > 1 { break }
+    }
+    if bar < 1.0e8 {
+        let room = bar - 4.5
+        li = mn(li, if room <= 0.0 { 0.0 } else { std.f32.sqrt(3.2 * room) })
+        if room < 1.2 { a.blocked = true }
+        if room < 0.6 { li = 0.0 }
+    }
+    a.limit = mn(li, std.f32.sqrt(2.8 * mx(0.6, a.left(s.cars[0]) - a.stop_at(s.cars[0]) + 1.0)))
+}
