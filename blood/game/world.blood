@@ -94,14 +94,14 @@ pub fn World.forget(mut w: World) {
     for v in mut w.have { v = -1 }
     for v in mut w.t_have { v = -1 }
 }
-fn lay(mut to: Vec<u8>, from: Vec<u8>, at: u64) { for z in 0..128 { let _ = std.slice.copy_from(mut to.items.slice_mut(at + z * 1024, 128), from.view_of()[z * 128..z * 128 + 128]) } }
+fn lay(mut to: Vec<u8>, from: Vec<u8>, at: u64) { for z in 0..128 { let _ = std.slice.copy_from(mut to.items.slice_mut(at + z * 1024, at + z * 1024 + 128), from.view_of()[z * 128..z * 128 + 128]) } }
 /// A finished block goes into the window, unless the player has moved on.
 pub fn World.put_block(mut w: World, move b: land.Block) {
     let c = land.fl(w.cx / 128.0 + 0.5)
     let d = land.fl(w.cz / 128.0 + 0.5)
     if b.bx < c - 4 || b.bx >= c + 4 || b.bz < d - 4 || b.bz >= d + 4 { return }
     let at = ((b.bz * 128 & WM) * 1024 + (b.bx * 128 & WM)).to_u64()
-    for z in 0..128 { let _ = std.slice.copy_from(mut w.h.items.slice_mut(at + z * 1024, 128), b.h.view_of()[z * 128..z * 128 + 128]) }
+    for z in 0..128 { let _ = std.slice.copy_from(mut w.h.items.slice_mut(at + z * 1024, at + z * 1024 + 128), b.h.view_of()[z * 128..z * 128 + 128]) }
     lay(mut w.snow, b.p[0], at)
     lay(mut w.mud, b.p[1], at)
     lay(mut w.rock, b.p[2], at)
@@ -131,9 +131,9 @@ pub fn World.put_scatter(mut w: World, move s: land.Scatter) {
     w.t_have[p] = key(s.bx, s.bz)
     w.tree_n[p] = s.n
     w.rock_n[p] = s.rn
-    let _ = std.slice.copy_from(mut w.trees.items.slice_mut(p * 4200, s.t.len()), s.t)
-    let _ = std.slice.copy_from(mut w.rocks.items.slice_mut(p * 320, s.r.len()), s.r)
-    let _ = std.slice.copy_from(mut w.rock_y.items.slice_mut(p * 64, s.ry.len()), s.ry)
+    let _ = std.slice.copy_from(mut w.trees.items.slice_mut(p * 4200, p * 4200 + s.t.len()), s.t)
+    let _ = std.slice.copy_from(mut w.rocks.items.slice_mut(p * 320, p * 320 + s.r.len()), s.r)
+    let _ = std.slice.copy_from(mut w.rock_y.items.slice_mut(p * 64, p * 64 + s.ry.len()), s.ry)
     let lo: f32 = 1.0e9
     let hi: f32 = -1.0e9
     let i: u64 = 0
