@@ -217,7 +217,7 @@ fn gravel(l: land.Land, x: f32, z: f32) -> [f32; 3] {
 }
 
 /// For pictures of one thing at a time: 0 puts the car at a, b turned c; 1 hangs a loaded trailer on it; 2 hooks the winch; 3 weather a, hour b;
-/// 4 how it steers; 5 lifts the ground under two wheels by a; 6 the buttons for comparing off; 7 a load on the bed; 8 gives askings for memory so far;
+/// 4 how it steers; 5 lifts the ground under two wheels by a; 6 the buttons for comparing off; 7 gives how many puffs, bits (times 10000) and clouds (times 100000000) are in the air; 8 gives askings for memory so far;
 /// 9 puts the car at the muddiest spot around (a 1) or on the nearest gravel road (0).
 @export("Java_com_jainz_blood_Native_testwear")
 pub fn testwear(env: u64, cls: u64, game: u64, what: i32, a: f32, b: f32, c: f32) -> i64 { let _ = env ^ cls
@@ -264,7 +264,11 @@ pub fn testwear(env: u64, cls: u64, game: u64, what: i32, a: f32, b: f32, c: f32
                 p.to = to
                 p.state = play.TRAVEL }
             if what == 6 { p.compare = false }
-            if what == 7 { p.demo = false }
+            if what == 7 { let c: [i64; 3] = [0; 3]
+                let k: u64 = 14
+                while k < p.air.a.len() { c[p.air.a[k].to_u64()] += 1
+                    k += air.SZ }
+                return c[0] + c[1] * 10000 + c[2] * 100000000 }
         }
         if what == 8 { std.perf.heap_allocs().to_i64() } else { 0 }
     } ?? -1 }
