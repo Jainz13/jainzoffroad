@@ -565,22 +565,25 @@ fn Test.frames(mut q: Test) {
     let ns: u64 = 0
     let heap: u64 = 0
     let n: u64 = 0
+    let made: u64 = 0
     q.t = 0.0
     q.a.tap_auto(mut q.w, mut q.s, q.j.route, false, 0.0)
     for i in 0..3600 {
         if i % 8 == 0 { q.land() }
         let p = q.s.cars[0].p
         let _ = q.pl.near(mut q.w, p[0], p[2])
+        let ground = q.w.pieces()
         let h = std.perf.heap_allocs()
         let t = std.perf.now_ns()
         let _ = q.a.update(mut q.w, mut q.s, q.j.route, false, 0.0, 0.0, 0.0, false, F)
         q.j.update(mut q.w, mut q.s, F)
         if i > 600 { ns += std.perf.now_ns() - t
             heap += std.perf.heap_allocs() - h
+            made += q.w.pieces() - ground
             n += 1 }
         q.steps(4)
     }
-    q.out.push("FRAMES $n ns ${ns / n} heap $heap, still driving ${q.a.auto} ${q.a.say}, left ${q.j.left}\n")
+    q.out.push("FRAMES $n ns ${ns / n} heap $heap for $made new pieces of fine ground, still driving ${q.a.auto} ${q.a.say}, left ${q.j.left}\n")
 }
 fn Test.heavy_begin(mut q: Test) {
     q.fresh(8)
