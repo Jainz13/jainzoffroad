@@ -1,10 +1,10 @@
 #!/bin/bash
 # Builds and signs the Blood version of the game. Use: build_apk.sh [LIBRARY.so]   (without one it is built here)
 # Needs what ../build_android.sh needs, and Blood 0.0.28. The key is private and not in the repository; without it a new one is made.
-set -e; cd "$(dirname "$0")"; unset JAVA_TOOL_OPTIONS
-PLAT=${ANDROID_JAR:-/usr/lib/android-sdk/platforms/android-23/android.jar}; CJAR=${COMPILE_JAR:-../lib/android/android-all-14.jar}; [ -f "$CJAR" ] || CJAR=$PLAT; SIGN=${SIGNING:-../signing}
+set -e; LIB=${1:+$(realpath "$1")}; cd "$(dirname "$0")"; unset JAVA_TOOL_OPTIONS
+PLAT=${ANDROID_JAR:-/usr/lib/android-sdk/platforms/android-23/android.jar}; CJAR=${COMPILE_JAR:-../lib/android/android-all-14.jar}; [ -f "$CJAR" ] || { (cd .. && ./get_libs.sh); }; SIGN=${SIGNING:-../signing}
 OUT=$(mktemp -d /tmp/blood-apk-XXXXXX); mkdir -p "$OUT/cls" "$OUT/apk/lib/arm64-v8a" "$OUT/apk/assets" dist
-if [ -n "$1" ]; then cp "$1" "$OUT/apk/lib/arm64-v8a/liboffroad.so"; else ./build_lib.sh phone "$OUT/apk/lib/arm64-v8a/liboffroad.so"; fi
+if [ -n "$LIB" ]; then cp "$LIB" "$OUT/apk/lib/arm64-v8a/liboffroad.so"; else ./build_lib.sh phone "$OUT/apk/lib/arm64-v8a/liboffroad.so"; fi
 aapt package -f -m -M android/AndroidManifest.xml -S android/res -I "$CJAR" -F "$OUT/u.apk" 2>&1 | grep -v -E "WARN|warning" || true
 javac -nowarn -source 8 -target 8 -bootclasspath "$CJAR:$PLAT" -d "$OUT/cls" $(find android/src -name '*.java') > "$OUT/javac.txt" 2>&1 || { grep -A3 "error:" "$OUT/javac.txt"; echo "STOP: the shell does not compile"; exit 1; }
 /usr/bin/dalvik-exchange --dex --min-sdk-version=26 --output="$OUT/apk/classes.dex" "$OUT/cls"
