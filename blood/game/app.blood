@@ -8,6 +8,8 @@ struct Game {
     log: i32, pack: sys.Pack, mail: u64, edge: [f32; 3], w: i32, demo: bool
     ui: Vec<ui.Ui>, play: Vec<play.Play>, view: Vec<view.View>
     step: i32, left: u64, told: f32
+    /// pieces of memory asked for on this thread, for the test: a picture should ask for hardly any
+    asked: u64, shown: u64
 }
 
 extern service Rt { fn trap_text() -> Option<std.ffi.CStr> = "blood_last_trap_msg" }
@@ -22,7 +24,7 @@ pub fn open(env: u64, cls: u64, fd: i32, base: i64, log: i32) -> u64 {
         sys.log(log, "data: ${pack.files.len()} files")
         if mail == 0 { sys.log(log, "STOP: no room for the second thread's mail")
             return 0 }
-        match std.hot.try_box_new(Game { log, pack, mail, edge: [0.0; 3], w: 1280, demo: false, ui: [], play: [], view: [], step: 0, left: 0, told: 0.0 }) { .Ok(h) => h, .Err(_) => 0 }
+        match std.hot.try_box_new(Game { log, pack, mail, edge: [0.0; 3], w: 1280, demo: false, ui: [], play: [], view: [], step: 0, left: 0, told: 0.0, asked: 0, shown: 0 }) { .Ok(h) => h, .Err(_) => 0 }
     }
 }
 /// The box both threads share, for `crew`.
@@ -112,11 +114,15 @@ priv fn one(mut g: Game, w: i32, h: i32, dt: f32) -> i32 needs { gl.Gl, sys.C } 
         p.hud(mut u, v.draws, v.tris, w, h)
         u.end()
         p.pace.end()
-        p.pace.note(t0, t1, std.perf.now_ns(), 0.0)
+        p.pace.note(t0, t1, std.perf.now_ns(), v.choose)
         g.told += dt
+        g.shown += 1
         if g.told > 1.0 { g.told = 0.0
-            if g.demo { let c = p.cars[0]
-                sys.log(g.log, "fps ${(p.pace.fps + 0.5).to_i32()}, calc ${hundredths(p.pace.calc)} ms, draw ${hundredths(p.pace.draw)} ms, chip ${hundredths(p.pace.gpu)} ms, ${v.draws} draws, ${v.tris / 1000}k, at ${c.p[0].to_i32()},${c.p[2].to_i32()}, ${(c.speed() * 3.6).to_i32()} km/h, error ${gl.Gl.get_error()}") } }
+            if g.demo { let c = p.sim.cars[0]
+                let all = std.perf.heap_allocs()
+                sys.log(g.log, "fps ${(p.pace.fps + 0.5).to_i32()}, calc ${hundredths(p.pace.calc)} ms, draw ${hundredths(p.pace.draw)} ms, chip ${hundredths(p.pace.gpu)} ms, ${v.draws} draws, ${v.tris / 1000}k, at ${c.p[0].to_i32()},${c.p[2].to_i32()}, ${(c.speed() * 3.6).to_i32()} km/h, ${(all - g.asked) / g.shown} askings for memory a picture, error ${gl.Gl.get_error()}") }
+            g.asked = std.perf.heap_allocs()
+            g.shown = 0 }
         return p.rate
     } } }
     0
