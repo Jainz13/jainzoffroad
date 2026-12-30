@@ -1,0 +1,110 @@
+/// The number plate the player writes on their vehicle: a small shape made of strokes.
+namespace plate
+
+const ABC: str = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"
+/// strokes on a grid 4 wide and 6 high, two digits a point, a space lifts the pen; in the order of ABC
+const INK: [str; 36] = ["0004264440 0242", "0006364534330333 334241300000", "4536160501103041", "00062644422000", "46060040 0333", "460600 0333", "453616050110304143 4323", "0006 4046 0343", "2026 1030 1636", "1646 36311001", "0006 4602 1340", "060040", "0006234640", "00064046", "103041453616050110", "00063645443303", "103041453616050110 2240", "00063645443303 2340", "45361605041333 334241301001", "2026 0646", "060110304146", "062046", "0610233046", "0046 0640", "0623 4623 2320", "06460040", "103041453616050110 1135", "152620 1030", "05163645440040", "05163645443313 334241301001", "30360242", "460603334241301001", "453616050110304142330302", "064610", "13040516364544331302011030414233", "0110304145361605041343"]
+const WHITE: [u8; 8] = [225, 226, 222, 255, 70, 0, 0, 160]
+const DARK: [u8; 8] = [45, 47, 52, 255, 95, 0, 0, 120]
+const GREEN: [u8; 8] = [90, 170, 85, 255, 80, 0, 0, 140]
+
+priv struct Mesh { b: std.bytes.Bytes, ix: Vec<u32>, n: u32, at: [f32; 3], d: f32 }
+
+/// middle of the front plate (y, z) and of the rear one (x, y, z), measured from the centre of mass
+priv fn place(id: str) -> Option<[f32; 5]> {
+    match id {
+        "own" => .Some([-0.003, 2.149, 0.40, -0.158, -2.550])
+        "suv" => .Some([-0.115, 2.432, 0.50, 0.085, -2.355])
+        "pickup" => .Some([-0.080, 2.361, 0.00, 0.000, -2.870])
+        "mini" => .Some([-0.080, 1.698, 0.45, -0.080, -1.798])
+        "short" => .Some([-0.120, 2.096, 0.00, -0.132, -2.035])
+        "wagon" => .Some([-0.140, 2.302, 0.36, 0.070, -2.264])
+        "heavy" => .Some([-0.170, 2.803, 0.00, -0.088, -3.246])
+        "comfy" => .Some([-0.125, 2.282, 0.00, 0.045, -2.400])
+        "grand" => .Some([-0.200, 2.620, 0.00, 0.085, -2.650])
+        _ => .None
+    }
+}
+/// Both plates of a vehicle; none for one that has no place for them.
+pub fn model(id: str, text: str) -> glx.Geo needs { gl.Gl } {
+    let none = glx.Geo { vao: 0, vbo: 0, ibo: 0, count: 0 }
+    let .Some(p) = place(id) else { return none }
+    let m = Mesh { b: std.bytes.Bytes.new(), ix: [], n: 0, at: [0.0, p[0], p[1]], d: 1.0 }
+    m.one(text)
+    m.at = [p[2], p[3], p[4]]
+    m.d = -1.0
+    m.one(text)
+    let how: [glx.Attr; 4] = [glx.Attr { i: 0, n: 3, kind: gl.FLOAT, off: 0 }, glx.Attr { i: 1, n: 3, kind: gl.FLOAT, off: 12 }, glx.Attr { i: 2, n: 4, kind: gl.UNSIGNED_BYTE, off: 24 }, glx.Attr { i: 3, n: 4, kind: gl.UNSIGNED_BYTE, off: 28 }]
+    glx.Geo.new(m.b.view_of(), m.ix, 32, how)
+}
+// the reader in front of the vehicle has its left side (+x) on the right hand
+priv fn Mesh.put(mut m: Mesh, a: f32, h: f32, out: f32, c: [u8; 8]) {
+    let v: [f32; 6] = [m.at[0] + a * m.d, m.at[1] + h, m.at[2] + out * m.d, 0.0, 0.0, m.d]
+    for x in v { m.b.push_u32_le(std.f32.to_bits(x)) }
+    for x in c { m.b.push_byte(x) }
+    m.n += 1
+}
+priv fn Mesh.quad(mut m: Mesh) { let k = m.n - 4
+    for i in [k, k + 1, k + 2, k, k + 2, k + 3] { m.ix.push(i) } }
+priv fn Mesh.rect(mut m: Mesh, x0: f32, y0: f32, x1: f32, y1: f32, c: [u8; 8]) {
+    m.put(x0, y0, 0.0, c)
+    m.put(x1, y0, 0.0, c)
+    m.put(x1, y1, 0.0, c)
+    m.put(x0, y1, 0.0, c)
+    m.quad()
+}
+priv fn Mesh.line(mut m: Mesh, ax: f32, ay: f32, bx: f32, by: f32) {
+    let r: f32 = 0.005
+    let l = std.f32.hypot(bx - ax, by - ay)
+    if l < 0.000001 { return }
+    let ux = (bx - ax) / l * r
+    let uy = (by - ay) / l * r
+    let k: f32 = 0.72
+    let x0 = ax - ux * k
+    let y0 = ay - uy * k
+    let x1 = bx + ux * k
+    let y1 = by + uy * k
+    m.put(x0 + uy, y0 - ux, 0.007, DARK)
+    m.put(x1 + uy, y1 - ux, 0.007, DARK)
+    m.put(x1 - uy, y1 + ux, 0.007, DARK)
+    m.put(x0 - uy, y0 + ux, 0.007, DARK)
+    m.quad()
+}
+priv fn Mesh.one(mut m: Mesh, text: str) {
+    let w: f32 = 0.36
+    let hh: f32 = 0.05
+    m.rect(-w / 2.0 + 0.018, -hh, w / 2.0, hh, WHITE)
+    m.rect(-w / 2.0, -hh, -w / 2.0 + 0.018, hh, GREEN)
+    let h: f32 = 0.064
+    let u = h / 6.0 * 0.92
+    let step = u * 5.6
+    let gap = u * 2.6
+    let len = -u * 1.6
+    for i in 0..text.len() { len += if text.byte(i) == ' ' { gap } else { step } }
+    let fit = std.f32.min(1.0, (w - 0.05) / len)
+    let px = 0.008 - len * fit / 2.0
+    for i in 0..text.len() {
+        let c = text.byte(i)
+        if c == ' ' { px += gap * fit
+            continue }
+        let k: u64 = if c >= 'A' && c <= 'Z' { (c - 'A').to_u64() } else if c >= '0' && c <= '9' { (c - '0').to_u64() + 26 } else { 35 }
+        let s = INK[k]
+        let pen = false
+        let ox: f32 = 0.0
+        let oy: f32 = 0.0
+        let j: u64 = 0
+        while j + 1 < s.len() {
+            if s.byte(j) == ' ' { pen = false
+                j += 1
+                continue }
+            let nx = px + (s.byte(j) - '0').to_f32() * u * fit
+            let ny = -h / 2.0 + (s.byte(j + 1) - '0').to_f32() * h / 6.0
+            if pen { m.line(ox, oy, nx, ny) }
+            pen = true
+            ox = nx
+            oy = ny
+            j += 2
+        }
+        px += step * fit
+    }
+}

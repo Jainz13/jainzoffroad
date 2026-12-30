@@ -33,7 +33,7 @@ pub fn Post.check(mut p: Post, log: i32) needs { gl.Gl, sys.C } fails { sys.Stop
     p.ao_ok = may(mut p.ao, log)
     p.mot_ok = may(mut p.mot, log)
 }
-priv fn may(mut p: glx.Prog, log: i32) -> bool needs { gl.Gl, sys.C } {
+pub fn may(mut p: glx.Prog, log: i32) -> bool needs { gl.Gl, sys.C } {
     match try p.check() { .Ok(_) => true, .Err(e) => { sys.log(log, "left out ${e.what}")
         glx.calm()
         false } }
