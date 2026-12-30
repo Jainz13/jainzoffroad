@@ -115,6 +115,23 @@ priv fn find(id: u32, name: str) -> i32 needs { gl.Gl } {
     }
 }
 
+/// A small program from two pieces of text, ready to use, and where its input uS is.
+pub fn program(name: str, vert: str, frag: str) -> (u32, i32) needs { gl.Gl } fails { sys.Stop } {
+    let head = "#version 300 es\nprecision highp float;\n"
+    let vs = shader(gl.VERTEX_SHADER, "$head$vert")
+    let fs = shader(gl.FRAGMENT_SHADER, "$head$frag")
+    let id = gl.Gl.create_program()
+    gl.Gl.attach_shader(id, vs)
+    gl.Gl.attach_shader(id, fs)
+    gl.Gl.link_program(id)
+    let ok: i32 = 0
+    gl.Gl.get_programiv(id, gl.LINK_STATUS, mut ok)
+    if ok == 0 { fail sys.Stop { what: "program $name was refused" } }
+    gl.Gl.delete_shader(vs)
+    gl.Gl.delete_shader(fs)
+    (id, find(id, "uS"))
+}
+
 /// Where an input is, -1 if the shader never reads it.
 pub fn Prog.loc(p: Prog, name: str) -> i32 { match p.at.get_view_str(name) { .Some(l) => l, .None => -1 } }
 pub fn Prog.use(p: Prog) needs { gl.Gl } { gl.Gl.use_program(p.id) }

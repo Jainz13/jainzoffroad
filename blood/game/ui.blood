@@ -1,0 +1,264 @@
+/// Flat drawing for buttons, dials and text. The screen is always 720 units high and at least 1280
+/// wide: on a squarer one (4:3) the same page stands in the middle, with room above and below.
+namespace ui
+
+pub const H: f32 = 720.0
+pub const WIDE: f32 = 1280.0
+/// Corners kept before they are sent, and numbers per corner: place, picture place, colour.
+const CAP: u64 = 18000
+const PER: u64 = 8
+const PLATES: u64 = 160
+
+pub const WHITE: [f32; 4] = [1.0, 1.0, 1.0, 1.0]
+pub const INK: [f32; 4] = [0.035, 0.05, 0.085, 1.0]
+pub const AMBER: [f32; 4] = [1.0, 0.60, 0.20, 1.0]
+pub const ICE: [f32; 4] = [0.62, 0.80, 0.96, 1.0]
+pub const RED: [f32; 4] = [0.95, 0.25, 0.18, 1.0]
+pub const GREEN: [f32; 4] = [0.45, 0.86, 0.55, 1.0]
+
+/// One size of letters: seven numbers for each of 256, place and size in the picture, offset, step.
+struct Face { size: f32, asc: f32, g: Vec<[f32; 7]>, has: Vec<bool> }
+
+pub struct Ui {
+    /// width of the page, and the room above it
+    pub w: f32, pub top: f32
+    px: f32, prog: u32, vao: u32, vbo: u32, lm: i32
+    /// the picture that holds the letters, also for writing on signs
+    pub tex: u32
+    buf: Vec<f32>, n: u64, bound: u32
+    icons: Map<str, [f32; 4]>, white: [f32; 4], dot: [f32; 4], small: Face, big: Face
+    /// the panels drawn so far in this picture, so that a highlight can fit them
+    pub plate: Vec<[f32; 4]>
+}
+
+priv fn face() -> Face { Face { size: 30.0, asc: 0.0, g: Vec.filled(256, [0.0; 7]), has: Vec.filled(256, false) } }
+
+priv fn num(s: str) -> f32 { let v: f64 = std.num.parse_f64(s) ?? 0.0
+    v.to_f32() }
+
+const VERT: str = "layout(location=0) in vec4 aP; layout(location=1) in vec4 aC; uniform vec4 uS; out vec2 vT; out vec4 vC; void main(){vT=aP.zw;vC=aC;gl_Position=vec4(aP.x*uS.x-1.,1.-(aP.y+uS.z)*uS.y,0.,1.);}"
+const FRAG: str = "in vec2 vT; in vec4 vC; uniform sampler2D uT; layout(location=0) out vec4 oC; void main(){oC=texture(uT,vT)*vC;}"
+
+pub fn Ui.new(pack: sys.Pack) -> Ui needs { gl.Gl, sys.C } fails { sys.Stop } {
+    let prog = glx.program("ui", VERT, FRAG)?
+    let tex = glx.image_tex(pack, "tex/ui.png", gl.LINEAR_MIPMAP_LINEAR, gl.CLAMP_TO_EDGE)?
+    let vao = glx.gen_vao()
+    let vbo = glx.gen_buffer()
+    gl.Gl.bind_vertex_array(vao)
+    gl.Gl.bind_buffer(gl.ARRAY_BUFFER, vbo)
+    gl.Gl.buffer_data(gl.ARRAY_BUFFER, (CAP * PER * 4).to_i64(), .None, gl.DYNAMIC_DRAW)
+    for i in 0..2 { let k = i.to_u32()
+        gl.Gl.enable_vertex_attrib_array(k)
+        gl.Gl.vertex_attrib_pointer(k, 4, gl.FLOAT, false, 32, i * 16) }
+    gl.Gl.bind_vertex_array(0)
+    let u = Ui { w: WIDE, top: 0.0, px: 1.0, prog: prog.0, vao, vbo, lm: prog.1, tex, buf: Vec.filled(CAP * PER, 0.0), n: 0, bound: tex
+        icons: Map.new(), white: [0.0; 4], dot: [0.0; 4], small: face(), big: face(), plate: Vec.with_capacity(PLATES) }
+    u.names(pack.text("tex/ui.txt")?)
+    u
+}
+
+/// Reads where every letter and icon is.
+priv fn Ui.names(mut u: Ui, all: str) {
+    let large = false
+    for line in all.lines() {
+        let s = line.trim().split(" ")
+        if s.len() < 3 { continue }
+        if s[0] == "font" {
+            large = num(s[1]) >= 40.0
+            if large { u.big.size = num(s[1])
+                u.big.asc = num(s[2]) } else { u.small.size = num(s[1])
+                u.small.asc = num(s[2]) }
+        } else if s[0] == "c" && s.len() > 8 {
+            let ch = num(s[1]).to_u64()
+            if ch == 0x2013 { ch = 1 }
+            if ch < 256 {
+                let q: [f32; 7] = [0.0; 7]
+                for i in 0..7 { q[i] = num(s[i + 2]) }
+                if large { u.big.g[ch] = q
+                    u.big.has[ch] = true } else { u.small.g[ch] = q
+                    u.small.has[ch] = true }
+            }
+        } else if s[0] == "i" && s.len() > 5 {
+            let r: [f32; 4] = [num(s[2]) / 1024.0, num(s[3]) / 1024.0, num(s[4]) / 1024.0, num(s[5]) / 1024.0]
+            if s[1] == "white" { u.white = r }
+            if s[1] == "dot" { u.dot = r }
+            u.icons.insert(s[1].clone(), r)
+        }
+    }
+}
+
+pub fn Ui.x(u: Ui, sx: f32) -> f32 { sx / u.px }
+pub fn Ui.y(u: Ui, sy: f32) -> f32 { sy / u.px - u.top }
+
+/// Sizes follow the window, whatever it was a frame ago.
+pub fn Ui.fit(mut u: Ui, w0: i32, h0: i32) {
+    let w = std.num.max(1, w0).to_f32()
+    let h = std.num.max(1, h0).to_f32()
+    u.w = std.f32.max(WIDE, H * w / h)
+    u.top = (u.w * h / w - H) / 2.0
+    u.px = w / u.w
+}
+
+pub fn Ui.begin(mut u: Ui, w: i32, h: i32) needs { gl.Gl } {
+    u.fit(w, h)
+    u.n = 0
+    u.plate.clear()
+    u.bound = u.tex
+    gl.Gl.bind_framebuffer(gl.FRAMEBUFFER, 0)
+    gl.Gl.viewport(0, 0, w, h)
+    gl.Gl.disable(gl.DEPTH_TEST)
+    gl.Gl.disable(gl.CULL_FACE)
+    gl.Gl.enable(gl.BLEND)
+    gl.Gl.blend_func(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA)
+    gl.Gl.use_program(u.prog)
+    gl.Gl.uniform_4f(u.lm, 2.0 / u.w, 2.0 / (H + 2.0 * u.top), u.top, 0.0)
+}
+
+pub fn Ui.flush(mut u: Ui) needs { gl.Gl } {
+    if u.n == 0 { return }
+    gl.Gl.use_program(u.prog)
+    gl.Gl.active_texture(gl.TEXTURE0)
+    gl.Gl.bind_texture(gl.TEXTURE_2D, u.bound)
+    gl.Gl.bind_vertex_array(u.vao)
+    gl.Gl.bind_buffer(gl.ARRAY_BUFFER, u.vbo)
+    gl.Gl.buffer_sub_data_f32(gl.ARRAY_BUFFER, 0, (u.n * PER * 4).to_i64(), u.buf[0..u.n * PER])
+    gl.Gl.draw_arrays(gl.TRIANGLES, 0, u.n.to_i32())
+    gl.Gl.bind_vertex_array(0)
+    u.n = 0
+}
+
+pub fn Ui.end(mut u: Ui) needs { gl.Gl } { u.flush()
+    gl.Gl.disable(gl.BLEND) }
+
+/// Another picture from here on; 0 for the letters and icons.
+pub fn Ui.use(mut u: Ui, tex: u32) needs { gl.Gl } { let t = if tex == 0 { u.tex } else { tex }
+    if t != u.bound { u.flush()
+        u.bound = t } }
+
+priv fn Ui.room(mut u: Ui) needs { gl.Gl } { if u.n > CAP - 100 { u.flush() } }
+
+@inline
+priv fn Ui.v(mut u: Ui, x: f32, y: f32, s: f32, t: f32, c: [f32; 4], a: f32) {
+    let o = u.n * PER
+    let b = u.buf.items.slice_mut(o, PER)
+    b[0] = x
+    b[1] = y
+    b[2] = s
+    b[3] = t
+    b[4] = c[0]
+    b[5] = c[1]
+    b[6] = c[2]
+    b[7] = c[3] * a
+    u.n += 1
+}
+
+/// A piece of the picture in use: r is x, y, w, h on the page, uv from corner to corner.
+pub fn Ui.quad(mut u: Ui, x: f32, y: f32, w: f32, h: f32, uv: [f32; 4], c: [f32; 4], a: f32) needs { gl.Gl } {
+    u.room()
+    u.v(x, y, uv[0], uv[1], c, a)
+    u.v(x + w, y, uv[2], uv[1], c, a)
+    u.v(x + w, y + h, uv[2], uv[3], c, a)
+    u.v(x, y, uv[0], uv[1], c, a)
+    u.v(x + w, y + h, uv[2], uv[3], c, a)
+    u.v(x, y + h, uv[0], uv[3], c, a)
+}
+/// Three corners, each x, y and place in the picture.
+pub fn Ui.tri(mut u: Ui, p: [f32; 4], q: [f32; 4], r: [f32; 4], c: [f32; 4], a: f32) needs { gl.Gl } {
+    u.room()
+    u.v(p[0], p[1], p[2], p[3], c, a)
+    u.v(q[0], q[1], q[2], q[3], c, a)
+    u.v(r[0], r[1], r[2], r[3], c, a)
+}
+priv fn Ui.piece(mut u: Ui, r: [f32; 4], x: f32, y: f32, w: f32, h: f32, c: [f32; 4], a: f32) needs { gl.Gl } {
+    u.use(0)
+    u.quad(x, y, w, h, [r[0], r[1], r[0] + r[2], r[1] + r[3]], c, a)
+}
+priv fn Ui.spot(u: Ui, s: str) -> [f32; 4] { if u.icons.get_view_str(s) is .Some(r) { return [r[0], r[1], r[2], r[3]] }
+    u.white }
+pub fn Ui.icon(mut u: Ui, s: str, x: f32, y: f32, w: f32, h: f32, c: [f32; 4], a: f32) needs { gl.Gl } {
+    let r = u.spot(s)
+    u.piece(r, x, y, w, h, c, a) }
+/// An icon turned about its middle.
+pub fn Ui.spun(mut u: Ui, s: str, cx: f32, cy: f32, w: f32, h: f32, ang: f32, c: [f32; 4], a: f32) needs { gl.Gl } {
+    u.use(0)
+    u.room()
+    let r = u.spot(s)
+    let (si, co) = std.f32.sin_cos(ang)
+    let order: [u64; 6] = [0, 1, 2, 0, 2, 3]
+    for q in order {
+        let e = q == 1 || q == 2
+        let d = q > 1
+        let px = if e { w / 2.0 } else { -w / 2.0 }
+        let py = if d { h / 2.0 } else { -h / 2.0 }
+        u.v(cx + px * co - py * si, cy + px * si + py * co, if e { r[0] + r[2] } else { r[0] }, if d { r[1] + r[3] } else { r[1] }, c, a)
+    }
+}
+pub fn Ui.rect(mut u: Ui, x: f32, y: f32, w: f32, h: f32, c: [f32; 4], a: f32) needs { gl.Gl } { let r = u.white
+    u.piece(r, x, y, w, h, c, a) }
+/// A tint over the whole picture, also beside a page that is narrower.
+pub fn Ui.cover(mut u: Ui, c: [f32; 4], a: f32) needs { gl.Gl } { let (w, t) = (u.w, u.top)
+    u.rect(0.0, -t, w, H + 2.0 * t, c, a) }
+
+/// Rounded panel from quarter discs and strips.
+pub fn Ui.panel(mut u: Ui, x: f32, y: f32, w: f32, h: f32, r0: f32, c: [f32; 4], a: f32) needs { gl.Gl } {
+    if u.plate.len() < PLATES { u.plate.push([x, y, w, h]) }
+    u.use(0)
+    let r = std.f32.min(r0, std.f32.min(w, h) / 2.0)
+    let d = u.dot
+    let (s0, t0, k) = (d[0], d[1], d[2] / 2.0)
+    u.quad(x, y, r, r, [s0, t0, s0 + k, t0 + k], c, a)
+    u.quad(x + w - r, y, r, r, [s0 + k, t0, s0 + 2.0 * k, t0 + k], c, a)
+    u.quad(x, y + h - r, r, r, [s0, t0 + k, s0 + k, t0 + 2.0 * k], c, a)
+    u.quad(x + w - r, y + h - r, r, r, [s0 + k, t0 + k, s0 + 2.0 * k, t0 + 2.0 * k], c, a)
+    u.rect(x + r, y, w - 2.0 * r, h, c, a)
+    u.rect(x, y + r, r, h - 2.0 * r, c, a)
+    u.rect(x + w - r, y + r, r, h - 2.0 * r, c, a)
+}
+
+/// The big letters also serve small text on screens with many pixels, so it stays sharp there.
+priv fn Ui.large(u: Ui, size: f32) -> bool { size > 34.0 || size * u.px > 38.0 }
+/// How wide a line will be.
+pub fn Ui.width(u: Ui, s: str, size: f32) -> f32 {
+    let f = if u.large(size) { u.big } else { u.small }
+    let k = size / f.size
+    let w: f32 = 0.0
+    for i in 0..s.len() { w += f.g[s.byte(i).to_u64()][6] * k }
+    w
+}
+/// align -1 left, 0 middle, 1 right; y is the top of the line.
+pub fn Ui.text(mut u: Ui, s: str, x0: f32, y: f32, size: f32, align: i32, c: [f32; 4], a: f32) needs { gl.Gl } {
+    u.use(0)
+    let large = u.large(size)
+    let k = size / (if large { u.big.size } else { u.small.size })
+    let x = x0
+    if align >= 0 { x -= u.width(s, size) * (if align == 0 { 0.5 } else { 1.0 }) }
+    for i in 0..s.len() {
+        let ch = s.byte(i).to_u64()
+        if !(if large { u.big.has[ch] } else { u.small.has[ch] }) { continue }
+        let q = if large { u.big.g[ch] } else { u.small.g[ch] }
+        u.quad(x + q[4] * k, y + q[5] * k, q[2] * k, q[3] * k, [q[0] / 1024.0, q[1] / 1024.0, (q[0] + q[2]) / 1024.0, (q[1] + q[3]) / 1024.0], c, a)
+        x += q[6] * k
+    }
+}
+/// A plain triangle.
+pub fn Ui.flat(mut u: Ui, p: [f32; 2], q: [f32; 2], r: [f32; 2], c: [f32; 4], a: f32) needs { gl.Gl } {
+    u.use(0)
+    let (s, t) = (u.white[0] + 2.0 / 1024.0, u.white[1] + 2.0 / 1024.0)
+    u.tri([p[0], p[1], s, t], [q[0], q[1], s, t], [r[0], r[1], s, t], c, a)
+}
+pub fn Ui.line(mut u: Ui, x0: f32, y0: f32, x1: f32, y1: f32, w: f32, c: [f32; 4], a: f32) needs { gl.Gl } {
+    let (dx, dy) = (x1 - x0, y1 - y0)
+    let l = std.f32.sqrt(dx * dx + dy * dy) + 0.0001
+    let nx = -dy / l * w / 2.0
+    let ny = dx / l * w / 2.0
+    u.flat([x0 + nx, y0 + ny], [x1 + nx, y1 + ny], [x1 - nx, y1 - ny], c, a)
+    u.flat([x0 + nx, y0 + ny], [x1 - nx, y1 - ny], [x0 - nx, y0 - ny], c, a)
+}
+/// The usual button: a plate with a picture, a word or both; lit when on.
+pub fn Ui.chip(mut u: Ui, ic: str, t: str, x: f32, y: f32, w: f32, h: f32, on: bool, col: [f32; 4]) needs { gl.Gl } {
+    u.panel(x, y, w, h, 18.0, if on { col } else { INK }, if on { 0.92 } else { 0.46 })
+    let c = if on { INK } else { WHITE }
+    let bare = ic.is_empty()
+    if !bare { u.icon(ic, x + w / 2.0 - 21.0, y + (if t.is_empty() { h / 2.0 - 21.0 } else { 9.0 }), 42.0, 42.0, c, 1.0) }
+    if !t.is_empty() { u.text(t, x + w / 2.0, if bare { y + h / 2.0 - 17.0 } else { y + h - 28.0 }, if bare { 30.0 } else { 20.0 }, 0, c, 1.0) }
+}

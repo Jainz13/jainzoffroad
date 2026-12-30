@@ -1,8 +1,16 @@
-/// What the phone's shell calls. Everything else in the game is behind these.
+/// What the phone's shell calls. Everything else in the game is behind these. All of it runs on the
+/// drawing thread, except `crew`, `work` and `home`, which belong to the thread that makes land.
+/// 0 from `open`, `crew`, `start` or `frame` means: can't go on, the reason is in the log.
 namespace app
 
-struct Show { sky: glx.Prog, fin: glx.Prog, noise: u32, black: u32, vao: u32, scene: glx.Target }
-struct Game { log: i32, pack: sys.Pack, w: i32, h: i32, t: f32, show: Vec<Show> }
+/// How far starting has come: letters, island, picture, then driving.
+struct Game {
+    log: i32, pack: sys.Pack, mail: u64, edge: [f32; 3], w: i32, demo: bool
+    ui: Vec<ui.Ui>, play: Vec<play.Play>, view: Vec<view.View>
+    step: i32, left: u64, told: f32
+}
+
+extern service Rt { fn trap_text() -> Option<std.ffi.CStr> = "blood_last_trap_msg" }
 
 @export("Java_com_jainz_blood_Native_open")
 pub fn open(env: u64, cls: u64, fd: i32, base: i64, log: i32) -> u64 {
@@ -10,21 +18,17 @@ pub fn open(env: u64, cls: u64, fd: i32, base: i64, log: i32) -> u64 {
     provide { sys.C } {
         let pack = sys.Pack.open(fd, base) catch { sys.Stop { what } => { sys.log(log, "STOP: $what")
             return 0 } }
+        let mail = work.mail()
         sys.log(log, "data: ${pack.files.len()} files")
-        match std.hot.try_box_new(Game { log, pack, w: 1, h: 1, t: 0.0, show: [] }) { .Ok(h) => h, .Err(_) => 0 }
+        if mail == 0 { sys.log(log, "STOP: no room for the second thread's mail")
+            return 0 }
+        match std.hot.try_box_new(Game { log, pack, mail, edge: [0.0; 3], w: 1280, demo: false, ui: [], play: [], view: [], step: 0, left: 0, told: 0.0 }) { .Ok(h) => h, .Err(_) => 0 }
     }
 }
-
-priv fn load(pack: sys.Pack) -> Show needs { gl.Gl, sys.C } fails { sys.Stop } {
-    let sky = glx.Prog.new(pack, "sky", "full.vert", "skydraw.frag", true, ["+sky.glsl"])?
-    let fin = glx.Prog.new(pack, "final", "full.vert", "final.frag", false, [])?
-    let noise = glx.image_tex(pack, "tex/noise.png", gl.LINEAR_MIPMAP_LINEAR, gl.REPEAT)?
-    sky.check()?
-    fin.check()?
-    let none: [u8; 4] = [0, 0, 0, 255]
-    let black = glx.tex2(gl.RGBA8, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, .Some(none), gl.NEAREST, gl.NEAREST, gl.CLAMP_TO_EDGE)
-    Show { sky, fin, noise, black, vao: glx.gen_vao(), scene: glx.Target.none() }
-}
+/// The box both threads share, for `crew`.
+@export("Java_com_jainz_blood_Native_mail")
+pub fn mail(env: u64, cls: u64, game: u64) -> u64 { let _ = env ^ cls
+    std.hot.try_with_box<Game, u64>(game) { g => g.mail } ?? 0 }
 
 /// The phone gave us a new graphics context: whatever was in the old one is gone.
 @export("Java_com_jainz_blood_Native_start")
@@ -32,9 +36,13 @@ pub fn start(env: u64, cls: u64, game: u64) -> i32 {
     let _ = env ^ cls
     provide { gl.Gl, sys.C } {
         std.hot.try_with_box_mut<Game, i32>(game) { mut g =>
-            match try load(g.pack) {
-                .Ok(s) => { g.show = [s]
-                    sys.log(g.log, "graphics ready")
+            g.ui.clear()
+            g.view.clear()
+            g.step = 0
+            match try ui.Ui.new(g.pack) {
+                .Ok(u) => { g.ui.push(u)
+                    for p in mut g.play { p.pace.fresh()
+                        p.calm() }
                     1 }
                 .Err(e) => { sys.log(g.log, "STOP: ${e.what}")
                     0 }
@@ -43,60 +51,149 @@ pub fn start(env: u64, cls: u64, game: u64) -> i32 {
     }
 }
 
-
+/// One picture. Gives how many a second the player wants, 0 when the game can't go on.
 @export("Java_com_jainz_blood_Native_frame")
 pub fn frame(env: u64, cls: u64, game: u64, w: i32, h: i32, dt: f32) -> i32 {
     let _ = env ^ cls
     provide { gl.Gl, sys.C } {
-        std.hot.try_with_box_mut<Game, i32>(game) { mut g => draw(mut g, w, h, dt) } ?? 0
+        std.hot.try_with_box_mut<Game, i32>(game) { mut g =>
+            match try one(mut g, w, h, std.f32.clamp(dt, 0.0, 0.05)) {
+                .Ok(n) => n
+                .Err(e) => { sys.log(g.log, "STOP: ${e.what}")
+                    0 }
+            }
+        } ?? 0
     }
 }
 
-priv fn draw(mut g: Game, w: i32, h: i32, dt: f32) -> i32 needs { gl.Gl, sys.C } {
-    g.t += dt
-    let t = g.t
-    for s in mut g.show {
-        if s.scene.w != w || s.scene.h != h {
-            s.scene.free()
-            s.scene = glx.Target.new(w, h, .{ color: gl.RGBA16F, fmt: gl.RGBA, kind: gl.HALF_FLOAT })
-            sys.log(g.log, "picture $w x $h, bright colours ${s.scene.ok}")
-        }
-        let e = env.dusk()
-        gl.Gl.disable(gl.DEPTH_TEST)
-        gl.Gl.disable(gl.BLEND)
-        gl.Gl.bind_vertex_array(s.vao)
-        s.scene.bind()
-        let eye: [f32; 3] = [0.0, 20.0, 0.0]
-        let (sn, cs) = std.f32.sin_cos(4.2 + t * 0.15)
-        let see = m4.mul(m4.persp(1.05, w.to_f32() / h.to_f32(), 0.1, 1000.0), m4.look(eye, [cs, 0.28, sn], [0.0, 1.0, 0.0]))
-        s.sky.use()
-        s.sky.m("uIVP", m4.inv(see))
-        s.sky.v3("uCam", eye)
-        sky_inputs(s.sky, e, t)
-        s.sky.f4("uFog", e.fog_d, e.fog_h, 0.0, e.haze)
-        s.sky.tex("uNoise", 3, s.noise)
-        gl.Gl.draw_arrays(gl.TRIANGLES, 0, 3)
-        gl.Gl.bind_framebuffer(gl.FRAMEBUFFER, 0)
-        gl.Gl.viewport(0, 0, w, h)
-        s.fin.use()
-        s.fin.tex("uT", 0, s.scene.color)
-        s.fin.tex("uBloom", 1, s.black)
-        s.fin.tex("uVol", 2, s.black)
-        s.fin.f4("uP", e.exposure, 0.0, 0.3, t)
-        s.fin.f4("uG", e.sat, e.contrast, e.warm, 0.02)
-        s.fin.f4("uS", 0.0, 0.0, 0.0, 0.0)
-        gl.Gl.draw_arrays(gl.TRIANGLES, 0, 3)
-        return 1
+/// Starting is done a piece at a time, so a loading bar can be seen.
+priv fn begin(mut g: Game, w: i32, h: i32) needs { gl.Gl, sys.C } fails { sys.Stop } {
+    for u in mut g.ui { u.begin(w, h)
+        play.splash(mut u, 0.05 + 0.12 * g.step.to_f32(), "Unrolling the island")
+        u.end() }
+    g.step += 1
+    if g.step == 2 && g.play.len() == 0 {
+        let p = play.Play.new(world.World.new(work.island(g.pack)?))
+        p.pace.fresh()
+        p.demo = g.demo
+        g.play.push(p)
+        sys.log(g.log, "island read")
     }
+    if g.step == 4 { for p in mut g.play {
+        g.view.push(view.View.new(g.pack, p.w, p.quality(), g.log)?)
+        p.changed = false
+        sys.log(g.log, "graphics ready, error ${gl.Gl.get_error()}")
+    } }
+}
+
+priv fn one(mut g: Game, w: i32, h: i32, dt: f32) -> i32 needs { gl.Gl, sys.C } fails { sys.Stop } {
+    let t0 = std.perf.now_ns()
+    g.w = w
+    if g.step < 4 { begin(mut g, w, h)?
+        return 60 }
+    let many = g.play[0].state == play.TRAVEL
+    let left = work.trade(g.mail, mut g.play[0].w, if many { 12 } else { 2 })
+    if left >= 0 { g.left = left.to_u64() }
+    for p in mut g.play { for v in mut g.view { for u in mut g.ui {
+        if p.changed { p.changed = false
+            v.set_quality(p.quality()) }
+        p.frame(dt, g.left)
+        if p.state != play.DRIVE {
+            u.begin(w, h)
+            p.waiting(mut u, g.left)
+            u.end()
+            return p.rate
+        }
+        let t1 = std.perf.now_ns()
+        p.pace.begin()
+        p.draw(mut v, w, h)
+        u.begin(w, h)
+        p.fit(u, w, g.edge)
+        p.hud(mut u, v.draws, v.tris, w, h)
+        u.end()
+        p.pace.end()
+        p.pace.note(t0, t1, std.perf.now_ns(), 0.0)
+        g.told += dt
+        if g.told > 1.0 { g.told = 0.0
+            if g.demo { let c = p.cars[0]
+                sys.log(g.log, "fps ${(p.pace.fps + 0.5).to_i32()}, calc ${hundredths(p.pace.calc)} ms, draw ${hundredths(p.pace.draw)} ms, chip ${hundredths(p.pace.gpu)} ms, ${v.draws} draws, ${v.tris / 1000}k, at ${c.p[0].to_i32()},${c.p[2].to_i32()}, ${(c.speed() * 3.6).to_i32()} km/h, error ${gl.Gl.get_error()}") } }
+        return p.rate
+    } } }
     0
 }
+priv fn hundredths(v: f32) -> str { let n = (std.f32.clamp(v, 0.0, 9999.0) * 100.0 + 0.5).to_i32()
+    "${n / 100}.${n / 10 % 10}${n % 10}" }
 
-pub fn sky_inputs(p: glx.Prog, e: env.Env, time: f32) needs { gl.Gl } {
-    p.v3("uZen", e.zen)
-    p.v3("uHor", e.hor)
-    p.v3("uGlow", e.glow)
-    p.f4("uSkyP", e.cloud, e.stars, e.disc, e.storm)
-    p.f("uTimeS", time)
-    p.v3("uSunDir", e.sun)
-    p.v3("uSunCol", e.sun_col)
+/// A finger: 0 down, 1 moved, 2 up; in pixels from the top left.
+@export("Java_com_jainz_blood_Native_touch")
+pub fn touch(env: u64, cls: u64, game: u64, id: i32, action: i32, x: f32, y: f32) {
+    let _ = env ^ cls
+    let _ = std.hot.try_with_box_mut<Game, bool>(game) { mut g =>
+        if g.ui.len() > 0 && g.play.len() > 0 { let (px, py, page) = (g.ui[0].x(x), g.ui[0].y(y), g.ui[0].w)
+            g.play[0].touch(id, action, px, py, page) }
+        true }
 }
+/// 0 left, 1 right, 2 gas, 3 brake, 4 handbrake, 5 camera.
+@export("Java_com_jainz_blood_Native_key")
+pub fn key(env: u64, cls: u64, game: u64, code: i32, down: i32) { let _ = env ^ cls
+    let _ = std.hot.try_with_box_mut<Game, bool>(game) { mut g => for p in mut g.play { p.key(code, down != 0) }
+        true } }
+/// A pad's stick or trigger: 0 steering -1..1, 1 gas 0..1, 2 brake 0..1.
+@export("Java_com_jainz_blood_Native_axis")
+pub fn axis(env: u64, cls: u64, game: u64, id: i32, v: f32) { let _ = env ^ cls
+    let _ = std.hot.try_with_box_mut<Game, bool>(game) { mut g => for p in mut g.play {
+            if id == 0 { p.steer_t = std.f32.clamp(v, -1.0, 1.0) } else if id == 1 { p.gas_t = std.f32.clamp(v, 0.0, 1.0) } else if id == 2 { p.brk_t = std.f32.clamp(v, 0.0, 1.0) } }
+        true } }
+/// 0 starting, 1 on the way to a place, 2 driving.
+@export("Java_com_jainz_blood_Native_state")
+pub fn state(env: u64, cls: u64, game: u64) -> i32 { let _ = env ^ cls
+    std.hot.try_with_box<Game, i32>(game) { g => if g.step < 4 || g.play.len() == 0 { 0 } else { g.play[0].state } } ?? 0 }
+/// What is cut from the screen, in pixels: at the left, at the right, and how round the corners are.
+@export("Java_com_jainz_blood_Native_edges")
+pub fn edges(env: u64, cls: u64, game: u64, l: f32, r: f32, corner: f32) { let _ = env ^ cls
+    let _ = std.hot.try_with_box_mut<Game, bool>(game) { mut g => g.edge = [l, r, corner]
+        true } }
+/// The car drives itself, and how fast it runs is logged every second.
+@export("Java_com_jainz_blood_Native_demo")
+pub fn demo(env: u64, cls: u64, game: u64) { let _ = env ^ cls
+    let _ = std.hot.try_with_box_mut<Game, bool>(game) { mut g => g.demo = true
+        for p in mut g.play { p.demo = true }
+        true } }
+@export("Java_com_jainz_blood_Native_pause")
+pub fn pause(env: u64, cls: u64, game: u64) { let _ = env ^ cls
+    let _ = std.hot.try_with_box_mut<Game, bool>(game) { mut g => for p in mut g.play { p.calm() }
+        true } }
+@export("Java_com_jainz_blood_Native_resume")
+pub fn resume(env: u64, cls: u64, game: u64) { let _ = env ^ cls
+    let _ = std.hot.try_with_box_mut<Game, bool>(game) { mut g => for p in mut g.play { p.calm() }
+        true } }
+/// The game is over; its memory goes back. The mail stays, as the other thread may still look into it.
+@export("Java_com_jainz_blood_Native_close")
+pub fn close(env: u64, cls: u64, game: u64) { let _ = env ^ cls
+    let _ = std.hot.try_box_drop<Game>(game) }
+
+/// After a 0: writes down what broke. On the same thread, before anything else is called.
+@export("Java_com_jainz_blood_Native_why")
+pub fn why(env: u64, cls: u64, log: i32) { let _ = env ^ cls
+    provide { sys.C, Rt } { if Rt.trap_text() is .Some(t) { sys.log(log, "STOP: ${t.to_str() ?? "?"}") } } }
+
+// ---------------------------------------------------------------- the thread that makes land
+
+@export("Java_com_jainz_blood_Native_crew")
+pub fn crew(env: u64, cls: u64, fd: i32, base: i64, log: i32, mail: u64) -> u64 {
+    let _ = env ^ cls
+    provide { sys.C } {
+        let pack = sys.Pack.open(fd, base) catch { sys.Stop { what } => { sys.log(log, "STOP: $what")
+            return 0 } }
+        let k = work.Worker.new(pack, mail, log) catch { sys.Stop { what } => { sys.log(log, "STOP: $what")
+            return 0 } }
+        match std.hot.try_box_new(k) { .Ok(h) => h, .Err(_) => 0 }
+    }
+}
+/// 1 something was made, 0 nothing to do just now, -1 it broke.
+@export("Java_com_jainz_blood_Native_work")
+pub fn work_once(env: u64, cls: u64, crew: u64) -> i32 { let _ = env ^ cls
+    std.hot.try_with_box_mut<work.Worker, i32>(crew) { mut k => k.step() } ?? -1 }
+@export("Java_com_jainz_blood_Native_home")
+pub fn home(env: u64, cls: u64, crew: u64) { let _ = env ^ cls
+    let _ = std.hot.try_box_drop<work.Worker>(crew) }

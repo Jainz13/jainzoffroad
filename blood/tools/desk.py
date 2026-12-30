@@ -1,13 +1,42 @@
 #!/usr/bin/env python3
 """Runs the game's library on a computer without a screen, through the same calls the phone's shell makes, and saves pictures.
-   Use: desk.py LIB PACK OUT.png [W H [FRAMES]]"""
-import ctypes as C, ctypes.util, os, struct, sys, zlib
+   Use: desk.py LIB PACK OUT.png [W H [FRAMES [WHAT...]]]
+   FRAMES count from the moment of driving. WHAT is at such a frame: 30:down:0:1400:600 30:move:0:1420:600 90:up:0 (finger, pixels), 60:shot:FILE.png, 5:key:2:1, 9:axis:1:0.7, 0:demo"""
+import ctypes as C, ctypes.util, os, struct, sys, threading, time, zlib
 class Desk:
     def __init__(s, lib, pack, w=1280, h=576, gl=True):
         s.w, s.h = w, h
         if gl: s.context(w, h)
         s.l = C.CDLL(lib); s.fd = os.open(pack, os.O_RDONLY); s.game = s.call('open', C.c_uint64, C.c_int(s.fd), C.c_int64(0), C.c_int(2))
         if not s.game: sys.exit('open failed')
+        s.stop = False; mail = s.go('mail', res=C.c_uint64); s.hand = threading.Thread(target=s.land, args=(mail,), daemon=True); s.hand.start()
+    def land(s, mail):
+        """the second thread, as in the phone's shell"""
+        k = s.call('crew', C.c_uint64, C.c_int(s.fd), C.c_int64(0), C.c_int(2), C.c_uint64(mail)); s.made = 0
+        while k and not s.stop:
+            r = s.call('work', C.c_int, C.c_uint64(k)); s.made += r > 0
+            if r < 0: print('the land thread broke'); os._exit(1)
+            if r == 0: time.sleep(.004)
+    def end(s): s.stop = True; s.hand.join(20)
+    def frame(s, dt=1 / 60):
+        r = s.go('frame', C.c_int(s.w), C.c_int(s.h), C.c_float(dt))
+        if not r: s.call('why', None, C.c_int(2)); sys.exit('frame failed')
+        return r
+    def touch(s, finger, action, x=0, y=0): s.go('touch', C.c_int(finger), C.c_int(action), C.c_float(x), C.c_float(y), res=None)
+    def arrive(s, most=120):
+        """draws until the car stands on the road"""
+        t = time.time()
+        while s.go('state') != 2:
+            s.frame()
+            if time.time() - t > most: s.save('/tmp/desk-stuck.png'); sys.exit('still loading')
+        print('driving after %.1f s, %d pieces of land' % (time.time() - t, s.made))
+    def do(s, what):
+        a = what[1:]
+        if a[0] in ('down', 'move', 'up'): s.touch(int(a[1]), ('down', 'move', 'up').index(a[0]), *[float(v) for v in a[2:4]])
+        elif a[0] == 'shot': s.save(a[1])
+        elif a[0] == 'key': s.go('key', C.c_int(int(a[1])), C.c_int(int(a[2])), res=None)
+        elif a[0] == 'axis': s.go('axis', C.c_int(int(a[1])), C.c_float(float(a[2])), res=None)
+        elif a[0] == 'demo': s.go('demo', res=None)
     def call(s, name, res, *a):
         f = getattr(s.l, 'Java_com_jainz_blood_Native_' + name); f.restype = res; r = f(C.c_uint64(0), C.c_uint64(0), *a)
         c = s.l.blood_last_trap_code; c.restype = C.c_int
@@ -29,5 +58,10 @@ class Desk:
 if __name__ == '__main__':
     a = sys.argv; w, h = (int(a[4]), int(a[5])) if len(a) > 5 else (1280, 576); d = Desk(a[1], a[2], w, h)
     if not d.go('start'): sys.exit('start failed')
-    for i in range(int(a[6]) if len(a) > 6 else 3): d.go('frame', C.c_int(w), C.c_int(h), C.c_float(1 / 60))
-    d.save(a[3])
+    n = int(a[6]) if len(a) > 6 else 3; todo = [w.split(':') for w in a[7:]]; d.arrive(); t = time.time()
+    for i in range(n):
+        for x in todo:
+            if int(x[0]) == i: d.do(x)
+        d.frame()
+        if d.go('state') != 2: d.arrive()
+    print('%d pictures, %.1f ms each' % (n, (time.time() - t) * 1000 / max(1, n))); d.end(); d.save(a[3])

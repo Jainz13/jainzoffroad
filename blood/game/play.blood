@@ -1,0 +1,706 @@
+/// Driving: what the fingers hold, even steps of the car, the camera, and the dials and buttons on top.
+namespace play
+
+const FINGERS: u64 = 12
+const C_NONE: i32 = 0
+const C_STEER: i32 = 1
+const C_GAS: i32 = 2
+const C_BRAKE: i32 = 3
+const C_CAM: i32 = 4
+/// The steering wheel: its height on the page and its size; and the row of buttons below.
+const WY: f32 = 566.0
+const WR: f32 = 122.0
+const BY: f32 = 612.0
+const BS: f32 = 88.0
+/// The places the button goes to, one after the other. Bridge town is where the Java version is compared.
+pub const GO: [str; 4] = ["Bridge town", "Pass village", "Sand wells", "Orchard village"]
+const PAINT: [f32; 4] = [0.80, 0.80, 0.785, 0.0]
+/// Share of the picture's size drawn, from full to least. The Java Pace steps through it; here it only stays at the first for now.
+pub const STEP: [f32; 7] = [1.0, 0.92, 0.84, 0.76, 0.68, 0.60, 0.54]
+
+pub const LOADING: i32 = 0
+pub const TRAVEL: i32 = 1
+pub const DRIVE: i32 = 2
+
+// ---------------------------------------------------------------- between two steps
+
+/// The car moves in steps of 1/240 second, pictures come when the screen wants them, and the two
+/// never fit exactly. Every picture therefore shows all vehicles between their last two steps, at
+/// most 4 ms ago. `show` puts them there, `back` returns them to exactly where the physics left them.
+@derive(Copy)
+struct One { a: [f32; 16], b: [f32; 16], m: [f32; 9], on: bool }
+pub struct Smooth { one: Vec<One> }
+
+priv fn read(v: veh.Vehicle) -> [f32; 16] {
+    let s: [f32; 16] = [0.0; 16]
+    for k in 0..3 { s[k] = v.p[k] }
+    for k in 0..4 { s[3 + k] = v.q[k]
+        s[7 + k] = v.sus[k]
+        s[11 + k] = v.roll[k] }
+    s[15] = v.steer
+    s
+}
+priv fn write(mut v: veh.Vehicle, s: [f32; 16]) {
+    for k in 0..3 { v.p[k] = s[k] }
+    for k in 0..4 { v.q[k] = s[3 + k]
+        v.sus[k] = s[7 + k]
+        v.roll[k] = s[11 + k] }
+    v.steer = s[15]
+}
+/// The body's three directions from its turn, which is made one long on the way.
+priv fn mat(mut v: veh.Vehicle) {
+    let l = std.f32.sqrt(v.q[0] * v.q[0] + v.q[1] * v.q[1] + v.q[2] * v.q[2] + v.q[3] * v.q[3])
+    let (x, y, z, c) = (v.q[0] / l, v.q[1] / l, v.q[2] / l, v.q[3] / l)
+    v.q = [x, y, z, c]
+    v.m = [1.0 - 2.0 * (y * y + z * z), 2.0 * (x * y + z * c), 2.0 * (x * z - y * c)
+        2.0 * (x * y - z * c), 1.0 - 2.0 * (x * x + z * z), 2.0 * (y * z + x * c)
+        2.0 * (x * z + y * c), 2.0 * (y * z - x * c), 1.0 - 2.0 * (x * x + y * y)]
+}
+/// Just before the last step of a picture.
+pub fn Smooth.keep(mut s: Smooth, all: [veh.Vehicle]) {
+    while s.one.len() < all.len() { s.one.push(One { a: [0.0; 16], b: [0.0; 16], m: [0.0; 9], on: false }) }
+    for i in 0..all.len() { s.one[i].a = read(all[i]) }
+}
+/// f: 0 at the step before, 1 at the last one. A vehicle that was put somewhere else since then stays there.
+pub fn Smooth.show(mut s: Smooth, mut all: [veh.Vehicle], f0: f32) {
+    s.back(mut all)
+    let f = std.f32.clamp(f0, 0.0, 1.0)
+    for i in 0..std.num.min(s.one.len(), all.len()) {
+        let o = s.one[i]
+        o.b = read(all[i])
+        if (o.b[0] - o.a[0]).abs() + (o.b[1] - o.a[1]).abs() + (o.b[2] - o.a[2]).abs() > 1.2 { continue }
+        o.m = all[i].m
+        o.on = true
+        let dot: f32 = 0.0
+        for k in 3..7 { dot += o.a[k] * o.b[k] }
+        let t: [f32; 16] = [0.0; 16]
+        for k in 0..16 {
+            let a = if k > 2 && k < 7 && dot < 0.0 { -o.a[k] } else { o.a[k] }
+            let d = o.b[k] - a
+            t[k] = if k > 10 && k < 15 && d.abs() > 2.0 { o.b[k] } else { a + d * f }
+        }
+        s.one[i] = o
+        write(mut all[i], t)
+        mat(mut all[i])
+    }
+}
+pub fn Smooth.back(mut s: Smooth, mut all: [veh.Vehicle]) {
+    for i in 0..std.num.min(s.one.len(), all.len()) { if s.one[i].on {
+        s.one[i].on = false
+        write(mut all[i], s.one[i].b)
+        all[i].m = s.one[i].m
+    } }
+}
+/// x runs after something that goes evenly from t0 to t1 in dt seconds: the same path at every frame rate, 1/r seconds behind.
+priv fn follow(x: f32, t0: f32, t1: f32, r: f32, dt: f32) -> f32 {
+    if dt <= 0.0 { return x }
+    let lag = (t1 - t0) / dt / r
+    t1 - lag + (x - t0 + lag) * std.f32.exp(-r * dt)
+}
+
+// ---------------------------------------------------------------- brake and reverse on one pedal
+
+/// Two pedals are enough: the brake turns into reverse once the car stands, the gas brakes first while it rolls back.
+@derive(Copy)
+struct Pedals { gas: f32 = 0.0, brake: f32 = 0.0, still: f32 = 0.0, rolled: bool = false, down: bool = false }
+
+/// held: the brake has another job now, holding with the parking brake, and must not turn into reverse.
+priv fn Pedals.step(mut p: Pedals, mut v: veh.Vehicle, g: f32, b: f32, held: bool, dt: f32) {
+    let sp = v.speed()
+    let moving = sp.abs() > 0.45
+    p.still = if moving { 0.0 } else { p.still + dt }
+    if b > 0.05 { if !p.down { p.down = true
+        p.rolled = moving } } else { p.down = false }
+    if v.gear_mode >= 0 {
+        v.gear_mode = 1
+        p.gas = g
+        p.brake = b
+        // a stop out of driving needs half a second more on the pedal, a new press while standing hardly any
+        if b > 0.05 && g < 0.05 && !held && p.still > (if p.rolled { 0.55 } else { 0.12 }) { v.gear_mode = -1
+            p.gas = b
+            p.brake = 0.0 }
+    } else if g > 0.05 {
+        if sp < -0.45 { p.gas = 0.0
+            p.brake = g } else if p.still > 0.10 || sp > 0.0 { v.gear_mode = 1
+            p.gas = g
+            p.brake = b } else { p.gas = 0.0
+            p.brake = std.f32.max(0.5, g) }
+    } else { p.gas = if held { 0.0 } else { b }
+        p.brake = if held { b } else { 0.0 } }
+    // no faster than 25 km/h backwards
+    if p.gas > 0.0 && v.gear_mode < 0 && sp < -6.0 { p.gas *= std.f32.max(0.0, 1.0 - (-sp - 6.0) * 0.6) }
+}
+
+// ---------------------------------------------------------------- the clock
+
+/// How long pictures take. `scale` is the hook for drawing fewer pixels when the graphics chip can't keep up.
+pub struct Pace {
+    /// milliseconds: from picture to picture, reckoning, sending the drawing, the graphics chip (0: this phone doesn't say)
+    pub fps: f32 = 60.0, pub ms: f32 = 16.7, pub calc: f32 = 0.0, pub draw: f32 = 0.0, pub gpu: f32 = 0.0, pub scale: f32 = 1.0
+    from: u64 = 0, n: u64 = 0
+    q: [u32; 4] = [0, 0, 0, 0], head: u64 = 0, tail: u64 = 0, timer: bool = false, open: bool = false, bad: i32 = 0
+}
+const TIME: u32 = 0x88BF
+const RESULT: u32 = 0x8866
+const READY: u32 = 0x8867
+const BROKEN: u32 = 0x8FBB
+
+/// A new graphics context: finds out whether it can time itself.
+pub fn Pace.fresh(mut p: Pace) needs { gl.Gl } {
+    glx.calm()
+    gl.Gl.gen_queries(4, mut p.q)
+    p.head = 0
+    p.tail = 0
+    p.open = false
+    p.gpu = 0.0
+    p.bad = 0
+    p.timer = gl.Gl.get_error() == 0
+}
+pub fn Pace.begin(mut p: Pace) needs { gl.Gl } {
+    if p.open { p.end() }
+    if !p.timer { return }
+    while p.tail < p.head {
+        let id = p.q[p.tail % 4]
+        let r: u32 = 0
+        gl.Gl.get_query_objectuiv(id, READY, mut r)
+        if r == 0 { break }
+        gl.Gl.get_query_objectuiv(id, RESULT, mut r)
+        let v = r.to_f32() / 1000000.0
+        p.tail += 1
+        let broken: i32 = 0
+        gl.Gl.get_integerv(BROKEN, mut broken)
+        if broken != 0 { continue }
+        if v > 0.05 && v < 900.0 { p.gpu += (v - p.gpu) * (if p.gpu == 0.0 { 1.0 } else { 0.1 })
+            p.bad = 0 } else { p.bad += 1
+            if p.bad > 30 { p.timer = false
+                p.gpu = 0.0
+                return } }
+    }
+    if p.head - p.tail >= 4 { return }
+    if p.head == 0 { glx.calm() }
+    gl.Gl.begin_query(TIME, p.q[p.head % 4])
+    if p.head == 0 && gl.Gl.get_error() != 0 { p.timer = false
+        return }
+    p.open = true
+}
+pub fn Pace.end(mut p: Pace) needs { gl.Gl } { if p.open { gl.Gl.end_query(TIME)
+    p.head += 1
+    p.open = false } }
+/// One picture more: counted by the clock, twice a second.
+priv fn Pace.count(mut p: Pace, ns: u64) {
+    if p.from == 0 || ns < p.from || ns - p.from > 3000000000 { p.from = ns
+        p.n = 0
+        return }
+    p.n += 1
+    if ns - p.from >= 500000000 { p.ms = (ns - p.from).to_f32() / 1000000.0 / p.n.to_f32()
+        p.fps = 1000.0 / p.ms
+        p.from = ns
+        p.n = 0 }
+}
+priv fn ms(a: u64, b: u64) -> f32 { (b - a).to_f32() / 1000000.0 }
+
+// ---------------------------------------------------------------- the game while driving
+
+pub struct Play {
+    pub w: world.World, pub cars: Vec<veh.Vehicle>, pub sc: view.Scene, pub pace: Pace, pub state: i32
+    smooth: Smooth, acc: f32, tick: u64, time: f32
+    /// where the car goes, and which of GO is next
+    to: [f32; 3], next: u64, most: u64
+    /// 0 low, 1 medium, 2 high; 0 dusk, 1 night, 2 day; pictures a second
+    pub qual: i32, pub tod: i32, pub rate: i32
+    /// the page: room at the left and the right
+    l: f32, r: f32
+    // hands
+    own: [i32; 12], px: [f32; 12], py: [f32; 12], dx0: [f32; 12]
+    pub steer_t: f32, steer: f32, pub gas_t: f32, gas: f32, pub brk_t: f32, brk: f32, hand: bool, lamps: bool, bar: bool, ped: Pedals
+    k: [bool; 4]
+    // camera
+    cam_mode: i32, off_yaw: f32, off_pitch: f32, off_idle: f32, cam_yaw: f32, cam_init: bool, cl: [f32; 3], was: [f32; 4], shake: f32
+    mud_on: f32, snow_on: f32, wet_on: f32, stuck_t: f32, msg: str, msg_t: f32
+    /// the car drives itself forward, for the automatic test
+    pub demo: bool, demo_t: f32
+    /// set when the picture setting or frame rate was changed
+    pub changed: bool
+}
+
+pub fn Play.new(move w: world.World) -> Play {
+    let cam = view.Camera { at: [0.0, 100.0, 0.0], dir: [0.0, 0.0, 1.0], up: [0.0, 1.0, 0.0], fov: 52.0 }
+    let sc = view.Scene { cam, env: env.dusk(), time: 0.0, dt: 0.0, speed: 0.0, looks: [], own: 0 }
+    let p = Play { w, cars: [veh.Vehicle.new(spec.own())], sc, pace: Pace {}, state: TRAVEL, smooth: Smooth { one: [] }, acc: 0.0, tick: 0, time: 0.0
+        to: [0.0, 0.0, 0.0], next: 0, most: 1, qual: 1, tod: 0, rate: 60, l: 34.0, r: 1246.0
+        own: [0; 12], px: [0.0; 12], py: [0.0; 12], dx0: [0.0; 12]
+        steer_t: 0.0, steer: 0.0, gas_t: 0.0, gas: 0.0, brk_t: 0.0, brk: 0.0, hand: false, lamps: true, bar: false, ped: Pedals {}, k: [false; 4]
+        cam_mode: 0, off_yaw: 0.0, off_pitch: 0.0, off_idle: 9.0, cam_yaw: 0.0, cam_init: false, cl: [0.0; 3], was: [0.0; 4], shake: 0.0
+        mud_on: 0.0, snow_on: 0.0, wet_on: 0.0, stuck_t: 0.0, msg: "", msg_t: 0.0, demo: false, demo_t: 0.0, changed: false }
+    p.sky()
+    p.go()
+    p
+}
+priv fn Play.sky(mut p: Play) { p.sc.env = env.of(p.tod).under(0.0, 0.0) }
+pub fn Play.say(mut p: Play, s: str, t: f32) { p.msg.clear()
+    p.msg.push(s)
+    p.msg_t = t }
+
+/// The picture setting as it is drawn at the chosen frame rate: a picture drawn twice as often gets
+/// half the time, so the costly extras go first. Motion blur isn't missed at 120.
+pub fn Play.quality(p: Play) -> view.Quality {
+    let q = match p.qual { 0 => view.low(), 1 => view.medium(), _ => view.high() }
+    if p.rate > 60 {
+        q.scale = q.scale * 0.9
+        q.taps = std.num.max(4, q.taps - 2)
+        q.vol = std.num.max(4, q.vol * 6 / 10)
+        q.motion = 0
+        q.grass = q.grass * 6 / 10
+        q.flakes = q.flakes * 7 / 10
+        q.ao = 0
+        q.lush = q.lush * 0.85
+        q.meadow = q.meadow * 0.9
+        q.dense = q.dense * 0.8
+    }
+    q
+}
+
+/// Where a car is put down at a place: beside the road through it, turned along the road. The Java Places.
+priv fn spot(l: land.Land, name: str) -> Option<[f32; 3]> {
+    for s in l.sites { if s.name != name { continue }
+        let bd: f32 = 1.0e9
+        let dx: f32 = 0.0
+        let dz: f32 = 1.0
+        for r in l.roads { let k: u64 = 0
+            while k + 5 < r.len() {
+                let d = std.f32.hypot((r[k] + r[k + 3]) / 2.0 - s.x, (r[k + 1] + r[k + 4]) / 2.0 - s.z)
+                if d < bd { bd = d
+                    dx = r[k + 3] - r[k]
+                    dz = r[k + 4] - r[k + 1] }
+                k += 3
+            } }
+        let yaw = std.f32.atan2(dx, dz)
+        let (f, g) = std.f32.sin_cos(yaw)
+        return .Some([s.x + g * 7.5, s.z - f * 7.5, yaw])
+    }
+    .None
+}
+/// Sets off for the next place; the land there is made first, with a loading bar.
+pub fn Play.go(mut p: Play) {
+    let i = p.next
+    p.next = (i + 1) % 4
+    if spot(p.w.land, GO[i]) is .Some(at) { p.to = [at[0], at[1], at[2]] } else { p.say("${GO[i]} is not on the map", 3.0)
+        if p.state == DRIVE { return } }
+    p.state = TRAVEL
+    p.most = 1
+    p.calm()
+}
+priv fn Play.arrive(mut p: Play) {
+    let t = p.to
+    p.cars[0].place(mut p.w, t[0], t[1], t[2])
+    p.cars[0].gear_mode = 1
+    p.cars[0].help = true
+    p.cars[0].fuel = p.cars[0].s.fuel_l
+    p.cars[0].damage = 0.0
+    for _i in 0..120 { p.cars[0].step(mut p.w) }
+    p.cam_init = false
+    p.acc = 0.0
+    p.tick = 0
+    p.smooth.one.clear()
+    p.state = DRIVE
+}
+/// Lets go of everything.
+pub fn Play.calm(mut p: Play) { p.own = [0; 12]
+    p.k = [false; 4]
+    p.steer_t = 0.0
+    p.gas_t = 0.0
+    p.brk_t = 0.0 }
+
+// ---------------------------------------------------------------- fingers
+
+/// how far buttons stay from an edge: clear of the camera hole and of round corners
+priv fn side(k: f32, edge: f32, corner: f32) -> f32 {
+    let c = corner * k
+    let r = if c > 12.0 { c - std.f32.sqrt(c * c - (c - 12.0) * (c - 12.0)) } else { 0.0 }
+    std.f32.max(34.0, std.f32.max(edge * k + 22.0, r + 14.0))
+}
+priv fn inside(x: f32, y: f32, bx: f32, by: f32, bw: f32, bh: f32) -> bool { x >= bx && y >= by && x <= bx + bw && y <= by + bh }
+priv fn bx(w: f32, i: u64) -> f32 { w / 2.0 - 144.0 + i.to_f32() * 100.0 }
+
+/// action 0 down, 1 moved, 2 up; x and y on the page of 720 units.
+pub fn Play.touch(mut p: Play, id: i32, action: i32, x: f32, y: f32, page: f32) {
+    if id < 0 || id.to_u64() >= FINGERS { return }
+    let i = id.to_u64()
+    if action == 0 { p.px[i] = x
+        p.py[i] = y
+        p.own[i] = C_NONE
+        if p.state == DRIVE { p.tap(i, x, y, page) }
+        return }
+    if action == 1 {
+        let (ddx, ddy) = (x - p.px[i], y - p.py[i])
+        p.px[i] = x
+        p.py[i] = y
+        let o = p.own[i]
+        if o == C_STEER { p.steer_t = std.f32.clamp((x - p.dx0[i]) / 150.0, -1.0, 1.0) }
+        else if o == C_GAS || o == C_BRAKE { p.pedal(i) }
+        else if o == C_CAM { p.off_yaw += ddx * 0.0062
+            p.off_pitch = std.f32.clamp(p.off_pitch + ddy * 0.0045, -0.6, 1.0)
+            p.off_idle = 0.0 }
+        return
+    }
+    let o = p.own[i]
+    p.own[i] = C_NONE
+    if o == C_STEER { p.steer_t = 0.0 }
+    if o == C_GAS { p.gas_t = 0.0 }
+    if o == C_BRAKE { p.brk_t = 0.0 }
+}
+priv fn Play.held(p: Play, c: i32) -> bool { for o in p.own { if o == c { return true } }
+    false }
+priv fn Play.pedal(mut p: Play, i: u64) {
+    if p.own[i] == C_GAS { p.gas_t = std.f32.clamp(0.22 + (690.0 - p.py[i]) / 170.0 * 0.9, 0.22, 1.0) }
+    else { p.brk_t = std.f32.clamp(0.3 + (690.0 - p.py[i]) / 125.0 * 0.85, 0.3, 1.0) }
+}
+priv fn Play.tap(mut p: Play, i: u64, x: f32, y: f32, page: f32) {
+    let (l, rr) = (p.l, p.r)
+    // pedals and steering first, they are used the most
+    if x > rr - 122.0 && y > 494.0 { p.own[i] = C_GAS
+        p.pedal(i)
+        return }
+    if x > rr - 278.0 && y > 536.0 && x <= rr - 122.0 { p.own[i] = C_BRAKE
+        p.pedal(i)
+        return }
+    if std.f32.hypot(x - (l + 138.0), y - WY) < WR + 40.0 { p.own[i] = C_STEER
+        p.dx0[i] = x - p.steer * 150.0
+        p.steer_t = p.steer
+        return }
+    if y < 92.0 {
+        let k = rr + 5.0 - x
+        if k >= 0.0 && k < 74.0 { p.recover()
+            return }
+        if k >= 74.0 && k < 148.0 { p.rate = if p.rate > 60 { 60 } else { 120 }
+            p.changed = true
+            return }
+        if k >= 148.0 && k < 222.0 { p.cam_mode = (p.cam_mode + 1) % 4
+            p.off_yaw = 0.0
+            p.off_pitch = 0.0
+            return }
+        if k >= 222.0 && k < 296.0 { if !p.lamps { p.lamps = true
+            p.bar = false } else if !p.bar { p.bar = true } else { p.lamps = false
+            p.bar = false }
+            return }
+        if k >= 296.0 && k < 412.0 { p.qual = (p.qual + 1) % 3
+            p.changed = true
+            return }
+        if k >= 412.0 && k < 526.0 { p.tod = (p.tod + 1) % 3
+            p.sky()
+            return }
+        if k >= 526.0 && k < 760.0 { p.go()
+            return }
+    }
+    if y > BY - 6.0 { for n in 0..3 { let k: u64 = n
+        if inside(x, y, bx(page, k) - 5.0, BY - 6.0, BS + 11.0, BS + 20.0) {
+            if k == 0 { let d = p.cars[0].drive
+                if d == veh.H4 && p.cars[0].speed().abs() > 4.0 { p.cars[0].drive = veh.H2
+                    p.say("Low range goes in below 15 km/h", 2.0) } else { p.cars[0].drive = (d + 1) % 3
+                    p.say(match p.cars[0].drive { 0 => "Rear wheels only", 1 => "Four wheels, normal gears", _ => "Four wheels, crawling gears" }, 1.8) } }
+            else if k == 1 { let on = !p.cars[0].lockers
+                p.cars[0].lockers = on
+                p.say(if on { "Front and rear diffs locked" } else { "Diffs open" }, 1.8) }
+            else { p.hand = !p.hand }
+            return
+        } } }
+    p.own[i] = C_CAM
+    p.off_idle = 0.0
+}
+/// A keyboard or a pad's cross: 0 left, 1 right, 2 gas, 3 brake, 4 handbrake, 5 camera.
+pub fn Play.key(mut p: Play, code: i32, down: bool) {
+    if code >= 0 && code < 4 { p.k[code.to_u64()] = down } else if down && code == 4 { p.hand = !p.hand } else if down && code == 5 { p.cam_mode = (p.cam_mode + 1) % 4 }
+}
+/// Puts the car back on its wheels at the best spot close by.
+pub fn Play.recover(mut p: Play) {
+    let (px, pz, yaw) = (p.cars[0].p[0], p.cars[0].p[2], p.cars[0].yaw())
+    let best: f32 = 1.0e9
+    let (x0, z0) = (px, pz)
+    for i in 0..140 { let k = i.to_f32()
+        let (s, c) = std.f32.sin_cos(k * 2.4)
+        let d = 0.4 * std.f32.sqrt(k) * 1.6 + (if i == 0 { 0.0 } else { 1.5 })
+        let (x, z) = (px + s * d, pz + c * d)
+        if x < 20.0 || z < 20.0 || x > land.SIZE - 20.0 || z > land.SIZE - 20.0 { continue }
+        let cost = d * 0.25 + (p.w.base(x + 1.5, z) - p.w.base(x - 1.5, z)).abs() * 3.0 + (p.w.base(x, z + 1.5) - p.w.base(x, z - 1.5)).abs() * 3.0 + p.w.water_depth(x, z) * 30.0 + world.at(p.w.mud, x, z) * 3.0
+        let (gx, gz) = ((x / 8.0).to_i32(), (z / 8.0).to_i32())
+        for a in gz - 1..gz + 2 { for b in gx - 1..gx + 2 { for t in p.w.trees_in(b, a) { let n = t.to_u64()
+            if p.w.tree_radius(n) > 0.0 && std.f32.hypot(p.w.trees[n] - x, p.w.trees[n + 1] - z) < 3.1 { cost += 50.0 } } } }
+        for r in p.w.rocks_near(x, z) { let n = r.to_u64()
+            if std.f32.hypot(p.w.rocks[n] - x, p.w.rocks[n + 1] - z) < 2.2 { cost += 25.0 } }
+        if cost < best { best = cost
+            x0 = x
+            z0 = z }
+    }
+    let (f, d) = (p.cars[0].fuel, p.cars[0].damage)
+    p.cars[0].place(mut p.w, x0, z0, yaw)
+    p.cars[0].fuel = std.f32.max(f, p.cars[0].s.fuel_l * 0.1)
+    p.cars[0].damage = std.f32.min(0.85, d)
+    p.cam_init = false
+    p.smooth.one.clear()
+    p.calm()
+    p.say("Back on its wheels", 2.0)
+}
+
+// ---------------------------------------------------------------- one picture
+
+/// Everything up to drawing. `left` pieces of land are still being made.
+pub fn Play.frame(mut p: Play, dt: f32, left: u64) {
+    p.time = p.time + dt
+    if p.state == TRAVEL { p.most = std.num.max(p.most, left)
+        p.w.centre(p.to[0], p.to[1], false)
+        if left == 0 && p.tick > 1 && p.w.ready(p.to[0], p.to[1]) { p.arrive() } else { p.tick += 1
+            return } }
+    p.tick += 1
+    if p.tick % 8 == 0 { p.w.centre(p.cars[0].p[0], p.cars[0].p[2], false) }
+    if p.demo { p.demo_t += dt
+        p.gas_t = if p.demo_t > 1.0 { 0.7 } else { 0.0 } }
+    p.drive(dt)
+    p.scene(dt)
+}
+/// Draws, and then puts the car back to where the physics left it.
+pub fn Play.draw(mut p: Play, mut v: view.View, w: i32, h: i32) needs { gl.Gl } { v.draw(mut p.w, p.cars, p.sc, w, h)
+    p.smooth.back(mut p.cars) }
+
+priv fn Play.drive(mut p: Play, dt: f32) {
+    let st = p.steer_t
+    let keys = p.k[0] || p.k[1]
+    if keys { st = (if p.k[1] { 1.0 } else { 0.0 }) - (if p.k[0] { 1.0 } else { 0.0 }) }
+    let rate = if !keys { 12.0 } else if st.abs() < p.steer.abs() { 7.0 } else { 3.4 }
+    p.steer += std.f32.clamp(st - p.steer, -rate * dt, rate * dt)
+    let gt = if p.k[2] { 1.0 } else { p.gas_t }
+    let bt = if p.k[3] { 1.0 } else { p.brk_t }
+    p.gas += std.f32.clamp(gt - p.gas, -6.0 * dt, 2.6 * dt)
+    p.brk += std.f32.clamp(bt - p.brk, -8.0 * dt, 4.5 * dt)
+    p.ped.step(mut p.cars[0], p.gas, p.brk, p.hand, dt)
+    p.cars[0].steer_in = -p.steer
+    p.cars[0].throttle = p.ped.gas
+    p.cars[0].brake = p.ped.brake
+    p.cars[0].handbrake = p.hand
+    if p.gas > 0.05 && p.hand && p.msg_t <= 0.0 { p.say("Handbrake is on", 1.5) }
+
+    p.acc += dt
+    let n: i32 = 0
+    while p.acc >= veh.DT && n < 14 { n += 1
+        if p.acc < 2.0 * veh.DT || n == 14 { p.smooth.keep(p.cars) }
+        for c in mut p.cars { c.step(mut p.w) }
+        p.acc -= veh.DT }
+    if n >= 14 { p.acc = 0.0 }
+
+    let sp = p.cars[0].speed().abs()
+    let work: f32 = 0.0
+    let sn: f32 = 0.0
+    for i in 0..4 { if p.cars[0].touch[i] { let s = p.cars[0].slip[i].abs()
+        work += p.cars[0].wheel_mud[i] * (sp * 0.3 + s * 0.6)
+        sn += p.cars[0].wheel_snow[i] * (sp * 0.25 + s * 0.4) } }
+    p.mud_on = std.f32.min(1.0, p.mud_on + work * dt * 0.010)
+    p.snow_on = std.f32.min(1.0, p.snow_on + sn * dt * 0.0055)
+    p.shed(sp, dt)
+    let hull = p.cars[0].hull_water
+    p.wet_on = std.f32.min(1.0, p.wet_on + hull * dt * 0.8)
+    if hull > 0.25 { p.mud_on = std.f32.max(0.15, p.mud_on - dt * 0.05)
+        p.snow_on = std.f32.max(0.0, p.snow_on - dt * 0.15) }
+    p.wet_on = std.f32.max(0.0, p.wet_on - dt * 0.01)
+    let hit = p.cars[0].hit
+    if hit > 2.0 && p.shake < hit * 0.02 { p.shake = std.f32.min(0.22, hit * 0.022) }
+    p.hints(sp, dt)
+    p.smooth.show(mut p.cars, p.acc / veh.DT)
+    p.chase(dt)
+}
+priv fn Play.hints(mut p: Play, sp: f32, dt: f32) {
+    let v = p.cars[0]
+    let spin = v.spin[0].abs() + v.spin[1].abs() + v.spin[2].abs() + v.spin[3].abs()
+    let (drive, lock, up, on, fuel, flood) = (v.drive, v.lockers, v.m[4], v.engine_on, v.fuel, v.flood)
+    p.stuck_t = if p.gas > 0.3 && sp < 0.5 && spin > 5.0 { p.stuck_t + dt } else { std.f32.max(0.0, p.stuck_t - dt * 2.0) }
+    if p.msg_t <= 0.0 {
+        if p.stuck_t > 2.5 { p.say(if drive != veh.L4 { "Stuck? Try 4L and gentle gas." } else if !lock { "Lock the diffs so all four wheels turn." } else { "Rock back and forth." }, 5.0)
+            p.stuck_t = -6.0 }
+        else if up < 0.25 && sp < 1.0 { p.say("On its side. The top right button puts it back.", 4.0) }
+        else if !on { p.say(if fuel <= 0.0 { "Out of fuel." } else if flood > 0.0 { "Water in the engine. Get it out of the deep part." } else { "Starting" }, 2.0) }
+    }
+    p.msg_t = std.f32.max(-1.0, p.msg_t - dt)
+}
+/// Off the snow the car sheds it: the wind takes the loose part, warm air melts the rest; dry mud flakes off slowly.
+priv fn Play.shed(mut p: Play, sp: f32, dt: f32) {
+    let cold: f32 = 0.0
+    let wet: f32 = 0.0
+    let v = p.cars[0]
+    for i in 0..4 { cold += v.wheel_snow[i] / 4.0
+        wet += v.wheel_mud[i] / 4.0 }
+    let warm = std.f32.max(0.0, 1.0 - std.f32.max(cold, world.at(p.w.snow, v.p[0], v.p[2])) * 4.0)
+    let (sand, hull) = (v.wheel_sand[0], v.hull_water)
+    if p.snow_on > 0.0 && warm > 0.0 { let m = std.f32.min(p.snow_on, warm * dt * (0.016 + 0.0022 * std.f32.min(20.0, sp) + 0.03 * sand))
+        p.snow_on -= m
+        p.wet_on = std.f32.min(1.0, p.wet_on + m * 0.7) }
+    if p.mud_on > 0.12 && wet < 0.05 && hull <= 0.0 { p.mud_on -= dt * (0.0006 + 0.00022 * std.f32.min(20.0, sp)) * p.mud_on }
+}
+
+priv fn turned(a: f32) -> f32 { let (s, c) = std.f32.sin_cos(a)
+    std.f32.atan2(s, c) }
+/// Behind the car, close or far, on the bonnet, or at the driver's eyes.
+priv fn Play.chase(mut p: Play, dt: f32) {
+    let m = p.cars[0].m
+    let at = p.cars[0].p
+    let sp = p.cars[0].speed()
+    let want = p.cars[0].yaw()
+    p.off_idle += dt
+    if p.off_idle > 2.2 && sp.abs() > 1.5 { p.off_yaw *= 1.0 - 1.6 * dt
+        p.off_pitch *= 1.0 - 1.6 * dt }
+    if !p.cam_init { p.cam_yaw = want
+        p.was = [at[0], at[1], at[2], want]
+        p.cl = at
+        p.cam_init = true }
+    p.cam_yaw = p.was[3] + follow(turned(p.cam_yaw - p.was[3]), 0.0, turned(want - p.was[3]), 3.4, dt)
+    p.was[3] = want
+    let cam = p.sc.cam
+    if p.cam_mode >= 2 {
+        let seat = p.cam_mode == 3
+        let h = p.cars[0].s.helm
+        cam.at = if seat { p.cars[0].point(h[0], h[1] + 0.30, h[2] - 0.42) } else { p.cars[0].point(0.0, h[1] + 0.24, h[2] + 0.62) }
+        let (si, c) = std.f32.sin_cos(-p.off_yaw)
+        for k in 0..3 { cam.dir[k] = m[6 + k] * c + m[k] * si + m[3 + k] * ((if seat { -0.17 } else { -0.10 }) + p.off_pitch)
+            cam.up[k] = m[3 + k] }
+        p.cl = at
+        cam.fov = 66.0
+    } else {
+        let dist = (if p.cam_mode == 0 { 1.30 } else { 2.05 }) * p.cars[0].s.length
+        let high = if p.cam_mode == 0 { 0.30 } else { 0.36 }
+        for k in 0..3 { p.cl[k] = follow(p.cl[k], p.was[k], at[k], if k == 1 { 7.9 } else { 34.0 }, dt) }
+        if (p.cl[0] - at[0]).abs() + (p.cl[2] - at[2]).abs() > 7.0 { p.cl = at }
+        let (sa, ca) = std.f32.sin_cos(p.cam_yaw - p.off_yaw)
+        let (se, ce) = std.f32.sin_cos(std.f32.clamp(high + p.off_pitch, -0.12, 1.2))
+        let c = p.cl
+        let (x, z) = (c[0] - sa * ce * dist, c[2] - ca * ce * dist)
+        let y = c[1] + 0.55 + se * dist
+        let gy = std.f32.max(p.w.base(x, z), p.w.base((x + c[0]) / 2.0, (z + c[2]) / 2.0)) + 0.75
+        if p.w.water_depth(x, z) > 0.0 { gy = std.f32.max(gy, p.w.land.water_at(x, z) + 0.5) }
+        y = std.f32.max(y, gy)
+        cam.at = [x, y, z]
+        cam.dir = [c[0] + sa * 0.9 - x, c[1] + 0.62 - y, c[2] + ca * 0.9 - z]
+        cam.up = [0.0, 1.0, 0.0]
+        cam.fov = 52.0 + std.f32.min(13.0, sp.abs() * 0.55)
+    }
+    for k in 0..3 { p.was[k] = at[k] }
+    if p.shake > 0.001 { for k in 0..3 { cam.at[k] += std.f32.sin(p.time * 71.0 + k.to_f32() * 2.0) * p.shake * 0.35 }
+        p.shake *= 1.0 - 7.0 * dt }
+    cam.dir = v3.norm(cam.dir)
+    p.sc.cam = cam
+}
+/// What the picture has to know.
+priv fn Play.scene(mut p: Play, dt: f32) {
+    let c = p.sc.cam.at
+    let here = std.f32.min(1.0, p.w.land.plane(land.P_SNOW, c[0], c[2]) * 4.0)
+    p.sc.snow_here += (here - p.sc.snow_here) * std.f32.min(1.0, dt * 0.5 + (if p.tick < 5 { 1.0 } else { 0.0 }))
+    p.sc.time = p.time
+    p.sc.dt = dt
+    p.sc.own = 0
+    p.sc.speed = p.cars[0].speed().abs()
+    p.sc.looks.clear()
+    let v = p.cars[0]
+    let b = m4.Mat { m: [v.m[0], v.m[1], v.m[2], 0.0, v.m[3], v.m[4], v.m[5], 0.0, v.m[6], v.m[7], v.m[8], 0.0, v.p[0], v.p[1], v.p[2], 1.0] }
+    p.sc.looks.push(view.Look { car: 0, m: b, paint: PAINT, mud: p.mud_on, snow: p.snow_on, wet: p.wet_on, lamps: p.lamps && v.fuel > 0.0, bar: p.bar, brake: p.brk > 0.05, rev: v.gear_mode < 0 })
+}
+
+// ---------------------------------------------------------------- dials and buttons
+
+pub fn splash(mut u: ui.Ui, part: f32, t: str) needs { gl.Gl } {
+    gl.Gl.clear_color(0.035, 0.05, 0.085, 1.0)
+    gl.Gl.clear(gl.COLOR_BUFFER_BIT)
+    let m = u.w / 2.0
+    u.text("OFFROAD BLOOD", m, 286.0, 76.0, 0, ui.WHITE, 1.0)
+    u.rect(m - 180.0, 402.0, 360.0, 4.0, ui.WHITE, 0.16)
+    u.rect(m - 180.0, 402.0, 360.0 * std.f32.clamp(part, 0.0, 1.0), 4.0, ui.AMBER, 1.0)
+    u.text(t, m, 424.0, 24.0, 0, ui.ICE, 0.8)
+}
+pub fn Play.waiting(p: Play, mut u: ui.Ui, left: u64) needs { gl.Gl } {
+    splash(mut u, 0.3 + 0.7 * (1.0 - left.to_f32() / p.most.to_f32()), GO[(p.next + 3) % 4]) }
+
+/// How wide the page is and what is cut from it: a camera hole left or right and round corners, in pixels.
+pub fn Play.fit(mut p: Play, u: ui.Ui, w: i32, edge: [f32; 3]) {
+    let k = u.w / std.num.max(1, w).to_f32()
+    p.l = side(k, edge[0], edge[2])
+    p.r = u.w - side(k, edge[1], edge[2])
+}
+/// One number after the point, without making anything.
+priv fn tenths(mut u: ui.Ui, name: str, v: f32, x: f32, y: f32) -> f32 needs { gl.Gl } {
+    let t = std.f32.clamp(v, 0.0, 9999.0) * 10.0 + 0.5
+    let n = t.to_i32()
+    u.text(name, x, y, 20.0, -1, ui.ICE, 0.9)
+    let at = x + u.width(name, 20.0) + 5.0
+    let s = "${n / 10}.${n % 10}"
+    u.text(s, at, y, 20.0, -1, ui.WHITE, 1.0)
+    at + u.width(s, 20.0) + 12.0
+}
+/// Dark plate like the other buttons, coloured from the bottom up as far as it is pressed.
+priv fn pedal_ui(mut u: ui.Ui, ic: str, x: f32, y: f32, w: f32, h: f32, on: bool, much: f32, col: [f32; 4]) needs { gl.Gl } {
+    u.panel(x, y, w, h, 20.0, ui.INK, if on { 0.66 } else { 0.50 })
+    if much > 0.02 { let f = std.f32.max(40.0, h * std.f32.min(1.0, much))
+        u.panel(x, y + h - f, w, f, 20.0, col, 0.92) }
+    u.icon(ic, x + 5.0, y + 5.0, w - 10.0, h - 10.0, ui.WHITE, if on { 1.0 } else { 0.9 })
+}
+pub fn Play.hud(p: Play, mut u: ui.Ui, draws: i32, tris: i32, w: i32, h: i32) needs { gl.Gl } {
+    let v = p.cars[0]
+    let (l, rr) = (p.l, p.r)
+    // dash
+    u.panel(l - 14.0, 12.0, 196.0, 132.0, 22.0, ui.INK, 0.40)
+    let sp = (v.speed().abs() * 3.6 + 0.5).to_i32()
+    u.text("$sp", l + 84.0, 20.0, 74.0, 1, ui.WHITE, 1.0)
+    u.text("km/h", l + 92.0, 62.0, 22.0, -1, ui.ICE, 0.9)
+    if v.gear_mode < 0 { u.text("R", l + 92.0, 32.0, 30.0, -1, ui.AMBER, 1.0) } else { u.text("D${v.gear}", l + 92.0, 32.0, 30.0, -1, ui.AMBER, 1.0) }
+    let rp = std.f32.min(1.0, v.rpm / std.f32.max(1.0, v.s.redline))
+    u.rect(l, 100.0, 168.0, 5.0, ui.WHITE, 0.18)
+    u.rect(l, 100.0, 168.0 * rp, 5.0, if rp > 0.92 { ui.RED } else { ui.WHITE }, 0.9)
+    u.icon("fuel", l - 2.0, 113.0, 24.0, 24.0, ui.WHITE, 0.85)
+    let f = v.fuel / std.f32.max(1.0, v.s.fuel_l)
+    u.rect(l + 28.0, 122.0, 54.0, 5.0, ui.WHITE, 0.18)
+    u.rect(l + 28.0, 122.0, 54.0 * f, 5.0, if f < 0.15 { ui.RED } else { ui.GREEN }, 1.0)
+    u.icon("engine", l + 92.0, 113.0, 24.0, 24.0, ui.WHITE, 0.85)
+    u.rect(l + 121.0, 122.0, 47.0, 5.0, ui.WHITE, 0.18)
+    u.rect(l + 121.0, 122.0, 47.0 * (1.0 - v.damage), 5.0, if v.damage > 0.5 { ui.RED } else { ui.GREEN }, 1.0)
+    // how fast it runs
+    u.panel(l - 14.0, 152.0, 300.0, 84.0, 18.0, ui.INK, 0.40)
+    let a = tenths(mut u, "fps", p.pace.fps, l, 158.0)
+    let _ = tenths(mut u, "ms", p.pace.ms, a, 158.0)
+    let b = tenths(mut u, "calc", p.pace.calc, l, 182.0)
+    let c = tenths(mut u, "draw", p.pace.draw, b, 182.0)
+    if p.pace.gpu > 0.0 { let _ = tenths(mut u, "chip", p.pace.gpu, c, 182.0) } else { u.text("chip -", c, 182.0, 20.0, -1, ui.ICE, 0.9) }
+    u.text("$w x $h", l, 206.0, 20.0, -1, ui.ICE, 0.9)
+    u.text("$draws draws", l + 110.0, 206.0, 20.0, -1, ui.ICE, 0.9)
+    u.text("${tris / 1000}k", l + 226.0, 206.0, 20.0, -1, ui.ICE, 0.9)
+    // top right
+    u.chip("recover", "", rr - 64.0, 20.0, 64.0, 64.0, false, ui.AMBER)
+    u.chip("", if p.rate > 60 { "120" } else { "60" }, rr - 138.0, 20.0, 64.0, 64.0, p.rate > 60, ui.AMBER)
+    u.chip("cam", "", rr - 212.0, 20.0, 64.0, 64.0, false, ui.AMBER)
+    u.chip("light", "", rr - 286.0, 20.0, 64.0, 64.0, p.lamps, if p.bar && p.lamps { ui.WHITE } else { ui.AMBER })
+    u.chip("", match p.qual { 0 => "Low", 1 => "Medium", _ => "High" }, rr - 402.0, 20.0, 106.0, 64.0, false, ui.AMBER)
+    u.chip("", match p.tod { 0 => "Dusk", 1 => "Night", _ => "Day" }, rr - 516.0, 20.0, 104.0, 64.0, false, ui.AMBER)
+    u.panel(rr - 750.0, 20.0, 224.0, 64.0, 18.0, ui.INK, 0.46)
+    u.text("GO TO", rr - 638.0, 26.0, 18.0, 0, ui.ICE, 0.9)
+    u.text(GO[p.next], rr - 638.0, 46.0, 28.0, 0, ui.WHITE, 1.0)
+    // steering
+    let held = p.held(C_STEER)
+    let wx = l + 138.0
+    u.icon("dot", wx - WR, WY - WR, 2.0 * WR, 2.0 * WR, ui.INK, if held { 0.62 } else { 0.50 })
+    if held { u.icon("ring", wx - WR - 3.0, WY - WR - 3.0, 2.0 * WR + 6.0, 2.0 * WR + 6.0, ui.AMBER, 1.0) }
+    u.spun("wheel", wx, WY, WR * 1.86, WR * 1.86, p.steer * 1.9, ui.WHITE, if held { 1.0 } else { 0.88 })
+    // pedals
+    pedal_ui(mut u, "gas", rr - 112.0, 508.0, 112.0, 176.0, p.held(C_GAS) || p.k[2], p.gas, ui.AMBER)
+    pedal_ui(mut u, "brake", rr - 262.0, 556.0, 134.0, 128.0, p.held(C_BRAKE) || p.k[3], p.brk, ui.RED)
+    // the brake pedal drives backwards now
+    if v.gear_mode < 0 { u.panel(rr - 236.0, 500.0, 82.0, 48.0, 14.0, ui.AMBER, 0.95)
+        u.text("R", rr - 195.0, 502.0, 40.0, 0, ui.INK, 1.0) }
+    // transfer case, diffs, handbrake
+    u.chip("", match v.drive { 0 => "2H", 1 => "4H", _ => "4L" }, bx(u.w, 0), BY, BS, BS, v.drive == veh.L4, ui.AMBER)
+    u.chip("lock", "DIFFS", bx(u.w, 1), BY, BS, BS, v.lockers, ui.AMBER)
+    u.chip("hand", "PARK", bx(u.w, 2), BY, BS, BS, p.hand, ui.RED)
+    if p.msg_t > 0.0 && p.msg.len() > 0 { let k = std.f32.min(1.0, p.msg_t * 2.0)
+        let tw = u.width(p.msg, 28.0) + 48.0
+        let m = u.w / 2.0
+        u.panel(m - tw / 2.0, 112.0, tw, 50.0, 24.0, ui.INK, 0.62 * k)
+        u.text(p.msg, m, 122.0, 28.0, 0, ui.WHITE, k) }
+}
+/// Notes the times of one picture: when it began, when the drawing began, when all was sent.
+pub fn Pace.note(mut p: Pace, t0: u64, t1: u64, t2: u64, choosing: f32) {
+    p.count(t0)
+    p.calc += (ms(t0, t1) + choosing - p.calc) * 0.05
+    p.draw += (ms(t1, t2) - choosing - p.draw) * 0.05
+}

@@ -1,0 +1,77 @@
+/// Making detailed land on a second thread. The two threads share one box, the mail: the drawing
+/// thread leaves a list of what is missing in it and takes out what is done. Whoever finds the box
+/// in the other's hands goes on without it and looks again later, so nobody ever waits.
+namespace work
+
+pub struct Mail {
+    /// (kind, bx, bz), nearest first, as `World.wanted` gives them
+    jobs: Vec<(i32, i32, i32)>
+    blocks: Vec<land.Block>, scatters: Vec<land.Scatter>
+    /// the second thread has its copy of the island
+    ready: bool
+}
+pub fn mail() -> u64 { match std.hot.try_box_new_shared(Mail { jobs: [], blocks: [], scatters: [], ready: false }) { .Ok(h) => h, .Err(_) => 0 } }
+
+/// What the second thread keeps for itself.
+pub struct Worker { log: i32, mail: u64, land: land.Land, block: Vec<land.Block>, scatter: Vec<land.Scatter> }
+
+pub fn island(pack: sys.Pack) -> land.Land needs { sys.C } fails { sys.Stop } { land.Land.load(pack.read("world.bin")?, pack.read("rocks.bin")?)? }
+
+pub fn Worker.new(pack: sys.Pack, mail: u64, log: i32) -> Worker needs { sys.C } fails { sys.Stop } { Worker { log, mail, land: island(pack)?, block: [], scatter: [] } }
+
+/// One piece of land. 1 there was something to do, 0 nothing or the mail was in use.
+pub fn Worker.step(mut k: Worker) -> i32 {
+    // hand over what was made before; with it still here nothing new is begun
+    if k.block.len() + k.scatter.len() == 0 {
+        let job: Option<(i32, i32, i32)> = std.hot.try_with_box_mut<Mail, Option<(i32, i32, i32)>>(k.mail) { mut m => m.ready = true
+            if m.jobs.len() > 0 { .Some(m.jobs[0]) } else { .None } } ?? .None
+        let .Some(j) = job else { return 0 }
+        if j.0 == 0 { k.block.push(k.land.make(j.1, j.2)) } else { k.scatter.push(k.land.grow(j.1, j.2)) }
+    }
+    let b = std.mem.take(mut k.block)
+    let s = std.mem.take(mut k.scatter)
+    match std.hot.try_box_claim<Mail>(k.mail) {
+        .Claimed(m) => {
+            for x in move b { done(mut m.jobs, 0, x.bx, x.bz)
+                m.blocks.push(x) }
+            for x in move s { done(mut m.jobs, 1, x.bx, x.bz)
+                m.scatters.push(x) }
+            std.hot.box_put(k.mail, m)
+            1
+        }
+        _ => { k.block = b
+            k.scatter = s
+            0 }
+    }
+}
+priv fn done(mut jobs: Vec<(i32, i32, i32)>, kind: i32, x: i32, z: i32) {
+    for i in 0..jobs.len() { if jobs[i].0 == kind && jobs[i].1 == x && jobs[i].2 == z { let _ = try jobs.remove(i)
+        return } }
+}
+
+/// The drawing thread's side: puts up to `max` finished pieces into the world and says what is still
+/// missing. Gives how many pieces are missing, or -1 when the mail was in use.
+pub fn trade(mail: u64, mut w: world.World, max: u64) -> i32 {
+    match std.hot.try_box_claim<Mail>(mail) {
+        .Claimed(m) => {
+            let blocks = std.mem.take(mut m.blocks)
+            let scatters = std.mem.take(mut m.scatters)
+            let n: u64 = 0
+            for b in move blocks { if n < max { n += 1
+                w.put_block(b) } else { m.blocks.push(b) } }
+            for s in move scatters { if n < max * 3 { n += 1
+                w.put_scatter(s) } else { m.scatters.push(s) } }
+            m.jobs = w.wanted()
+            // what is made but not taken yet needn't be made again
+            let (more, extra) = (m.blocks.len(), m.scatters.len())
+            for i in 0..more { let (x, z) = (m.blocks[i].bx, m.blocks[i].bz)
+                done(mut m.jobs, 0, x, z) }
+            for i in 0..extra { let (x, z) = (m.scatters[i].bx, m.scatters[i].bz)
+                done(mut m.jobs, 1, x, z) }
+            let left = (m.jobs.len() + more + extra).to_i32()
+            std.hot.box_put(mail, m)
+            left
+        }
+        _ => -1
+    }
+}
