@@ -140,7 +140,7 @@ priv fn Ui.room(mut u: Ui) needs { gl.Gl } { if u.n > CAP - 100 { u.flush() } }
 @inline
 priv fn Ui.v(mut u: Ui, x: f32, y: f32, s: f32, t: f32, c: [f32; 4], a: f32) {
     let o = u.n * PER
-    let b = u.buf.items.slice_mut(o, PER)
+    let b = u.buf.items.slice_mut(o, o + PER)
     b[0] = x
     b[1] = y
     b[2] = s
