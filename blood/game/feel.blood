@@ -1,0 +1,225 @@
+/// What the hands feel: how hard the brake and accelerator triggers push back and how strongly the controller
+/// shakes, worked out from the car each picture. Knows nothing of Android or controllers.
+namespace feel
+
+pub const STIFF: [str; 4] = ["Off", "Light", "Medium", "Strong"]
+pub const VIBE: [str; 5] = ["Off", "Light", "Medium", "Strong", "Boosted"]
+const STIFFK: [f32; 4] = [0.0, 0.5, 0.75, 1.0]
+const VIBEK: [f32; 5] = [0.0, 0.4, 0.7, 1.0, 1.0]
+
+pub const NONE: i32 = 0
+pub const RESIST: i32 = 1
+pub const PULSE: i32 = 2
+pub const CLICK: i32 = 3
+/// One moment of feel. gas and brake: RESIST and so on; _z: strength 0..8 at each tenth of the way down;
+/// PULSE: beats a second and strength 1..8, CLICK: strength; heavy and light: motors 0..255.
+@derive(Copy)
+pub struct Out {
+    pub gas: i32 = 0, pub brake: i32 = 0, pub gas_z: [i32; 10] = [0; 10], pub brake_z: [i32; 10] = [0; 10]
+    pub gas_hz: i32 = 0, pub brake_hz: i32 = 0, pub gas_amp: i32 = 0, pub brake_amp: i32 = 0, pub heavy: i32 = 0, pub light: i32 = 0
+}
+/// The two triggers as numbers for `padreport`, and the motors, light one above the heavy one.
+pub fn Out.gas_bits(o: Out) -> u64 { bits(o.gas, o.gas_z, o.gas_amp, o.gas_hz) }
+pub fn Out.brake_bits(o: Out) -> u64 { bits(o.brake, o.brake_z, o.brake_amp, o.brake_hz) }
+pub fn Out.motors(o: Out) -> i32 { o.heavy | o.light << 8 }
+priv fn bits(kind: i32, ten: [i32; 10], amp: i32, hz: i32) -> u64 { match kind { 1 => padreport.resist(ten), 2 => padreport.shake(0, amp, hz), 3 => padreport.click(3, 5, amp), _ => padreport.off() } }
+
+pub struct Feel {
+    /// the player's settings
+    pub stiff: i32 = 0, pub vibe: i32 = 2
+    pub out: Out = Out {}
+    /// smooth values, 0..1 unless said
+    pub gas_push: f32 = 0.0, pub brake_push: f32 = 0.0, pub heavy: f32 = 0.0, pub light: f32 = 0.0, pub abs: bool = false, pub spinning: bool = false, pub back: bool = false, pub rough: f32 = 0.0
+    gas_s: f32 = 0.0, brake_s: f32 = 0.0, kick: f32 = 0.0, knock: f32 = 0.0, land: f32 = 0.0, bottom: f32 = 0.0, fall: f32 = 0.0, air: f32 = 0.0, abs_t: f32 = 0.0, spin_s: f32 = 0.0, used: f32 = 0.0, t: f32 = 0.0
+    gas_l: i32 = 0, brake_l: i32 = 0, was: [f32; 4] = [0.0; 4]
+    /// the page to try effects by hand: which one runs, and since when
+    pub run: i32 = -1, pub run_t: f32 = 0.0
+}
+priv fn to(a: f32, b: f32, k: f32) -> f32 { a + (b - a) * std.f32.min(1.0, k) }
+priv fn in01(a: f32) -> f32 { if a < 0.0 { 0.0 } else if a > 1.0 { 1.0 } else { a } }
+priv fn sgn(a: f32) -> f32 { if a > 0.0 { 1.0 } else if a < 0.0 { -1.0 } else { 0.0 } }
+priv fn mx(a: f32, b: f32) -> f32 { if a > b { a } else { b } }
+priv fn sin(a: f32) -> f32 { std.f64.sin(a.to_f64()).to_f32() }
+priv fn whole(a: f32) -> i32 { std.f64.floor(a.to_f64() + 0.5).to_i32() }
+
+/// Let go of everything: menus, pause, map.
+pub fn Feel.rest(mut f: Feel) {
+    let keep = Feel { stiff: f.stiff, vibe: f.vibe, back: f.back, t: f.t, was: f.was, run: f.run, run_t: f.run_t }
+    f = move keep
+}
+
+/// v as it is after this picture's steps, tar 0..1 for sealed road under it, dt in seconds.
+pub fn Feel.update(mut f: Feel, v: veh.Vehicle, tar: f32, dt: f32) {
+    if dt <= 0.0 { return }
+    f.t += dt
+    let sp = v.speed()
+    let as_ = sp.abs()
+    let n: i32 = 0
+    let locked: i32 = 0
+    let turning: i32 = 0
+    let slip: f32 = 0.0
+    let soft: f32 = 0.0
+    let hop: f32 = 0.0
+    let low: f32 = 0.0
+    let four = v.drive != veh.H2
+    for i in 0..4 {
+        hop += v.vs[i].abs() / 4.0
+        let ws = v.spin[i] * v.s.r
+        if !v.touch[i] { f.was[i] = v.vs[i]
+            continue }
+        n += 1
+        if as_ > 1.2 && ws.abs() < as_ * 0.45 { locked += 1 }
+        if (four || i > 1) && ws.abs() > as_ + 1.2 { turning += 1
+            slip += ws.abs() - as_ }
+        let g = mx(v.wheel_mud[i], mx(v.wheel_sand[i] * 0.8, v.wheel_snow[i] * 0.7))
+        soft += in01(g) * in01(v.sink[i] / 0.16 + 0.15) / 4.0
+        let jolt = (v.vs[i] - f.was[i]).abs()
+        f.was[i] = v.vs[i]
+        if jolt > 0.35 { f.kick = mx(f.kick, in01((jolt - 0.35) / 1.4)) }     // a wheel meets a stone or an edge
+        if v.sus[i] > v.s.bump * 0.8 && v.vs[i] > -0.05 { low = mx(low, in01((v.sus[i] - v.s.bump * 0.8) / (v.s.bump * 0.5))) }
+    }
+    let body: f32 = 0.0
+    for k in 0..3 { body += v.v[k] * v.m[3 + k] }
+    if n == 0 { f.air += dt
+        f.fall = std.f32.min(f.fall, body) } else {
+        if f.air > 0.12 { f.land = mx(f.land, in01((-f.fall - 0.8) / 4.5)) }
+        f.air = 0.0
+        f.fall = 0.0
+    }
+    f.knock = mx(f.knock, in01((v.hit - 0.8) / 7.0))
+    if low > f.bottom { f.bottom = low }
+    f.rough = to(f.rough, hop, dt * (if hop > f.rough { 14.0 } else { 5.0 }))
+    let down = -dt
+    f.kick = mx(0.0, f.kick + down * 7.0)
+    f.land = mx(0.0, f.land + down * 3.2)
+    f.knock = mx(0.0, f.knock + down * 3.5)
+    f.bottom = mx(0.0, f.bottom + down * 5.0)
+
+    // brake: firmer with speed and braking, soft while standing, beating when a wheel stops turning on the move
+    if v.brake > 0.2 && locked > 0 && n > 0 { f.abs_t = 0.16 } else { f.abs_t -= dt }
+    f.abs = f.abs_t > 0.0
+    let hold: f32 = 0.0
+    for i in 0..4 { if v.touch[i] { hold += mx(0.0, -sgn(sp) * v.tyre_f[i]) } }
+    hold = in01(hold / (v.s.mass * 7.0))
+    let want = 0.48 + 0.22 * in01(as_ / 16.0) + 0.45 * v.brake * mx(hold, in01(as_ / 10.0) * 0.5)
+    if n == 0 { want = 0.4 }
+    f.brake_s = to(f.brake_s, want, dt * 9.0)
+    // accelerator: what the engine has to push against
+    let climb = in01(v.m[7] * sgn(if v.gear_mode == 0 { 1.0 } else { v.gear_mode.to_f32() }) / 0.42)
+    let eng = if v.engine_on { v.thr_eff * in01(v.out_torque * sgn(v.out_torque) / (v.s.mass * 1.9)) } else { 0.0 }
+    let tow = if v.trailer >= 0 { 0.16 } else if v.roped >= 0 && v.rope_f > 300.0 { 0.2 } else { 0.0 }
+    f.spinning = turning > 0 && v.throttle > 0.15
+    f.spin_s = to(f.spin_s, if f.spinning { in01(slip / std.num.max(1, turning).to_f32() / 5.0 + 0.35) * turning.to_f32() / (if four { 4.0 } else { 2.0 }) } else { 0.0 }, dt * (if f.spinning { 12.0 } else { 5.0 }))
+    want = 0.46 + 0.40 * climb + 0.36 * soft + 0.34 * eng + tow
+    want = std.f32.min(1.0, want) * (1.0 - 0.70 * in01(f.spin_s * 1.4))
+    if !v.engine_on || n == 0 { want = 0.14 }
+    f.gas_s = to(f.gas_s, want, dt * (if want < f.gas_s { 14.0 } else { 7.0 }))
+    // the road knocks on both feet; ripples come from the real movement of the springs, much less on sealed road
+    let road = f.kick * 0.30 + in01(f.rough * 0.55 - 0.03) * 0.16 * sin(f.t * (18.0 + as_ * 1.1)) * in01(as_ / 3.0) * (1.0 - 0.8 * tar)
+    f.gas_push = in01(f.gas_s + road * (1.0 - 0.5 * f.spin_s))
+    f.brake_push = in01(f.brake_s + road)
+    // the brake trigger drives backwards now and the other one brakes, see play.Pedals
+    f.back = v.gear_mode < 0 && !v.handbrake && v.winch_cmd == 0
+    if f.back { let x = f.gas_push
+        f.gas_push = f.brake_push
+        f.brake_push = x }
+
+    // the two motors: the heavy one for engine, blows and digging, the light one for the surface
+    let winch = if v.winch_on && v.winch_cmd > 0 { in01(v.rope_f / (v.s.winch_n + 1.0)) } else { 0.0 }
+    let lug = if v.engine_on { 0.03 + 0.20 * v.thr_eff * in01(1.3 - v.rpm / (v.s.redline * 0.75)) } else { 0.0 }
+    let dig = f.spin_s * (0.16 + 0.34 * in01(soft * 1.5))
+    let stones = in01(f.rough * 0.5 - 0.02)
+    let gravel = (1.0 - tar) * in01(as_ / 14.0) * 0.13
+    let hiss = if n > 0 { tar * in01(as_ / 30.0) * 0.04 } else { 0.0 }
+    let slide: f32 = 0.0
+    for i in 0..4 { if v.touch[i] { slide += in01((v.lat_slip[i].abs() - 0.8) / 6.0) / 4.0 } }
+    let h = lug + dig + winch * (0.16 + 0.12 * sin(f.t * 34.0)) + 0.30 * stones
+    let l = gravel + hiss + 0.55 * stones + 0.30 * slide + 0.22 * v.scrape + 0.10 * f.spin_s + (if f.abs { 0.12 } else { 0.0 })
+    // the same shaking for a long time tires the hands: what stays is slowly turned down to under half, changes stay
+    f.used = to(f.used, mx(h, l), dt / 5.0)
+    let ease = 1.0 - 0.55 * in01(f.used * 2.2)
+    h *= ease
+    l *= ease
+    h = mx(h, mx(0.95 * f.knock, mx(0.9 * f.land, mx(0.6 * f.bottom, 0.5 * f.kick))))
+    l = mx(l, mx(0.75 * f.knock, mx(0.5 * f.land, 0.45 * f.kick)))
+    f.heavy = to(f.heavy, in01(h), dt * (if h > f.heavy { 40.0 } else { 14.0 }))
+    f.light = to(f.light, in01(l), dt * (if l > f.light { 40.0 } else { 16.0 }))
+
+    let o = Out {}
+    let k = STIFFK[f.stiff.to_u64()]
+    if k > 0.0 {
+        f.gas_l = level(f.gas_push * k, f.gas_l)
+        f.brake_l = level(f.brake_push * k, f.brake_l)
+        o.gas = RESIST
+        o.brake = RESIST
+        for i in 0..10 { let z = i.to_f32()
+            let go = 0.62 + 0.42 * z / 9.0
+            let stop = 0.40 + 0.75 * std.f64.pow((z / 9.0).to_f64(), 0.8).to_f32()
+            o.gas_z[i] = push(f.gas_l, if f.back { stop } else { go })
+            o.brake_z[i] = push(f.brake_l, if f.back { go } else { stop }) }
+        if f.abs {
+            let amp = std.num.max(1, whole((3.0 + 5.0 * v.brake) * k))
+            let hz = 9 + 3 * whole(in01(as_ / 15.0) * 3.0)
+            if f.back { o.gas = PULSE
+                o.gas_amp = amp
+                o.gas_hz = hz
+                o.gas_z = [0; 10] } else { o.brake = PULSE
+                o.brake_amp = amp
+                o.brake_hz = hz
+                o.brake_z = [0; 10] }
+        }
+    }
+    k = VIBEK[f.vibe.to_u64()]
+    o.heavy = motor(f.heavy * k)
+    o.light = motor(f.light * k)
+    f.out = o
+}
+/// Sixteen steps; it only moves when the value is well past the edge of a step, so it doesn't chatter.
+priv fn level(x: f32, old: i32) -> i32 { let a = x * 16.0
+    if (a - old.to_f32()).abs() > 0.75 { whole(a) } else { old } }
+priv fn push(level: i32, shape: f32) -> i32 { if level <= 0 { 0 } else { std.num.clamp(whole(level.to_f32() * 0.5 * shape), 1, 8) } }
+/// Motors turn only from about a tenth up, so what is worth feeling starts there; sixteen steps.
+priv fn motor(x: f32) -> i32 { if x < 0.035 { 0 } else { std.num.min(255, whole((0.10 + 0.90 * x) * 16.0) * 16) } }
+
+// ------------------------------------------------------------------ effects by hand, for the test page
+pub const TESTS: [str; 8] = ["Brake stiff", "Accelerator stiff", "Both, light to hard", "Brake pulse", "Both with a click", "Heavy motor", "Light motor", "Both motors, full"]
+priv fn over(k: i32, s: f32) -> bool { k < 0 || s < 0.0 || s > (if k == 2 { 6.0 } else { 3.0 }) }
+/// Effect number k after s seconds, nothing when it is over.
+pub fn try_out(k: i32, s: f32) -> Out {
+    let o = Out {}
+    if over(k, s) { return o }
+    match k {
+        0 => { o.brake = RESIST
+            o.brake_z = [8; 10] }
+        1 => { o.gas = RESIST
+            o.gas_z = [8; 10] }
+        2 => { let a = std.num.min(8, 1 + (s / 6.0 * 8.0).to_i32())
+            o.gas = RESIST
+            o.brake = RESIST
+            o.gas_z = [a; 10]
+            o.brake_z = [a; 10] }
+        3 => { o.brake = PULSE
+            o.brake_amp = 8
+            o.brake_hz = 12 }
+        4 => { o.gas = CLICK
+            o.brake = CLICK
+            o.gas_amp = 8
+            o.brake_amp = 8 }
+        5 => { o.heavy = 255 }
+        6 => { o.light = 255 }
+        _ => { o.heavy = 255
+            o.light = 255 }
+    }
+    o
+}
+/// The page: a press on effect i starts it, or stops it when it runs.
+pub fn Feel.press(mut f: Feel, i: i32) { f.run = if f.run == i { -1 } else { i }
+    f.run_t = 0.0 }
+/// The page, once a picture: only the effect that is being tried.
+pub fn Feel.page(mut f: Feel, dt: f32) {
+    if f.run < 0 { f.out = Out {}
+        return }
+    f.run_t += dt
+    f.out = try_out(f.run, f.run_t)
+    if over(f.run, f.run_t) { f.run = -1 }
+}

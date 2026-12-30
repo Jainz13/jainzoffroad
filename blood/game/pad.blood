@@ -1,0 +1,302 @@
+/// A game controller: what its sticks, triggers and buttons do now, and which button does what in the game.
+/// Knows nothing of Android: the shell hands over its numbers, tests make input up. Buttons are named by their
+/// place on a PlayStation pad; A B X Y of other pads sit in the same places.
+namespace pad
+
+pub const CROSS: i32 = 0
+pub const CIRCLE: i32 = 1
+pub const SQUARE: i32 = 2
+pub const TRIANGLE: i32 = 3
+pub const L1: i32 = 4
+pub const R1: i32 = 5
+pub const L2: i32 = 6
+pub const R2: i32 = 7
+pub const CREATE: i32 = 8
+pub const OPTIONS: i32 = 9
+pub const L3: i32 = 10
+pub const R3: i32 = 11
+pub const UP: i32 = 12
+pub const DOWN: i32 = 13
+pub const LEFT: i32 = 14
+pub const RIGHT: i32 = 15
+pub const TOUCH: i32 = 16
+pub const BUTTONS: u64 = 17
+/// What a button can do. 8 and 9 were the gears, which the pedals change by themselves now: the numbers stay free, so that saved buttons keep their meaning.
+pub const GAS: i32 = 0
+pub const BRAKE: i32 = 1
+pub const ACT: i32 = 2
+pub const HAND: i32 = 3
+pub const WINCH: i32 = 4
+pub const OUT: i32 = 5
+pub const CAM: i32 = 6
+pub const VIEW: i32 = 7
+pub const LOW: i32 = 10
+pub const DIFFS: i32 = 11
+pub const LAMPS: i32 = 12
+pub const CRUISE: i32 = 13
+pub const AUTO: i32 = 14
+pub const MAP: i32 = 15
+pub const MENU: i32 = 16
+pub const JOBS: i32 = 17
+pub const TRAILER: i32 = 18
+pub const RECOVER: i32 = 19
+pub const ACTIONS: i32 = 20
+pub const NAME: [str; 20] = ["Gas", "Brake and reverse", "Job, load, hook up", "Handbrake", "Winch", "Let rope out", "Camera", "Look ahead", "", "", "2H, 4H, 4L", "Lock diffs", "Lights", "Cruise", "Auto drive", "Map", "Menu", "Job list", "Trailer off", "Recover here"]
+pub const STANDARD: [i32; 17] = [ACT, JOBS, WINCH, CAM, HAND, LAMPS, BRAKE, GAS, MAP, MENU, OUT, VIEW, LOW, TRAILER, CRUISE, DIFFS, AUTO]
+const OLD: [i32; 17] = [ACT, HAND, WINCH, CAM, 8, 9, BRAKE, GAS, MAP, MENU, OUT, VIEW, LOW, LAMPS, CRUISE, DIFFS, AUTO]
+pub const FEEL: [str; 3] = ["Calm", "Medium", "Quick"]
+/// The actions in the order they are shown.
+pub const SHOWN: [i32; 18] = [GAS, BRAKE, HAND, LAMPS, WINCH, OUT, ACT, JOBS, TRAILER, LOW, DIFFS, CRUISE, AUTO, CAM, VIEW, MAP, MENU, RECOVER]
+
+// numbers of axes, as Android has them
+const AX: u64 = 0
+const AY: u64 = 1
+const AZ: u64 = 11
+const ARX: u64 = 12
+const ARY: u64 = 13
+const ARZ: u64 = 14
+const HX: u64 = 15
+const HY: u64 = 16
+const ALT: u64 = 17
+const ART: u64 = 18
+const AGAS: u64 = 22
+const ABRAKE: u64 = 23
+pub const AXES: u64 = 24
+/// no second axis for a trigger
+const NONE: u64 = 99
+
+pub struct Pad {
+    /// action of each button, -1 for none; and how quick the steering is
+    pub map: [i32; 17] = STANDARD, pub feel: i32 = 1
+    there: bool = false, sony: bool = false, raw_hid: bool = false, raw_kernel: bool = false, pub name: str = ""
+    has: [bool; 24] = [false; 24], min: [f32; 24] = [0.0; 24], max: [f32; 24] = [0.0; 24], flat: [f32; 24] = [0.0; 24], val: [f32; 24] = [0.0; 24], rest: [bool; 24] = [false; 24]
+    rx: u64 = 0, ry: u64 = 0, lt: [u64; 2] = [99, 99], rt: [u64; 2] = [99, 99]
+    // as the events left it
+    keys: u32 = 0, hats: u32 = 0, pend: u32 = 0, lx: f32 = 0.0, ly: f32 = 0.0, qx: f32 = 0.0, qy: f32 = 0.0, l2: f32 = 0.0, r2: f32 = 0.0, touched: bool = false, news: i32 = 0
+    /// now: sticks -1 to 1, right and down are positive. down, hit, up are bits by button: held, just pressed, just let go
+    pub x: f32 = 0.0, pub y: f32 = 0.0, pub right_x: f32 = 0.0, pub right_y: f32 = 0.0, pub left: f32 = 0.0, pub right: f32 = 0.0, pub down: u32 = 0, pub hit: u32 = 0, pub up: u32 = 0
+    long: [f32; 17] = [0.0; 17]
+}
+pub fn bit(b: i32) -> u32 { 1 << b.to_u32() }
+
+// ------------------------------------------------------------------ what the device is
+/// Before `connect`: forget the last pad's axes.
+pub fn Pad.clear_ranges(mut p: Pad) { p.has = [false; 24] }
+/// One axis the pad has.
+pub fn Pad.range(mut p: Pad, a: i32, min: f32, max: f32, flat: f32) {
+    if a < 0 || a.to_u64() >= AXES { return }
+    let i = a.to_u64()
+    p.has[i] = max > min
+    p.min[i] = min
+    p.max[i] = max
+    p.flat[i] = flat
+}
+/// A pad was plugged in or used for the first time; its axes came through `range`. key_c: it reports a third face button, as a DualSense does on phones without a key layout for it.
+pub fn Pad.connect(mut p: Pad, name: str, vendor: i32, key_c: bool) {
+    p.release()
+    p.there = true
+    p.name = name.clone()
+    let q = std.text.ascii_lower_str(name)
+    p.sony = vendor == 0x054c || q.contains("dualsense") || q.contains("dualshock") || q.contains("playstation") || q == "wireless controller"
+    p.val = [0.0; 24]
+    p.rest = [false; 24]
+    let h = p.has
+    let trig = h[ALT] && h[ART] || h[AGAS] && h[ABRAKE]
+    let all = h[AZ] && h[ARZ] && h[ARX] && h[ARY]
+    p.raw_hid = p.sony && !trig && key_c
+    p.raw_kernel = p.sony && !trig && !key_c && all
+    let z = if !trig && all { p.raw_hid } else { h[AZ] && h[ARZ] }
+    p.rx = if z { AZ } else { ARX }
+    p.ry = if z { ARZ } else { ARY }
+    if trig {
+        p.lt = if h[ALT] { [ALT, if h[ABRAKE] { ABRAKE } else { NONE }] } else { [ABRAKE, NONE] }
+        p.rt = if h[ART] { [ART, if h[AGAS] { AGAS } else { NONE }] } else { [AGAS, NONE] }
+    } else if all {
+        p.lt = [if z { ARX } else { AZ }, NONE]
+        p.rt = [if z { ARY } else { ARZ }, NONE]
+    } else {
+        p.lt = [NONE, NONE]
+        p.rt = [NONE, NONE]
+    }
+    p.news = 1
+}
+pub fn Pad.gone(mut p: Pad) { if !p.there { return }
+    p.there = false
+    p.release()
+    p.news = -1 }
+/// Let go of everything, for when the game loses the screen.
+pub fn Pad.release(mut p: Pad) {
+    p.keys = 0
+    p.hats = 0
+    p.pend = 0
+    p.lx = 0.0
+    p.ly = 0.0
+    p.qx = 0.0
+    p.qy = 0.0
+    p.l2 = 0.0
+    p.r2 = 0.0
+}
+pub fn Pad.connected(p: Pad) -> bool { p.there }
+pub fn Pad.playstation(p: Pad) -> bool { p.sony }
+/// All axes of one event, one after the other, then `axes_done`.
+pub fn Pad.axis(mut p: Pad, a: i32, v: f32) {
+    if a < 0 || a.to_u64() >= AXES { return }
+    let i = a.to_u64()
+    if !p.has[i] { return }
+    p.val[i] = v
+    if v < p.min[i] + (p.max[i] - p.min[i]) * 0.3 { p.rest[i] = true }
+}
+pub fn Pad.axes_done(mut p: Pad) {
+    p.lx = p.centred(AX)
+    p.ly = p.centred(AY)
+    p.qx = p.centred(p.rx)
+    p.qy = p.centred(p.ry)
+    let k = round(p.lx, p.ly, std.f32.max(p.flat[AX], p.flat[AY]))
+    p.lx *= k
+    p.ly *= k
+    k = round(p.qx, p.qy, if p.has[p.rx] { p.flat[p.rx] } else { 0.0 })
+    p.qx *= k
+    p.qy *= k
+    p.l2 = p.pull(p.lt)
+    p.r2 = p.pull(p.rt)
+    let h: u32 = 0
+    if p.has[HX] { h |= if p.val[HX] < -0.5 { bit(LEFT) } else if p.val[HX] > 0.5 { bit(RIGHT) } else { 0 } }
+    if p.has[HY] { h |= if p.val[HY] < -0.5 { bit(UP) } else if p.val[HY] > 0.5 { bit(DOWN) } else { 0 } }
+    p.pend |= h & ~p.hats
+    p.hats = h
+    if p.lx.abs() + p.ly.abs() + p.qx.abs() + p.qy.abs() > 0.25 || p.l2 > 0.1 || p.r2 > 0.1 || h != 0 { p.touched = true }
+}
+priv fn Pad.centred(p: Pad, a: u64) -> f32 { if p.has[a] { std.f32.max(-1.0, std.f32.min(1.0, (p.val[a] - (p.max[a] + p.min[a]) / 2.0) * 2.0 / (p.max[a] - p.min[a]))) } else { 0.0 } }
+/// A round dead zone, so that slanted directions stay exact.
+priv fn round(x: f32, y: f32, flat: f32) -> f32 {
+    let d = std.f32.max(0.07, std.f32.min(0.2, flat))
+    let l = std.f32.sqrt(x * x + y * y)
+    if l <= d { 0.0 } else { std.f32.min(1.0, (l - d) / (0.97 - d)) / l }
+}
+/// A trigger that rests at -1 tells nothing until it has been seen at rest: before the first event it reads 0, which would be half gas.
+priv fn Pad.pull(p: Pad, a: [u64; 2]) -> f32 {
+    let m: f32 = 0.0
+    for i in a { if i != NONE && (p.min[i] >= 0.0 || p.rest[i]) { m = std.f32.max(m, (p.val[i] - p.min[i]) / (p.max[i] - p.min[i])) } }
+    if m < 0.04 { 0.0 } else { std.f32.min(1.0, (m - 0.04) / 0.94) }
+}
+const RAW: [i32; 14] = [SQUARE, CROSS, CIRCLE, TRIANGLE, L1, R1, L2, R2, CREATE, OPTIONS, TOUCH, -1, R3, L3]
+const LAID: [i32; 14] = [CROSS, CIRCLE, -1, SQUARE, TRIANGLE, -1, L1, R1, L2, R2, L3, R3, OPTIONS, CREATE]
+/// Which button an Android key is on this pad, -1 when it isn't one.
+pub fn Pad.button(p: Pad, k: i32) -> i32 {
+    match k { 19 => return UP, 20 => return DOWN, 21 => return LEFT, 22 => return RIGHT, 23 => return CROSS, 4 => return CREATE, 82 => return OPTIONS, 188 => return TOUCH, _ => {} }
+    if k < 96 || k > 109 { return -1 }
+    let i = (k - 96).to_u64()
+    if p.raw_hid { return RAW[i] }
+    if p.raw_kernel && (k == 99 || k == 100) { return if k == 99 { TRIANGLE } else { SQUARE } }
+    LAID[i]
+}
+/// True when the key belongs to the game.
+pub fn Pad.key(mut p: Pad, k: i32, down: bool) -> bool {
+    let b = p.button(k)
+    if b < 0 { return false }
+    p.press(b, down)
+    true
+}
+pub fn Pad.press(mut p: Pad, b: i32, down: bool) {
+    let m = bit(b)
+    if down { if p.keys & m == 0 { p.pend |= m }
+        p.keys |= m
+        p.touched = true } else { p.keys &= ~m }
+}
+/// A click of the touch pad that is already over.
+pub fn Pad.click(mut p: Pad) { p.pend |= bit(TOUCH)
+    p.touched = true }
+
+// ------------------------------------------------------------------ now
+/// Once a picture. Returns 1 when the pad was just plugged in, -1 when it went away, else 0.
+pub fn Pad.poll(mut p: Pad, dt: f32) -> i32 {
+    p.x = p.lx
+    p.y = p.ly
+    p.right_x = p.qx
+    p.right_y = p.qy
+    p.left = if p.lt[0] != NONE { p.l2 } else if p.keys & bit(L2) != 0 { 1.0 } else { 0.0 }
+    p.right = if p.rt[0] != NONE { p.r2 } else if p.keys & bit(R2) != 0 { 1.0 } else { 0.0 }
+    let trig: u32 = 0
+    if p.left > (if p.down & bit(L2) != 0 { 0.3 } else { 0.5 }) { trig |= bit(L2) }
+    if p.right > (if p.down & bit(R2) != 0 { 0.3 } else { 0.5 }) { trig |= bit(R2) }
+    let both = bit(L2) | bit(R2)
+    let now = ((p.keys | p.hats) & ~both) | trig
+    let old = p.down
+    p.hit = (p.pend & ~both) | (now & ~old)
+    p.up = (old & ~now) | (p.hit & ~now)
+    p.down = now
+    p.pend = 0
+    for i in 0..BUTTONS { let m: u32 = 1 << i.to_u32()
+        p.long[i] = if now & m != 0 { p.long[i] + dt } else if p.up & m != 0 { p.long[i] } else { 0.0 } }
+    let n = p.news
+    p.news = 0
+    n
+}
+/// Was anything touched since the last time this was asked.
+pub fn Pad.used(mut p: Pad) -> bool { let u = p.touched
+    p.touched = false
+    u }
+/// How many seconds a button has been held, or was held when it was just let go.
+pub fn Pad.held(p: Pad, b: i32) -> f32 { if b < 0 { 0.0 } else { p.long[b.to_u64()] } }
+
+// ------------------------------------------------------------------ actions
+/// The button of an action, -1 when it has none.
+pub fn Pad.button_of(p: Pad, a: i32) -> i32 { for i in 0..BUTTONS { if p.map[i] == a { return i.to_i32() } }
+    -1 }
+priv fn Pad.any(p: Pad, bits: u32, a: i32) -> bool { let b = p.button_of(a)
+    b >= 0 && bits & bit(b) != 0 }
+/// Just pressed, just let go, held.
+pub fn Pad.did(p: Pad, a: i32) -> bool { p.any(p.hit, a) }
+pub fn Pad.let_go(p: Pad, a: i32) -> bool { p.any(p.up, a) }
+pub fn Pad.does(p: Pad, a: i32) -> bool { p.any(p.down, a) }
+/// How far a pedal is pressed: exact on a trigger, all or nothing on a button.
+pub fn Pad.pedal(p: Pad, a: i32) -> f32 { let b = p.button_of(a)
+    if b < 0 { 0.0 } else if b == L2 { p.left } else if b == R2 { p.right } else if p.down & bit(b) != 0 { 1.0 } else { 0.0 } }
+/// Gives an action a new button; the two swap. Refuses to leave gas, brake or menu without one.
+pub fn Pad.bind(mut p: Pad, a: i32, b: i32) -> bool {
+    let old = p.button_of(a)
+    let was = p.map[b.to_u64()]
+    if old == b { return true }
+    if old < 0 && (was == GAS || was == BRAKE || was == MENU) { return false }
+    p.map[b.to_u64()] = a
+    if old >= 0 { p.map[old.to_u64()] = was }
+    true
+}
+pub fn Pad.standard(mut p: Pad) { p.map = STANDARD
+    p.feel = 1 }
+/// For the saved settings.
+pub fn Pad.store(p: Pad) -> str { let s = ""
+    for i in p.map { s.push("$i ") }
+    s.push("${p.feel}")
+    s }
+/// Takes back what store() gave; anything odd means the standard.
+pub fn Pad.restore(mut p: Pad, s: str) {
+    let q = s.trim().split(" ")
+    if q.len() != BUTTONS + 1 { return }
+    let n: [i32; 18] = [0; 18]
+    for i in 0..18 { let v = std.num.parse_i64(q[i]) catch { std.Malformed { .. } => return, std.Overflow { .. } => return }
+        if v < -100 || v > 100 { return }
+        n[i] = v.to_i32() }
+    let seen: u32 = 0
+    let m: [i32; 17] = [0; 17]
+    for i in 0..BUTTONS { m[i] = n[i]
+        if m[i] >= ACTIONS || (m[i] >= 0 && seen & bit(m[i]) != 0) { return }
+        if m[i] >= 0 { seen |= bit(m[i]) } }
+    let need = bit(GAS) | bit(BRAKE) | bit(MENU)
+    if seen & need != need { return }
+    let old = true
+    for i in 0..BUTTONS { if m[i] != OLD[i] { old = false } }
+    if old { m = STANDARD }
+    for i in 0..BUTTONS { if m[i] == 8 || m[i] == 9 {
+        m[i] = if seen & bit(JOBS) == 0 { JOBS } else if seen & bit(TRAILER) == 0 { TRAILER } else { -1 }
+        if m[i] >= 0 { seen |= bit(m[i]) } } }
+    p.map = m
+    p.feel = std.num.clamp(n[17], 0, 2)
+}
+/// The wheels: fine near the middle, finer still at speed, full lock at the end of the stick. Metres a second.
+pub fn Pad.steer(p: Pad, speed: f32) -> f32 { curve(p.x, p.feel, speed) }
+pub fn curve(x: f32, feel: i32, speed: f32) -> f32 {
+    let a = x.abs()
+    let fine = (if feel == 0 { 0.62 } else if feel == 1 { 0.42 } else { 0.15 }) + 0.25 * std.f32.min(1.0, speed.abs() / 25.0)
+    (if x > 0.0 { 1.0 } else if x < 0.0 { -1.0 } else { 0.0 }) * a * (1.0 - fine + fine * a * a)
+}

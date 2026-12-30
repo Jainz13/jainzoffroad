@@ -1,0 +1,108 @@
+/// The message a PS5 controller takes over Bluetooth to stiffen its triggers and shake: output report 0x31, 78 bytes.
+/// Layout as in the Linux driver hid-playstation (struct dualsense_output_report_bt) and the public DualSense notes:
+/// number, order count, tag, 47 bytes of settings, 24 empty, checksum.
+/// What one trigger does is eleven bytes, of which only eight are ever used, so it travels in one number (`Trig`).
+namespace padreport
+
+pub const SIZE: u64 = 78
+const AT: u64 = 3
+const RIGHT: u64 = 13
+const LEFT: u64 = 24
+const OFF: u64 = 0x05
+const RESIST: u64 = 0x21
+const CLICK: u64 = 0x25
+const SHAKE: u64 = 0x26
+/// "Leave that trigger as it is", for `build`.
+pub const KEEP: u64 = 0
+
+/// One trigger: byte 0 the kind, 1 and 2 the zones, 3 to 6 the strengths, and in the top byte what goes to byte 9.
+pub fn off() -> u64 { OFF }
+/// Push back with a strength of 0 to 8 at each tenth of the way down.
+pub fn resist(ten: [i32; 10]) -> u64 { zones(RESIST, ten) }
+priv fn from_on(from: i32, strength: i32) -> [i32; 10] { let t: [i32; 10] = [0; 10]
+    for i in 0..10 { if i.to_i32() >= from { t[i] = strength } }
+    t }
+/// The same push from a point (0..9) to the end.
+pub fn resist_from(from: i32, strength: i32) -> u64 { resist(from_on(from, strength)) }
+/// Stiff between two points, then it gives way: from 2..7, to above it and at most 8, strength 1..8.
+pub fn click(from: i32, to: i32, strength: i32) -> u64 {
+    if strength < 1 { return OFF }
+    let a = std.num.clamp(from, 2, 7)
+    let b = std.num.clamp(to, a + 1, 8)
+    let z: u64 = (1 << a.to_u64()) | (1 << b.to_u64())
+    CLICK | z << 8 | (std.num.min(8, strength) - 1).to_u64() << 24
+}
+/// Beats against the finger from a point down, strength 1..8, beats a second 1..255.
+pub fn shake(from: i32, strength: i32, hz: i32) -> u64 {
+    if strength < 1 || hz < 1 { return OFF }
+    zones(SHAKE, from_on(from, strength)) | std.num.min(255, hz).to_u64() << 56
+}
+priv fn zones(kind: u64, ten: [i32; 10]) -> u64 {
+    let on: u64 = 0
+    let f: u64 = 0
+    for i in 0..10 { let s = std.num.clamp(ten[i], 0, 8)
+        if s > 0 { on |= 1 << i
+            f |= (s - 1).to_u64() << (3 * i) } }
+    if on == 0 { return OFF }
+    kind | on << 8 | f << 24
+}
+
+/// right and left as made above, or KEEP; heavy and light are the motors 0..255, or -1 to leave both to Android; rgb is the light bar, or -1 to leave it.
+pub fn build(seq: i32, right: u64, left: u64, heavy: i32, light: i32, rgb: i32) -> [u8; 78] {
+    let b: [u8; 78] = [0; 78]
+    b[0] = 0x31
+    b[1] = ((seq & 15) << 4).to_u8()
+    b[2] = 0x10
+    let use_: u8 = 0
+    if heavy >= 0 && light >= 0 { use_ |= 3
+        // the older of two ways to shake: every pad knows it and it is the stronger one
+        b[AT + 2] = std.num.min(255, light).to_u8()
+        b[AT + 3] = std.num.min(255, heavy).to_u8() }
+    if right != KEEP { use_ |= 4
+        put(mut b, RIGHT, right) }
+    if left != KEEP { use_ |= 8
+        put(mut b, LEFT, left) }
+    b[AT] = use_
+    if rgb >= 0 { b[AT + 1] = 4
+        b[AT + 44] = (rgb >> 16 & 255).to_u8()
+        b[AT + 45] = (rgb >> 8 & 255).to_u8()
+        b[AT + 46] = (rgb & 255).to_u8() }
+    let c = crc(b, SIZE - 4)
+    for i in 0..4 { b[SIZE - 4 + i] = (c >> (8 * i.to_u32()) & 255).to_u8() }
+    b
+}
+priv fn put(mut b: [u8; 78], at: u64, t: u64) {
+    for i in 0..7 { b[at + i] = (t >> (8 * i) & 255).to_u8() }
+    b[at + 9] = (t >> 56 & 255).to_u8()
+}
+/// Checksum over the Bluetooth header 0xA2, which Android puts in front, and the first n bytes.
+pub fn crc(b: [u8], n: u64) -> u32 {
+    let c = turn(0xffffffff ^ 0xA2)
+    for i in 0..n { c = turn(c ^ b[i].to_u32()) }
+    ~c
+}
+priv fn turn(c0: u32) -> u32 { let c = c0
+    for _ in 0..8 { c = (c >> 1) ^ (if c & 1 != 0 { 0xEDB88320 } else { 0 }) }
+    c }
+/// The way Android's Bluetooth service wants the bytes: two letters each, no gaps.
+pub fn hex(b: [u8; 78]) -> [u8; 156] {
+    let h: [u8; 156] = [0; 156]
+    for i in 0..SIZE { h[i * 2] = letter(b[i] >> 4)
+        h[i * 2 + 1] = letter(b[i] & 15) }
+    h
+}
+priv fn letter(n: u8) -> u8 { if n < 10 { n + 48 } else { n + 87 } }
+
+/// Writes a report as letters into an open pipe, for the shell to read. 156 when all went through.
+@export("Java_com_jainz_blood_Native_report")
+pub fn report(env: u64, cls: u64, fd: i32, seq: i32, gas: u64, brake: u64, heavy: i32, light: i32) -> i32 {
+    let _ = env ^ cls
+    let h = hex(build(seq, gas, brake, heavy, light, -1))
+    provide { sys.C } { sys.C.write(fd, h, 156).to_i32() }
+}
+
+test "the bytes of a report" {
+    assert text(build(0, off(), off(), -1, -1, -1)) == "3100100c000000000000000000050000000000000000000005000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000e6958432"
+    assert text(build(15, resist([1, 2, 3, 4, 5, 6, 7, 8, 8, 8]), shake(1, 8, 18), 128, 255, -1)) == "31f0100f00ff8000000000000021ff0388c6fa3f0000000026fe03f8ffff3f00001200000000000000000000000000000000000000000000000000000000000000000000000000000000a04aa15f"
+}
+pub fn text(b: [u8; 78]) -> str { std.text.from_utf8_slice(hex(b)) ?? "" }
