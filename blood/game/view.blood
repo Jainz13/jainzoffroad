@@ -569,6 +569,7 @@ priv fn View.falling(mut v: View, sc: Scene, n: i32, rain: f32, amount: f32, vel
     v.flake.f("uAmt", amount)
     gl.Gl.bind_vertex_array(v.flake_vao)
     gl.Gl.draw_arrays_instanced(gl.TRIANGLE_STRIP, 0, 4, n)
+    v.air.draws += 1
     gl.Gl.depth_mask(true)
     gl.Gl.disable(gl.BLEND)
     gl.Gl.color_mask(true, true, true, true)

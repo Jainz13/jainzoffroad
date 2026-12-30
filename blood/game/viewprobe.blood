@@ -32,6 +32,9 @@ priv fn make(fd: i32, tape: i32, log: i32) -> Sight needs { gl.Gl, sys.C, std.sy
     let v = view.View.new(pack, w, q, log)?
     gl.Gl.finish()
     let t2 = std.sys.Clock.now()
+    let all = places.Places.new(mut w)
+    v.put_places(all)
+    v.letters(ui.Ui.new(pack)?)
     if t[53] > 0.5 {
         v.put(props.Prop { model: "tent", at: near(w, t, 18.0, -3.0), yaw: 0.4, far: 400.0, snow: true })
         v.put(props.Prop { model: "container", at: near(w, t, 24.0, 4.0), yaw: 1.0, far: 400.0, snow: true })
@@ -89,7 +92,7 @@ pub fn test_view_draw(env: u64, cls: u64, game: u64, w: i32, h: i32, n: i32, for
                 g.v.draw(mut g.w, g.cars, g.sc, w, h)
                 worst = std.num.max(worst, std.sys.Clock.now() - one) }
             let t1 = std.sys.Clock.now()
-            if n > 0 { sys.log(g.log, "$n frames, ${(t1 - t0) / 1000 / n.to_u64()} us each, longest ${worst / 1000} us, draws ${g.v.draws} tris ${g.v.tris}") }
+            if n > 0 { sys.log(g.log, "$n frames, ${(t1 - t0) / 1000 / n.to_u64()} us each, longest ${worst / 1000} us, by the road ${g.v.by_road()[0]} and ${g.v.by_road()[1]}, draws ${g.v.draws} tris ${g.v.tris}") }
             1
         } ?? 0
     }
