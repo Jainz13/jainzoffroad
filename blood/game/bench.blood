@@ -1,19 +1,80 @@
-/// The same drives as bench/Drive.java, for comparing the two and timing them. Built on its own, see bench/run.sh.
+/// The same drives as bench/Drive.java, for comparing the two and timing them. A program of its own, see bench/run.sh:
+/// WORLD.BIN ROCKS.BIN DRIVES.TXT ROUNDS [keep]
 namespace bench
 
-priv const PLACES: [[f32; 3]; 3] = [[4096.0, 4096.0, 0.5], [4096.0, 4096.0, 0.5], [4096.0, 4096.0, 0.5]]
+priv const STEPS: u64 = 14400
 
+priv struct Plan { name: str, cx: f32 = 0.0, cz: f32 = 0.0, x: f32 = 0.0, z: f32 = 0.0, yaw: f32 = 0.0, c: Vec<f32> = [] }
+
+priv fn num(t: str) -> f32 { (std.num.parse_f64(t) ?? 0.0).to_f32() }
+priv fn plans(text: str) -> Vec<Plan> {
+    let l: Vec<Plan> = []
+    for line in text.lines() {
+        let a = line.trim().split(" ")
+        if a.len() == 6 { l.push(Plan { name: a[0].clone(), cx: num(a[1]), cz: num(a[2]), x: num(a[3]), z: num(a[4]), yaw: num(a[5]) }) }
+        else if a.len() == 3 { let k = l.len() - 1
+            for q in a { l[k].c.push(num(q)) } }
+    }
+    l
+}
+priv fn down(mut w: world.World, p: Plan) -> veh.Vehicle {
+    let v = veh.Vehicle.new(spec.own())
+    v.drive = veh.H4
+    v.place(mut w, p.x, p.z, p.yaw)
+    for _ in 0..240 { v.step(mut w) }
+    v
+}
+@inline(always)
+priv fn set(mut v: veh.Vehicle, c: [f32], i: u64) {
+    let k = i / 24 * 3
+    v.throttle = c[k]
+    v.brake = c[k + 1]
+    v.steer_in = c[k + 2]
+}
+@inline(never)
+priv fn drive(mut v: veh.Vehicle, mut w: world.World, c: [f32], from: u64, to: u64) {
+    for i in from..to { set(mut v, c, i)
+        v.step(mut w) }
+}
+priv fn say(p: Plan, v: veh.Vehicle, t: u64) -> str {
+    "P ${p.name} $t ${v.p[0]} ${v.p[1]} ${v.p[2]} ${v.speed()} ${v.rpm} ${v.gear} ${v.damage} ${(v.sink[0] + v.sink[1] + v.sink[2] + v.sink[3]) / 4.0}\n"
+}
 pub fn main() -> u8 {
     provide { std.sys.Host } {
-        let a = std.os.args()
-        if a.len() < 1 { return 2 }
         try {
-            let specs = spec.all()
-            let o: std.bytes.Bytes = std.bytes.Bytes.new()
-            for s in specs { o.push_str("${s.id} ${s.mass} ${s.kf} ${s.redline} ${s.fuel_l} ${s.pts.len()}\n") }
-            std.sys.Stdio.write_out(o.view_of())?
-        } catch { _ => return 1 }
-        let _ = PLACES[0][0]
+            let a = std.os.args()
+            if a.len() < 4 { std.sys.Stdio.eprintln("bench WORLD ROCKS DRIVES ROUNDS [keep]")
+                return 2 }
+            let l = land.Land.load(std.sys.Fs.read(a[0])?, std.sys.Fs.read(a[1])?)?
+            let w = world.World.new(move l)
+            let rounds = std.num.parse_u64(a[3])?
+            let keep = a.len() > 4
+            for p in plans(std.sys.Fs.read_text(a[2])?) {
+                w.centre(p.cx, p.cz, true)
+                w.wipe()
+                for r in 0..rounds {
+                    if !keep { w.wipe() }
+                    let v = down(mut w, p)
+                    if r == 0 {
+                        std.sys.Stdio.write_out(say(p, v, 0))?
+                        for k in 0..60 { drive(mut v, mut w, p.c, k * 240, k * 240 + 240)
+                            std.sys.Stdio.write_out(say(p, v, k + 1))? }
+                    } else {
+                        let heap = std.perf.heap_allocs()
+                        let t = std.perf.now_ns()
+                        drive(mut v, mut w, p.c, 0, STEPS)
+                        let ns = (std.perf.now_ns() - t).to_f64() / STEPS.to_f64()
+                        std.sys.Stdio.write_out("T ${p.name} $r $ns ${std.perf.heap_allocs() - heap}\n")?
+                    }
+                    w.changed.clear()
+                }
+            }
+        } catch {
+            sys.Stop { what } => { std.sys.Stdio.eprintln(what)
+                return 1 }
+            _ => { std.sys.Stdio.eprintln("failed")
+                return 1 }
+        }
     }
     0
 }
