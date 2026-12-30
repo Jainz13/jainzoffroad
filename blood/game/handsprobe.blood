@@ -162,3 +162,37 @@ fn piece(mut h: sound.Heard, k: i32, i: i32, mut v: veh.Vehicle, rec: [u8], per:
             h.mud = if i > 250 { 1.0 } else { 0.0 }
             if i % 100 == 50 { h.hit = t / 500.0 } } }
 }
+
+/// For ../check/pad.py: one number of the game by its place in this list, and `testStand`, which puts the car beside the nearest tree.
+@export("Java_com_jainz_blood_Native_testPad")
+pub fn look(env: u64, cls: u64, game: u64, what: i32, i: i32) -> f32 { let _ = env ^ cls
+    std.hot.try_with_box<app.Game, f32>(game) { g => if g.play.len() == 0 { return -1.0 }
+        let p = g.play[0]
+        let v = p.sim.cars[0]
+        match what { 0 => p.state.to_f32(), 1 => p.set.car.to_f32(), 2 => { let n: i32 = 0
+                for l in p.shop.level[p.set.car.to_u64()] { n += l }
+                n.to_f32() }
+            3 => yes(p.jobs.has), 4 => yes(p.map.waypoint()), 5 => v.p[0], 6 => v.p[2], 7 => p.steer, 8 => v.gear_mode.to_f32(), 9 => yes(v.lockers), 10 => yes(p.hand)
+            11 => p.cam_mode.to_f32(), 12 => p.off_yaw, 13 => v.drive.to_f32(), 14 => yes(p.hands.on), 15 => v.speed(), 16 => yes(!p.lamps || p.bar), 17 => p.page.tab.to_f32()
+            18 => p.pad.button_of(i).to_f32(), 19 => yes(v.winch_on), 20 => yes(p.hands.pull), 21 => yes(p.auto.auto), 22 => p.pad.feel.to_f32()
+            23 => p.hands.focus.mid_x(), 24 => p.hands.focus.mid_y(), 25 => (p.feel.out.heavy + p.feel.out.light).to_f32(), _ => p.sound.now.rpm } } ?? -1.0 }
+fn yes(b: bool) -> f32 { if b { 1.0 } else { 0.0 } }
+@export("Java_com_jainz_blood_Native_testStand")
+pub fn stand(env: u64, cls: u64, game: u64, money: i32) { let _ = env ^ cls
+    let _ = std.hot.try_with_box_mut<app.Game, bool>(game) { mut g => for p in mut g.play {
+            if money > 0 { p.jobs.cash = money
+                p.jobs.free = true
+                continue }
+            let c = p.sim.cars[0].p
+            let best: f32 = 1.0e9
+            let (x, z) = (c[0], c[2])
+            let (a, b) = ((c[0] / 8.0).to_i32(), (c[2] / 8.0).to_i32())
+            for j in b - 30..b + 31 { for i in a - 30..a + 31 { for t in p.w.trees_in(i, j) { let n = t.to_u64()
+                if p.w.tree_radius(n) <= 0.0 { continue }
+                let d = std.f32.hypot(p.w.trees[n] - c[0], p.w.trees[n + 1] - c[2])
+                if d > 8.0 && d < best { best = d
+                    x = p.w.trees[n]
+                    z = p.w.trees[n + 1] } } } }
+            p.sim.cars[0].place(mut p.w, x, z - 7.0, 0.0)
+        }
+        true } }

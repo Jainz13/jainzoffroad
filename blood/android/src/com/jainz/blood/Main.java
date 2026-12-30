@@ -59,6 +59,8 @@ public final class Main extends Activity implements GLSurfaceView.Renderer, Chor
     @Override public void onWindowFocusChanged(boolean on) { super.onWindowFocusChanged(on); if (on) { full(); screen.focus(); } }
     @Override public void onConfigurationChanged(android.content.res.Configuration c) { super.onConfigurationChanged(c); screen.changed(); }
     // a game controller comes before everything else, see PadInput
+    /** Android's way back closes a page; in the garage it closes the game */
+    @Override public void onBackPressed() { view.queueEvent(new Runnable() { public void run() { if (up && Native.back(game) == 0) return; runOnUiThread(new Runnable() { public void run() { finish(); } }); } }); }
     @Override public boolean dispatchKeyEvent(KeyEvent e) { screen.used(); return pads != null && pads.key(e) || super.dispatchKeyEvent(e); }
     @Override public boolean dispatchGenericMotionEvent(MotionEvent e) { return pads != null && pads.motion(e) || super.dispatchGenericMotionEvent(e); }
     @Override public boolean dispatchTouchEvent(MotionEvent e) { screen.used(); return pads != null && pads.touchPad(e) || super.dispatchTouchEvent(e); }
