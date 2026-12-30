@@ -1,0 +1,254 @@
+/// Thin helpers over OpenGL ES 3: programs, pictures, places to draw into and shapes.
+namespace glx
+
+pub fn gen_buffer() -> u32 needs { gl.Gl } { let id: [u32; 1] = [0]
+    gl.Gl.gen_buffers(1, mut id)
+    id[0] }
+pub fn gen_texture() -> u32 needs { gl.Gl } { let id: [u32; 1] = [0]
+    gl.Gl.gen_textures(1, mut id)
+    id[0] }
+pub fn gen_framebuffer() -> u32 needs { gl.Gl } { let id: [u32; 1] = [0]
+    gl.Gl.gen_framebuffers(1, mut id)
+    id[0] }
+pub fn gen_vao() -> u32 needs { gl.Gl } { let id: [u32; 1] = [0]
+    gl.Gl.gen_vertex_arrays(1, mut id)
+    id[0] }
+pub fn delete_texture(id: u32) needs { gl.Gl } { if id != 0 { gl.Gl.delete_textures(1, [id]) } }
+pub fn delete_buffer(id: u32) needs { gl.Gl } { if id != 0 { gl.Gl.delete_buffers(1, [id]) } }
+
+/// Forget old errors. A phone that lost its graphics repeats one for ever, so only twenty.
+pub fn calm() needs { gl.Gl } {
+    for _i in 0..20 { if gl.Gl.get_error() == 0 { return } }
+}
+
+// ---------------------------------------------------------------- programs
+
+/// A program and where its inputs are. Ask with a name; a name the shader never reads is skipped.
+pub struct Prog { pub id: u32, pub name: str, vs: u32, fs: u32, at: Map<str, i32>, ready: bool }
+
+/// Textures of different kinds may never share a slot, even ones a program declares and does not
+/// read: phones refuse to draw then. Every picture the shaders know has its place here.
+const SLOTS: [(str, i32); 18] = [("uSky", 0), ("uShadow0", 1), ("uShadow1", 2), ("uNoise", 3), ("uWin", 4), ("uFar", 13), ("uGA", 10), ("uGN", 11), ("uBr", 5), ("uImp", 5), ("uDepth", 5), ("uHgt", 5), ("uHgtF", 7), ("uFine", 6), ("uWL", 8), ("uLug", 9), ("uRefl", 12), ("uBd", 14)]
+
+priv fn shader(kind: u32, src: str) -> u32 needs { gl.Gl } {
+    let id = gl.Gl.create_shader(kind)
+    provide { std.mem.Arena } {
+        let c = std.ffi.CStr.from_str(src) catch { std.Malformed { .. } => c"" }
+        let p: [u64; 1] = [c.as_ptr()]
+        gl.Gl.shader_source(id, 1, mut p, 0)
+    }
+    gl.Gl.compile_shader(id)
+    id
+}
+
+/// Sends a program on its way. Phones build several side by side, so `check` asks only later.
+/// `defs` holds words to define; one that starts with + is a file to put in front of the pixel part.
+pub fn Prog.new(pack: sys.Pack, name: str, vert: str, frag: str, common: bool, defs: [str]) -> Prog needs { gl.Gl, sys.C } fails { sys.Stop } {
+    let head = "#version 300 es\n"
+    let extra = ""
+    for d in defs {
+        if d.starts_with("+") { extra.push(pack.text("sh/${d[1..d.len()]}")?) } else { head.push("#define $d 1\n") }
+    }
+    head.push("precision highp float;precision highp int;precision highp sampler2D;\n")
+    let v = head.clone()
+    v.push(pack.text("sh/$vert")?)
+    let f = move head
+    if common { f.push(pack.text("sh/common.glsl")?) }
+    f.push(extra)
+    f.push(pack.text("sh/$frag")?)
+    let vs = shader(gl.VERTEX_SHADER, v)
+    let fs = shader(gl.FRAGMENT_SHADER, f)
+    let id = gl.Gl.create_program()
+    gl.Gl.attach_shader(id, vs)
+    gl.Gl.attach_shader(id, fs)
+    gl.Gl.link_program(id)
+    Prog { id, name: name.clone(), vs, fs, at: Map.new(), ready: false }
+}
+
+priv fn words(b: [u8], n: i32) -> str { std.text.from_utf8_slice(b[0..std.num.min(std.num.max(n, 0).to_u64(), b.len())]) ?? "?" }
+
+/// Waits for the program, and finds all its inputs.
+pub fn Prog.check(mut p: Prog) needs { gl.Gl } fails { sys.Stop } {
+    if p.ready { return }
+    let text: Vec<u8> = Vec.filled(4096, 0)
+    let n: i32 = 0
+    let ok: i32 = 0
+    for s in [p.vs, p.fs] {
+        gl.Gl.get_shaderiv(s, gl.COMPILE_STATUS, mut ok)
+        if ok == 0 {
+            gl.Gl.get_shader_info_log(s, 4096, mut n, mut text)
+            fail sys.Stop { what: "shader ${p.name}: ${words(text, n)}" }
+        }
+    }
+    gl.Gl.get_programiv(p.id, gl.LINK_STATUS, mut ok)
+    if ok == 0 {
+        gl.Gl.get_program_info_log(p.id, 4096, mut n, mut text)
+        fail sys.Stop { what: "link ${p.name}: ${words(text, n)}" }
+    }
+    gl.Gl.delete_shader(p.vs)
+    gl.Gl.delete_shader(p.fs)
+    let count: i32 = 0
+    gl.Gl.get_programiv(p.id, gl.ACTIVE_UNIFORMS, mut count)
+    for i in 0..count.to_u32() {
+        let size: i32 = 0
+        let kind: u32 = 0
+        gl.Gl.get_active_uniform(p.id, i, 256, mut n, mut size, mut kind, mut text)
+        let name = words(text, n)
+        if name.ends_with("[0]") {
+            let stem = name[0..name.len() - 3].clone()
+            p.at.insert(stem.clone(), find(p.id, name))
+            for k in 0..size { let one = "$stem[$k]"
+                let l = find(p.id, one)
+                p.at.insert(move one, l) }
+        } else { let l = find(p.id, name)
+            p.at.insert(move name, l) }
+    }
+    p.ready = true
+    gl.Gl.use_program(p.id)
+    for s in SLOTS { p.i(s.0, s.1) }
+}
+
+priv fn find(id: u32, name: str) -> i32 needs { gl.Gl } {
+    provide { std.mem.Arena } {
+        let c = std.ffi.CStr.from_str(name) catch { std.Malformed { .. } => c"" }
+        gl.Gl.get_uniform_location(id, c)
+    }
+}
+
+/// Where an input is, -1 if the shader never reads it.
+pub fn Prog.loc(p: Prog, name: str) -> i32 { match p.at.get_view_str(name) { .Some(l) => l, .None => -1 } }
+pub fn Prog.use(p: Prog) needs { gl.Gl } { gl.Gl.use_program(p.id) }
+pub fn Prog.i(p: Prog, name: str, a: i32) needs { gl.Gl } { let l = p.loc(name)
+    if l >= 0 { gl.Gl.uniform_1i(l, a) } }
+pub fn Prog.f(p: Prog, name: str, a: f32) needs { gl.Gl } { let l = p.loc(name)
+    if l >= 0 { gl.Gl.uniform_1f(l, a) } }
+pub fn Prog.f2(p: Prog, name: str, a: f32, b: f32) needs { gl.Gl } { let l = p.loc(name)
+    if l >= 0 { gl.Gl.uniform_2f(l, a, b) } }
+pub fn Prog.f3(p: Prog, name: str, a: f32, b: f32, c: f32) needs { gl.Gl } { let l = p.loc(name)
+    if l >= 0 { gl.Gl.uniform_3f(l, a, b, c) } }
+pub fn Prog.f4(p: Prog, name: str, a: f32, b: f32, c: f32, d: f32) needs { gl.Gl } { let l = p.loc(name)
+    if l >= 0 { gl.Gl.uniform_4f(l, a, b, c, d) } }
+pub fn Prog.v3(p: Prog, name: str, a: [f32; 3]) needs { gl.Gl } { p.f3(name, a[0], a[1], a[2]) }
+pub fn Prog.v4(p: Prog, name: str, a: [f32; 4]) needs { gl.Gl } { p.f4(name, a[0], a[1], a[2], a[3]) }
+pub fn Prog.m(p: Prog, name: str, a: m4.Mat) needs { gl.Gl } { let l = p.loc(name)
+    if l >= 0 { gl.Gl.uniform_matrix_4fv(l, 1, false, a.m) } }
+/// A row of values, one at a time: a phone may drop the ones a shader never reads, and then
+/// refuses the whole row.
+pub fn Prog.row3(p: Prog, name: str, a: [f32]) needs { gl.Gl } {
+    for i in 0..a.len() / 3 { p.f3("$name[$i]", a[i * 3], a[i * 3 + 1], a[i * 3 + 2]) }
+}
+pub fn Prog.row4(p: Prog, name: str, a: [f32]) needs { gl.Gl } {
+    for i in 0..a.len() / 4 { p.f4("$name[$i]", a[i * 4], a[i * 4 + 1], a[i * 4 + 2], a[i * 4 + 3]) }
+}
+pub fn Prog.tex_of(p: Prog, name: str, unit: u32, target: u32, id: u32) needs { gl.Gl } {
+    let l = p.loc(name)
+    if l < 0 { return }
+    gl.Gl.active_texture(gl.TEXTURE0 + unit)
+    gl.Gl.bind_texture(target, id)
+    gl.Gl.uniform_1i(l, unit.to_i32())
+}
+pub fn Prog.tex(p: Prog, name: str, unit: u32, id: u32) needs { gl.Gl } { p.tex_of(name, unit, gl.TEXTURE_2D, id) }
+
+// ---------------------------------------------------------------- pictures
+
+pub fn params(target: u32, min: i32, mag: i32, wrap: i32) needs { gl.Gl } {
+    gl.Gl.tex_parameteri(target, gl.TEXTURE_MIN_FILTER, min)
+    gl.Gl.tex_parameteri(target, gl.TEXTURE_MAG_FILTER, mag)
+    gl.Gl.tex_parameteri(target, gl.TEXTURE_WRAP_S, wrap)
+    gl.Gl.tex_parameteri(target, gl.TEXTURE_WRAP_T, wrap)
+}
+
+pub fn tex2(ifmt: i32, w: i32, h: i32, fmt: u32, kind: u32, px: Option<[u8]>, min: i32, mag: i32, wrap: i32) -> u32 needs { gl.Gl } {
+    let t = gen_texture()
+    gl.Gl.active_texture(gl.TEXTURE0)
+    gl.Gl.bind_texture(gl.TEXTURE_2D, t)
+    gl.Gl.pixel_storei(gl.UNPACK_ALIGNMENT, 1)
+    gl.Gl.tex_image_2d(gl.TEXTURE_2D, 0, ifmt, w, h, 0, fmt, kind, px)
+    params(gl.TEXTURE_2D, min, mag, wrap)
+    if min == gl.LINEAR_MIPMAP_LINEAR && px.is_some() { gl.Gl.generate_mipmap(gl.TEXTURE_2D) }
+    t
+}
+
+/// A png or jpg from the game's data, as four channels.
+pub fn picture(pack: sys.Pack, name: str) -> image.Image needs { sys.C } fails { sys.Stop } {
+    let b = pack.read(name)?
+    image.decode(b, image.Caps.default()) catch { _ => fail sys.Stop { what: "$name (not a picture)" } }
+}
+
+pub fn image_tex(pack: sys.Pack, name: str, min: i32, wrap: i32) -> u32 needs { gl.Gl, sys.C } fails { sys.Stop } {
+    let p = picture(pack, name)?
+    tex2(gl.RGBA8, p.w.to_i32(), p.h.to_i32(), gl.RGBA, gl.UNSIGNED_BYTE, .Some(p.pixels), min, gl.LINEAR, wrap)
+}
+
+// ---------------------------------------------------------------- places to draw into
+
+@derive(Copy)
+pub struct Target { pub fbo: u32, pub color: u32, pub depth: u32, pub w: i32, pub h: i32, pub ok: bool }
+
+pub struct TargetHow { pub color: i32 = 0, pub fmt: u32 = 0, pub kind: u32 = 0, pub linear: bool = true, pub depth: i32 = 0, pub mips: bool = false }
+
+/// No colour format makes a shadow map: only depth, read back as a comparison.
+pub fn Target.new(w0: i32, h0: i32, how: TargetHow) -> Target needs { gl.Gl } {
+    let w = std.num.max(w0, 1)
+    let h = std.num.max(h0, 1)
+    let t = Target { fbo: gen_framebuffer(), color: 0, depth: 0, w, h, ok: false }
+    gl.Gl.bind_framebuffer(gl.FRAMEBUFFER, t.fbo)
+    if how.color != 0 {
+        let mag = if how.linear { gl.LINEAR } else { gl.NEAREST }
+        t.color = tex2(how.color, w, h, how.fmt, how.kind, .None, if how.mips { gl.LINEAR_MIPMAP_LINEAR } else { mag }, mag, gl.CLAMP_TO_EDGE)
+        if how.mips { gl.Gl.generate_mipmap(gl.TEXTURE_2D) }
+        gl.Gl.framebuffer_texture_2d(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, t.color, 0)
+    }
+    if how.depth != 0 {
+        let sh = how.color == 0
+        let f = if sh { gl.LINEAR } else { gl.NEAREST }
+        t.depth = tex2(how.depth, w, h, gl.DEPTH_COMPONENT, if how.depth == gl.DEPTH_COMPONENT16 { gl.UNSIGNED_SHORT } else { gl.UNSIGNED_INT }, .None, f, f, gl.CLAMP_TO_EDGE)
+        if sh {
+            gl.Gl.tex_parameteri(gl.TEXTURE_2D, gl.TEXTURE_COMPARE_MODE, gl.COMPARE_REF_TO_TEXTURE)
+            gl.Gl.tex_parameteri(gl.TEXTURE_2D, gl.TEXTURE_COMPARE_FUNC, gl.LEQUAL.to_i32())
+        }
+        gl.Gl.framebuffer_texture_2d(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.TEXTURE_2D, t.depth, 0)
+    }
+    if how.color == 0 { gl.Gl.draw_buffers(1, [gl.NONE])
+        gl.Gl.read_buffer(gl.NONE) }
+    t.ok = gl.Gl.check_framebuffer_status(gl.FRAMEBUFFER) == gl.FRAMEBUFFER_COMPLETE
+    t
+}
+pub fn Target.none() -> Target { Target { fbo: 0, color: 0, depth: 0, w: 1, h: 1, ok: false } }
+pub fn Target.bind(t: Target) needs { gl.Gl } { gl.Gl.bind_framebuffer(gl.FRAMEBUFFER, t.fbo)
+    gl.Gl.viewport(0, 0, t.w, t.h) }
+/// As bind, for a pass that paints every pixel: what was there need not be fetched back.
+pub fn Target.fresh(t: Target) needs { gl.Gl } { t.bind()
+    gl.Gl.invalidate_framebuffer(gl.FRAMEBUFFER, 1, [gl.COLOR_ATTACHMENT0]) }
+pub fn Target.free(t: Target) needs { gl.Gl } {
+    if t.fbo != 0 { gl.Gl.delete_framebuffers(1, [t.fbo]) }
+    delete_texture(t.color)
+    delete_texture(t.depth)
+}
+
+// ---------------------------------------------------------------- shapes
+
+@derive(Copy)
+pub struct Geo { pub vao: u32, pub vbo: u32, pub ibo: u32, pub count: i32 }
+
+/// One input of a shape: place, how many numbers, of what kind, where in a corner's bytes.
+@derive(Copy)
+pub struct Attr { pub i: u32, pub n: i32, pub kind: u32, pub off: u64 }
+
+pub fn Geo.new(v: [u8], ix: [u32], stride: i32, attrs: [Attr]) -> Geo needs { gl.Gl } {
+    let m = Geo { vao: gen_vao(), vbo: gen_buffer(), ibo: gen_buffer(), count: ix.len().to_i32() }
+    gl.Gl.bind_vertex_array(m.vao)
+    gl.Gl.bind_buffer(gl.ARRAY_BUFFER, m.vbo)
+    gl.Gl.buffer_data(gl.ARRAY_BUFFER, v.len().to_i64(), .Some(v), gl.STATIC_DRAW)
+    gl.Gl.bind_buffer(gl.ELEMENT_ARRAY_BUFFER, m.ibo)
+    gl.Gl.buffer_data_u32(gl.ELEMENT_ARRAY_BUFFER, ix.len().to_i64() * 4, ix, gl.STATIC_DRAW)
+    for a in attrs {
+        gl.Gl.enable_vertex_attrib_array(a.i)
+        gl.Gl.vertex_attrib_pointer(a.i, a.n, a.kind, a.kind == gl.UNSIGNED_BYTE, stride, a.off)
+    }
+    gl.Gl.bind_vertex_array(0)
+    m
+}
+pub fn Geo.free(m: Geo) needs { gl.Gl } { delete_buffer(m.vbo)
+    delete_buffer(m.ibo)
+    gl.Gl.delete_vertex_arrays(1, [m.vao]) }

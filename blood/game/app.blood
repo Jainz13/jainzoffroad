@@ -1,0 +1,102 @@
+/// What the phone's shell calls. Everything else in the game is behind these.
+namespace app
+
+struct Show { sky: glx.Prog, fin: glx.Prog, noise: u32, black: u32, vao: u32, scene: glx.Target }
+struct Game { log: i32, pack: sys.Pack, w: i32, h: i32, t: f32, show: Vec<Show> }
+
+@export("Java_com_jainz_blood_Native_open")
+pub fn open(env: u64, cls: u64, fd: i32, base: i64, log: i32) -> u64 {
+    let _ = env ^ cls
+    provide { sys.C } {
+        let pack = sys.Pack.open(fd, base) catch { sys.Stop { what } => { sys.log(log, "STOP: $what")
+            return 0 } }
+        sys.log(log, "data: ${pack.files.len()} files")
+        match std.hot.try_box_new(Game { log, pack, w: 1, h: 1, t: 0.0, show: [] }) { .Ok(h) => h, .Err(_) => 0 }
+    }
+}
+
+priv fn load(pack: sys.Pack) -> Show needs { gl.Gl, sys.C } fails { sys.Stop } {
+    let sky = glx.Prog.new(pack, "sky", "full.vert", "skydraw.frag", true, ["+sky.glsl"])?
+    let fin = glx.Prog.new(pack, "final", "full.vert", "final.frag", false, [])?
+    let noise = glx.image_tex(pack, "tex/noise.png", gl.LINEAR_MIPMAP_LINEAR, gl.REPEAT)?
+    sky.check()?
+    fin.check()?
+    let none: [u8; 4] = [0, 0, 0, 255]
+    let black = glx.tex2(gl.RGBA8, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, .Some(none), gl.NEAREST, gl.NEAREST, gl.CLAMP_TO_EDGE)
+    Show { sky, fin, noise, black, vao: glx.gen_vao(), scene: glx.Target.none() }
+}
+
+/// The phone gave us a new graphics context: whatever was in the old one is gone.
+@export("Java_com_jainz_blood_Native_start")
+pub fn start(env: u64, cls: u64, game: u64) -> i32 {
+    let _ = env ^ cls
+    provide { gl.Gl, sys.C } {
+        std.hot.try_with_box_mut<Game, i32>(game) { mut g =>
+            match try load(g.pack) {
+                .Ok(s) => { g.show = [s]
+                    sys.log(g.log, "graphics ready")
+                    1 }
+                .Err(e) => { sys.log(g.log, "STOP: ${e.what}")
+                    0 }
+            }
+        } ?? 0
+    }
+}
+
+
+@export("Java_com_jainz_blood_Native_frame")
+pub fn frame(env: u64, cls: u64, game: u64, w: i32, h: i32, dt: f32) -> i32 {
+    let _ = env ^ cls
+    provide { gl.Gl, sys.C } {
+        std.hot.try_with_box_mut<Game, i32>(game) { mut g => draw(mut g, w, h, dt) } ?? 0
+    }
+}
+
+priv fn draw(mut g: Game, w: i32, h: i32, dt: f32) -> i32 needs { gl.Gl, sys.C } {
+    g.t += dt
+    let t = g.t
+    for s in mut g.show {
+        if s.scene.w != w || s.scene.h != h {
+            s.scene.free()
+            s.scene = glx.Target.new(w, h, .{ color: gl.RGBA16F, fmt: gl.RGBA, kind: gl.HALF_FLOAT })
+            sys.log(g.log, "picture $w x $h, bright colours ${s.scene.ok}")
+        }
+        let e = env.dusk()
+        gl.Gl.disable(gl.DEPTH_TEST)
+        gl.Gl.disable(gl.BLEND)
+        gl.Gl.bind_vertex_array(s.vao)
+        s.scene.bind()
+        let eye: [f32; 3] = [0.0, 20.0, 0.0]
+        let (sn, cs) = std.f32.sin_cos(4.2 + t * 0.15)
+        let see = m4.mul(m4.persp(1.05, w.to_f32() / h.to_f32(), 0.1, 1000.0), m4.look(eye, [cs, 0.28, sn], [0.0, 1.0, 0.0]))
+        s.sky.use()
+        s.sky.m("uIVP", m4.inv(see))
+        s.sky.v3("uCam", eye)
+        sky_inputs(s.sky, e, t)
+        s.sky.f4("uFog", e.fog_d, e.fog_h, 0.0, e.haze)
+        s.sky.tex("uNoise", 3, s.noise)
+        gl.Gl.draw_arrays(gl.TRIANGLES, 0, 3)
+        gl.Gl.bind_framebuffer(gl.FRAMEBUFFER, 0)
+        gl.Gl.viewport(0, 0, w, h)
+        s.fin.use()
+        s.fin.tex("uT", 0, s.scene.color)
+        s.fin.tex("uBloom", 1, s.black)
+        s.fin.tex("uVol", 2, s.black)
+        s.fin.f4("uP", e.exposure, 0.0, 0.3, t)
+        s.fin.f4("uG", e.sat, e.contrast, e.warm, 0.02)
+        s.fin.f4("uS", 0.0, 0.0, 0.0, 0.0)
+        gl.Gl.draw_arrays(gl.TRIANGLES, 0, 3)
+        return 1
+    }
+    0
+}
+
+pub fn sky_inputs(p: glx.Prog, e: env.Env, time: f32) needs { gl.Gl } {
+    p.v3("uZen", e.zen)
+    p.v3("uHor", e.hor)
+    p.v3("uGlow", e.glow)
+    p.f4("uSkyP", e.cloud, e.stars, e.disc, e.storm)
+    p.f("uTimeS", time)
+    p.v3("uSunDir", e.sun)
+    p.v3("uSunCol", e.sun_col)
+}

@@ -1,0 +1,5 @@
+#!/bin/bash
+# The compiler Blood calls. For the phone it links with Android's build kit where there is one, and with the stand-ins otherwise.
+case " $* " in *" --target=aarch64-unknown-linux-android28 "*" -shared "*|*" -shared "*" --target=aarch64-unknown-linux-android28 "*)
+  if [ -n "$BLOOD_STAND_INS" ]; then exec clang "$@" -B"$BLOOD_STAND_INS" -L"$BLOOD_STAND_INS" -Wl,-z,max-page-size=16384; else exec clang "$@" -Wl,-z,max-page-size=16384; fi;; esac
+exec clang "$@"

@@ -1,0 +1,52 @@
+name: Blood version on Android
+on:
+  push:
+    branches: [blood]
+    paths: ['blood/**', 'assets/**', '.github/workflows/blood.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: {distribution: temurin, java-version: '21'}
+      - run: sudo apt-get update -q && sudo apt-get install -y -q aapt dalvik-exchange zipalign apksigner android-sdk-platform-23 dexdump
+      - name: Blood 0.0.28, checked against its published sum
+        run: |
+          mkdir -p ~/b && cd ~/b && U=https://github.com/anomalyco/blood/releases/download/v0.0.28
+          curl -fsSLO $U/blood-0.0.28-linux-x86_64.tar.gz && curl -fsSLO $U/SHA256SUMS.txt && grep ' blood-0.0.28-linux-x86_64.tar.gz$' SHA256SUMS.txt | sha256sum -c -
+          tar xzf blood-0.0.28-linux-x86_64.tar.gz && dirname "$(find "$PWD" -name blood -type f | head -1)" >> $GITHUB_PATH
+      - name: Built here with Android's own build kit
+        run: |
+          echo "kit: $ANDROID_NDK_HOME"; blood/build_lib.sh phone "$PWD/out/liboffroad.so"; ls -la out blood/prebuilt; blood/build_apk.sh out/liboffroad.so; mkdir -p dist/kit dist/shipped; mv blood/dist/*.apk dist/kit/
+      - name: With the library that is sent to the phone
+        run: blood/build_apk.sh blood/prebuilt/liboffroad.so && mv blood/dist/*.apk dist/shipped/
+      - uses: actions/upload-artifact@v4
+        with: {name: blood-apks, path: dist}
+  run:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {api: 30, lib: kit}
+          - {api: 30, lib: shipped}
+          - {api: 34, lib: shipped}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: {name: blood-apks, path: dist}
+      - run: echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules && sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+      - run: sudo apt-get update -q && sudo apt-get install -y -q xvfb libgl1-mesa-dri libglx-mesa0 libegl-mesa0 mesa-vulkan-drivers
+      - run: bash blood/tools/emulator.sh ${{ matrix.api }} dist/${{ matrix.lib }}
+      - if: always()
+        run: cat result/summary.txt || true
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with: {name: 'blood-${{ matrix.api }}-${{ matrix.lib }}', path: result}
