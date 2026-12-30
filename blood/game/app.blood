@@ -105,7 +105,7 @@ priv fn one(mut g: Game, w: i32, h: i32, dt: f32) -> i32 needs { gl.Gl, sys.C } 
             u.begin(w, h)
             p.waiting(mut u, g.left)
             u.end()
-            return p.rate
+            return p.rate()
         }
         let t1 = std.perf.now_ns()
         p.pace.begin()
@@ -124,7 +124,7 @@ priv fn one(mut g: Game, w: i32, h: i32, dt: f32) -> i32 needs { gl.Gl, sys.C } 
                 sys.log(g.log, "fps ${(p.pace.fps + 0.5).to_i32()}, calc ${hundredths(p.pace.calc)} ms, draw ${hundredths(p.pace.draw)} ms, chip ${hundredths(p.pace.gpu)} ms, ${v.draws} draws, ${v.tris / 1000}k, at ${c.p[0].to_i32()},${c.p[2].to_i32()}, ${(c.speed() * 3.6).to_i32()} km/h, ${(all - g.asked) / g.shown} askings for memory a picture, error ${gl.Gl.get_error()}") }
             g.asked = std.perf.heap_allocs()
             g.shown = 0 }
-        return p.rate
+        return p.rate()
     } } }
     0
 }
@@ -149,7 +149,7 @@ pub fn key(env: u64, cls: u64, game: u64, code: i32, down: i32) { let _ = env ^ 
 @export("Java_com_jainz_blood_Native_axis")
 pub fn axis(env: u64, cls: u64, game: u64, id: i32, v: f32) { let _ = env ^ cls
     let _ = std.hot.try_with_box_mut<Game, bool>(game) { mut g => for p in mut g.play {
-            if id == 0 { p.steer_t = std.f32.clamp(v, -1.0, 1.0) } else if id == 1 { p.gas_t = std.f32.clamp(v, 0.0, 1.0) } else if id == 2 { p.brk_t = std.f32.clamp(v, 0.0, 1.0) } }
+            if id == 10 { p.tilted(v) } else if id == 0 { p.steer_t = std.f32.clamp(v, -1.0, 1.0) } else if id == 1 { p.gas_t = std.f32.clamp(v, 0.0, 1.0) } else if id == 2 { p.brk_t = std.f32.clamp(v, 0.0, 1.0) } }
         true } }
 /// 0 starting, 1 on the way to a place, 2 driving.
 @export("Java_com_jainz_blood_Native_state")

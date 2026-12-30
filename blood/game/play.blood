@@ -7,6 +7,10 @@ const C_STEER: i32 = 1
 const C_GAS: i32 = 2
 const C_BRAKE: i32 = 3
 const C_CAM: i32 = 4
+const C_PULL: i32 = 5
+const C_LEFT: i32 = 6
+const C_RIGHT: i32 = 7
+const C_OUT: i32 = 8
 /// The steering wheel: its height on the page and its size; and the row of buttons below.
 const WY: f32 = 566.0
 const WR: f32 = 122.0
@@ -14,13 +18,26 @@ const BY: f32 = 612.0
 const BS: f32 = 88.0
 /// The places the button goes to, one after the other. Bridge town is where the Java version is compared.
 pub const GO: [str; 4] = ["Bridge town", "Pass village", "Sand wells", "Orchard village"]
-const PAINT: [f32; 4] = [0.80, 0.80, 0.785, 0.0]
+/// Colours to choose from: two metallic ones (fourth number 1), two with a white roof (2), plain white.
+pub const PAINTS: [[f32; 4]; 11] = [[0.42, 0.055, 0.02, 0.0], [0.62, 0.60, 0.55, 0.0], [0.035, 0.10, 0.055, 0.0], [0.03, 0.085, 0.20, 0.0], [0.50, 0.33, 0.10, 0.0], [0.05, 0.052, 0.058, 0.0], [0.30, 0.31, 0.33, 1.0], [0.13, 0.20, 0.26, 1.0], [0.16, 0.30, 0.36, 2.0], [0.40, 0.17, 0.035, 2.0], [0.80, 0.80, 0.785, 0.0]]
+const TRAILER: [f32; 4] = [0.10, 0.11, 0.12, 0.0]
+/// The weathers of the menu.
+pub const WEATHER: [str; 4] = ["Clear", "Mist", "Storm", "Changing"]
+/// Where the row of buttons for comparing with the Java version stands, while `compare` is on.
+const CY: f32 = 144.0
 /// Share of the picture's size drawn, from full to least. The Java Pace steps through it; here it only stays at the first for now.
 pub const STEP: [f32; 7] = [1.0, 0.92, 0.84, 0.76, 0.68, 0.60, 0.54]
 
 pub const LOADING: i32 = 0
 pub const TRAVEL: i32 = 1
 pub const DRIVE: i32 = 2
+pub const GARAGE: i32 = 3
+pub const SHOP: i32 = 4
+pub const JOBS: i32 = 5
+pub const MAP: i32 = 6
+pub const MENU: i32 = 7
+pub const MISSIONS: i32 = 8
+pub const FEEL: i32 = 9
 
 // ---------------------------------------------------------------- between two steps
 
@@ -103,8 +120,9 @@ priv fn follow(x: f32, t0: f32, t1: f32, r: f32, dt: f32) -> f32 {
 /// Two pedals are enough: the brake turns into reverse once the car stands, the gas brakes first while it rolls back.
 @derive(Copy)
 struct Pedals { gas: f32 = 0.0, brake: f32 = 0.0, still: f32 = 0.0, rolled: bool = false, down: bool = false }
+priv fn Pedals.clear(mut p: Pedals) { p = Pedals {} }
 
-/// held: the brake has another job now, holding with the parking brake, and must not turn into reverse.
+/// held: the brake has another job now, winching or holding with the parking brake, and must not turn into reverse.
 priv fn Pedals.step(mut p: Pedals, mut v: veh.Vehicle, g: f32, b: f32, held: bool, dt: f32) {
     let sp = v.speed()
     let moving = sp.abs() > 0.45
@@ -247,8 +265,11 @@ pub struct Play {
     smooth: Smooth, acc: f32, tick: u64, time: f32
     /// where the car goes, and which of GO is next
     to: [f32; 3], stay: bool, next: u64, most: u64
-    /// 0 low, 1 medium, 2 high; 0 dusk, 1 night, 2 day; pictures a second
-    pub qual: i32, pub tod: i32, pub rate: i32
+    /// every setting of the menu; and the page a button asked for, -1 none: whoever owns the pages takes it
+    pub set: save.Settings
+    pub ask: i32
+    /// the row of buttons and the box with times, for comparing with the Java version
+    pub compare: bool
     /// the page: room at the left and the right
     l: f32, r: f32
     // hands
@@ -256,13 +277,26 @@ pub struct Play {
     pub steer_t: f32, steer: f32, pub gas_t: f32, gas: f32, pub brk_t: f32, brk: f32, hand: bool, lamps: bool, bar: bool, ped: Pedals
     k: [bool; 4]
     // camera
-    cam_mode: i32, off_yaw: f32, off_pitch: f32, off_idle: f32, cam_yaw: f32, cam_init: bool, cl: [f32; 3], was: [f32; 4], shake: f32
+    pull: bool, let_out: bool, lean: bool
+    pub air: particles.Air
+    pub wheels: wheels.Show
+    slopes: slopes.Hints
+    pub tilt: tilt.Tilt
+    pub storm: Storm
+    off_yaw: f32, off_pitch: f32, off_idle: f32, cam_yaw: f32, cam_init: bool, cl: [f32; 3], was: [f32; 4], shake: f32
     mud_on: f32, snow_on: f32, wet_on: f32, stuck_t: f32, msg: str, msg_t: f32
     /// the car drives itself forward, for the automatic test
     pub demo: bool, demo_t: f32
     /// set when the picture setting or frame rate was changed
     pub changed: bool
+    /// a line of words that is put together afresh in every picture
+    line: str
 }
+
+/// Storm and mist now, how the sky was last made, and lightning.
+pub struct Storm { pub storm: f32 = 0.0, pub mist: f32 = 0.0, st: f32 = -1.0, mi: f32 = 0.0, sky_t: f32 = 0.0, bolt_t: f32 = 6.0, pub wx_t: f32 = 0.0, chance: particles.Random
+    /// how loud a thunder just began, for the sound, which sets it back to 0
+    pub thunder: f32 = 0.0 }
 
 pub fn Play.new(move w: world.World) -> Play {
     let cam = view.Camera { at: [0.0, 100.0, 0.0], dir: [0.0, 0.0, 1.0], up: [0.0, 1.0, 0.0], fov: 52.0 }
@@ -270,22 +304,69 @@ pub fn Play.new(move w: world.World) -> Play {
     let here = places.Places.new(mut w)
     let p = Play { places: here
         w, sim: sim.Sim { cars: [veh.Vehicle.new(spec.own())] }, sc, pace: Pace {}, state: TRAVEL, smooth: Smooth { one: [] }, acc: 0.0, tick: 0, time: 0.0
-        to: [0.0, 0.0, 0.0], stay: false, next: 0, most: 1, qual: 1, tod: 0, rate: 60, l: 34.0, r: 1246.0
+        to: [0.0, 0.0, 0.0], stay: false, next: 0, most: 1
+        set: save.Settings.new()
+        ask: -1, compare: true
+        air: particles.Air.new()
+        wheels: wheels.Show {}
+        slopes: slopes.Hints.new()
+        tilt: tilt.Tilt.new()
+        storm: Storm { chance: particles.Random.new(77) }
+        pull: false, let_out: false, lean: false, line: "", l: 34.0, r: 1246.0
         own: [0; 12], px: [0.0; 12], py: [0.0; 12], dx0: [0.0; 12]
         steer_t: 0.0, steer: 0.0, gas_t: 0.0, gas: 0.0, brk_t: 0.0, brk: 0.0, hand: false, lamps: true, bar: false, ped: Pedals {}, k: [false; 4]
-        cam_mode: 0, off_yaw: 0.0, off_pitch: 0.0, off_idle: 9.0, cam_yaw: 0.0, cam_init: false, cl: [0.0; 3], was: [0.0; 4], shake: 0.0
+        off_yaw: 0.0, off_pitch: 0.0, off_idle: 9.0, cam_yaw: 0.0, cam_init: false, cl: [0.0; 3], was: [0.0; 4], shake: 0.0
         mud_on: 0.0, snow_on: 0.0, wet_on: 0.0, stuck_t: 0.0, msg: "", msg_t: 0.0, demo: false, demo_t: 0.0, changed: false }
-    p.sky()
+    p.sky(true)
     p.go()
     p
 }
-priv fn Play.sky(mut p: Play) { p.sc.env = env.of(p.tod).under(0.0, 0.0) }
+
+// ---- weather: clear, mist, storm, or going from one to the next
+/// The sky for the hour and the weather. now: at once, not by and by.
+pub fn Play.sky(mut p: Play, now: bool) {
+    if now { let t = p.target()
+        p.storm.storm = t[0]
+        p.storm.mist = t[1]
+        p.sc.wet = t[0] }
+    p.storm.st = p.storm.storm
+    p.storm.mi = p.storm.mist
+    p.sc.env = env.of(p.set.tod).under(p.storm.storm, p.storm.mist)
+}
+/// Storm and mist the weather is going to.
+priv fn Play.target(p: Play) -> [f32; 2] {
+    match p.set.weather { 0 => [0.0, 0.0], 1 => [0.0, 1.0], 2 => [1.0, 0.35]
+        _ => { let t = std.f32.rem_euclid(p.storm.wx_t, 600.0)
+            if t < 200.0 { [0.0, 0.0] } else if t < 330.0 { [0.15, 1.0] } else if t < 520.0 { [1.0, 0.3] } else { [0.1, 0.8] } } }
+}
+priv fn Play.weather(mut p: Play, dt: f32) {
+    p.storm.wx_t += dt
+    let t = p.target()
+    let k = if p.set.weather == 3 { dt / 40.0 } else { dt / 5.0 }
+    p.storm.storm += std.f32.clamp(t[0] - p.storm.storm, -k, k)
+    p.storm.mist += std.f32.clamp(t[1] - p.storm.mist, -k, k)
+    p.storm.sky_t += dt
+    if p.storm.sky_t > 0.8 && (p.storm.storm - p.storm.st).abs() + (p.storm.mist - p.storm.mi).abs() > 0.012 { p.storm.sky_t = 0.0
+        p.sky(false) }
+    p.sc.rain = std.f32.max(0.0, (p.storm.storm - 0.35) / 0.65)
+    p.sc.mist = p.storm.mist
+    p.sc.wet += std.f32.clamp((if p.sc.rain > 0.05 { std.f32.min(1.0, p.sc.rain * 1.4) } else { 0.0 }) - p.sc.wet, -dt / 90.0, dt / 14.0)
+    p.w.rain_wet = p.sc.wet * (1.0 - p.sc.snow_here)
+    p.sc.flash *= std.f32.max(0.0, 1.0 - dt * 9.0)
+    if p.storm.storm > 0.8 { p.storm.bolt_t -= dt }
+    if p.storm.storm > 0.8 && p.storm.bolt_t < 0.0 { p.storm.bolt_t = 9.0 + p.storm.chance.f() * 20.0
+        p.sc.flash = if p.set.tod == 1 { 0.30 } else { 0.8 }
+        p.storm.thunder = 0.5 + p.storm.chance.f() * 0.5 }
+    else if p.sc.flash > 0.02 && p.sc.flash < 0.05 && p.storm.bolt_t > 9.0 && p.storm.chance.f() < 0.3 { p.sc.flash = 0.35 }
+}
 pub fn Play.say(mut p: Play, s: str, t: f32) { p.msg.clear()
     p.msg.push(s)
     p.msg_t = t }
 
 /// The picture setting as it is drawn at the chosen frame rate.
-pub fn Play.quality(p: Play) -> view.Quality { view.at(match p.qual { 0 => view.low(), 1 => view.medium(), _ => view.high() }, p.rate) }
+pub fn Play.quality(p: Play) -> view.Quality { view.at(match p.set.qual { 0 => view.low(), 1 => view.medium(), _ => view.high() }, p.set.rate()) }
+/// Pictures a second the player wants.
+pub fn Play.rate(p: Play) -> i32 { p.set.rate() }
 
 /// Sets off for the next place; the land there is made first, with a loading bar.
 pub fn Play.go(mut p: Play) {
@@ -327,12 +408,31 @@ priv fn Play.arrive(mut p: Play) {
     p.sim.cars[0].fuel = p.sim.cars[0].s.fuel_l
     p.sim.cars[0].damage = 0.0
     for _i in 0..120 { p.sim.cars[0].step(mut p.w) }
+    p.fresh_car()
+}
+/// The player sits in another car now, or in the same one somewhere else: nothing of the old one goes on.
+pub fn Play.fresh_car(mut p: Play) {
     p.acc = 0.0
     p.smooth.one.clear()
+    p.cam_init = false
+    p.wheels.fresh()
+    p.slopes.fresh()
+    p.tilt.centre()
+    p.ped.clear()
+    p.calm()
 }
+/// Is the phone's angle wanted now?
+pub fn Play.wants_tilt(p: Play) -> bool { p.state == DRIVE && p.set.steer == 2 }
+/// How far the phone is turned, in radians, clockwise positive.
+pub fn Play.tilted(mut p: Play, rad: f32) { p.tilt.feed(rad) }
+/// A button asks for another page; the car stands still until then.
+priv fn Play.open(mut p: Play, page: i32) { p.ask = page
+    p.calm() }
 /// Lets go of everything.
 pub fn Play.calm(mut p: Play) { p.own = [0; 12]
     p.k = [false; 4]
+    p.pull = false
+    p.let_out = false
     p.steer_t = 0.0
     p.gas_t = 0.0
     p.brk_t = 0.0 }
@@ -346,7 +446,7 @@ priv fn side(k: f32, edge: f32, corner: f32) -> f32 {
     std.f32.max(34.0, std.f32.max(edge * k + 22.0, r + 14.0))
 }
 priv fn inside(x: f32, y: f32, bx: f32, by: f32, bw: f32, bh: f32) -> bool { x >= bx && y >= by && x <= bx + bw && y <= by + bh }
-priv fn bx(w: f32, i: u64) -> f32 { w / 2.0 - 144.0 + i.to_f32() * 100.0 }
+priv fn bx(w: f32, i: u64) -> f32 { w / 2.0 - 196.0 + i.to_f32() * 100.0 }
 
 /// action 0 down, 1 moved, 2 up; x and y on the page of 720 units.
 pub fn Play.touch(mut p: Play, id: i32, action: i32, x: f32, y: f32, page: f32) {
@@ -364,6 +464,7 @@ pub fn Play.touch(mut p: Play, id: i32, action: i32, x: f32, y: f32, page: f32) 
         let o = p.own[i]
         if o == C_STEER { p.steer_t = std.f32.clamp((x - p.dx0[i]) / 150.0, -1.0, 1.0) }
         else if o == C_GAS || o == C_BRAKE { p.pedal(i) }
+        else if o == C_LEFT || o == C_RIGHT { p.own[i] = if x < p.l + 125.0 { C_LEFT } else { C_RIGHT } }
         else if o == C_CAM { p.off_yaw += ddx * 0.0062
             p.off_pitch = std.f32.clamp(p.off_pitch + ddy * 0.0045, -0.6, 1.0)
             p.off_idle = 0.0 }
@@ -374,6 +475,8 @@ pub fn Play.touch(mut p: Play, id: i32, action: i32, x: f32, y: f32, page: f32) 
     if o == C_STEER { p.steer_t = 0.0 }
     if o == C_GAS { p.gas_t = 0.0 }
     if o == C_BRAKE { p.brk_t = 0.0 }
+    if o == C_PULL { p.pull = false }
+    if o == C_OUT { p.let_out = false }
 }
 priv fn Play.held(p: Play, c: i32) -> bool { for o in p.own { if o == c { return true } }
     false }
@@ -390,54 +493,103 @@ priv fn Play.tap(mut p: Play, i: u64, x: f32, y: f32, page: f32) {
     if x > rr - 278.0 && y > 536.0 && x <= rr - 122.0 { p.own[i] = C_BRAKE
         p.pedal(i)
         return }
-    if std.f32.hypot(x - (l + 138.0), y - WY) < WR + 40.0 { p.own[i] = C_STEER
+    if p.set.steer == 0 && std.f32.hypot(x - (l + 138.0), y - WY) < WR + 40.0 { p.own[i] = C_STEER
         p.dx0[i] = x - p.steer * 150.0
         p.steer_t = p.steer
         return }
+    if p.set.steer == 1 && y > 545.0 && x < l + 260.0 { p.own[i] = if x < l + 125.0 { C_LEFT } else { C_RIGHT }
+        return }
+    if p.set.steer == 2 && inside(x, y, l - 10.0, 600.0, 270.0, 104.0) { p.tilt.centre()
+        p.say("This angle is straight ahead", 1.6)
+        return }
     if y < 92.0 {
         let k = rr + 5.0 - x
-        if k >= 0.0 && k < 74.0 { p.recover()
+        if k >= 301.0 && k < 397.0 { p.open(JOBS)
             return }
-        if k >= 74.0 && k < 148.0 { p.rate = if p.rate > 60 { 60 } else { 120 }
-            p.changed = true
-            p.pace.again()
+        if k >= 0.0 && k < 74.0 { p.open(MENU)
             return }
-        if k >= 148.0 && k < 222.0 { p.cam_mode = (p.cam_mode + 1) % 4
-            p.off_yaw = 0.0
-            p.off_pitch = 0.0
+        if k >= 74.0 && k < 148.0 { p.open(MAP)
             return }
-        if k >= 222.0 && k < 296.0 { if !p.lamps { p.lamps = true
-            p.bar = false } else if !p.bar { p.bar = true } else { p.lamps = false
-            p.bar = false }
+        if k >= 148.0 && k < 222.0 { p.next_cam()
             return }
-        if k >= 296.0 && k < 412.0 { p.qual = (p.qual + 1) % 3
-            p.changed = true
-            p.pace.again()
-            return }
-        if k >= 412.0 && k < 526.0 { p.tod = (p.tod + 1) % 3
-            p.sky()
-            return }
-        if k >= 526.0 && k < 760.0 { p.go()
+        if k >= 222.0 && k < 296.0 { p.next_lamps()
             return }
     }
-    if y > BY - 6.0 { for n in 0..3 { let k: u64 = n
+    if p.compare && p.tap_compare(x, y) { return }
+    if y > BY - 6.0 { for n in 0..4 { let k: u64 = n
         if inside(x, y, bx(page, k) - 5.0, BY - 6.0, BS + 11.0, BS + 20.0) {
-            if k == 0 { let d = p.sim.cars[0].drive
-                if d == veh.H4 && p.sim.cars[0].speed().abs() > 4.0 { p.sim.cars[0].drive = veh.H2
-                    p.say("Low range goes in below 15 km/h", 2.0) } else { p.sim.cars[0].drive = (d + 1) % 3
-                    p.say(match p.sim.cars[0].drive { 0 => "Rear wheels only", 1 => "Four wheels, normal gears", _ => "Four wheels, crawling gears" }, 1.8) } }
-            else if k == 1 { let on = !p.sim.cars[0].lockers
-                p.sim.cars[0].lockers = on
-                p.say(if on { "Front and rear diffs locked" } else { "Diffs open" }, 1.8) }
+            if k == 0 { p.next_drive() }
+            else if k == 1 { p.lock() }
+            else if k == 2 { p.winch() }
             else { p.hand = !p.hand }
             return
         } } }
+    let t = p.sim.cars[0].trailer
+    if t >= 0 && inside(x, y, bx(page, 4) - 5.0, BY - 6.0, BS + 11.0, BS + 20.0) { p.unhitch()
+        return }
+    if p.sim.cars[0].winch_on { let b = page / 2.0 - 150.0
+        if inside(x, y, b, 494.0, 200.0, 108.0) { p.own[i] = C_PULL
+            p.pull = true
+            return }
+        if inside(x, y, b + 202.0, 494.0, 104.0, 108.0) { p.own[i] = C_OUT
+            p.let_out = true
+            return } }
     p.own[i] = C_CAM
     p.off_idle = 0.0
 }
+// what the buttons do, also for a pad
+pub fn Play.next_cam(mut p: Play) { p.set.cam = (p.set.cam + 1) % 4
+    p.set.stale = true
+    p.off_yaw = 0.0
+    p.off_pitch = 0.0 }
+pub fn Play.next_lamps(mut p: Play) { if !p.lamps { p.lamps = true
+        p.bar = false } else if !p.bar { p.bar = true } else { p.lamps = false
+        p.bar = false } }
+pub fn Play.next_drive(mut p: Play) { let d = p.sim.cars[0].drive
+    if d == veh.H4 && p.sim.cars[0].speed().abs() > 4.0 { p.sim.cars[0].drive = veh.H2
+        p.say("Low range goes in below 15 km/h", 2.0) } else { p.sim.cars[0].drive = (d + 1) % 3
+        p.say(match p.sim.cars[0].drive { 0 => "Rear wheels only", 1 => "Four wheels, normal gears", _ => "Four wheels, crawling gears" }, 1.8) } }
+pub fn Play.lock(mut p: Play) { let on = !p.sim.cars[0].lockers
+    p.sim.cars[0].lockers = on
+    p.say(if on { "Front and rear diffs locked" } else { "Diffs open" }, 1.8) }
+pub fn Play.winch(mut p: Play) {
+    if p.sim.cars[0].winch_on { p.sim.cars[0].unhook()
+        p.pull = false
+        p.let_out = false }
+    else if p.sim.cars[0].hook(p.w, false) { p.say("Hooked ${whole(p.sim.cars[0].rope_now)} m away. Hold Pull.", 3.0) }
+    else { p.say("No tree or rock within ${whole(p.sim.cars[0].s.rope)} m of either end", 3.0) } }
+/// The rope in or out, as long as it is held; for a pad.
+pub fn Play.reel(mut p: Play, pull: bool, out: bool) { p.pull = pull
+    p.let_out = out }
+pub fn Play.park(mut p: Play) { p.hand = !p.hand }
+pub fn Play.unhitch(mut p: Play) {
+    let t = p.sim.cars[0].trailer
+    if t < 0 { return }
+    if p.sim.cars[0].speed().abs() < 1.0 { p.sim.cars[t.to_u64()].handbrake = true
+        p.sim.cars[0].trailer = -1
+        p.say("Trailer off", 2.0) } else { p.say("Stop before you unhitch", 2.0) } }
+priv fn whole(v: f32) -> i32 { std.f32.floor(v + 0.5).to_i32() }
+priv fn Play.tap_compare(mut p: Play, x: f32, y: f32) -> bool {
+    if y < CY || y > CY + 60.0 { return false }
+    let k = p.r - x
+    if k < 0.0 || k > 750.0 { return false }
+    if k < 69.0 { p.recover() }
+    else if k < 143.0 { p.set.pick = if p.set.pick > 1 { 1 } else { 2 }
+        p.changed = true
+        p.pace.again() }
+    else if k < 295.0 { p.set.weather = (p.set.weather + 1) % 4
+        p.sky(true) }
+    else if k < 407.0 { p.set.qual = (p.set.qual + 1) % 3
+        p.changed = true
+        p.pace.again() }
+    else if k < 521.0 { p.set.tod = (p.set.tod + 1) % 3
+        p.sky(true) }
+    else { p.go() }
+    true
+}
 /// A keyboard or a pad's cross: 0 left, 1 right, 2 gas, 3 brake, 4 handbrake, 5 camera.
 pub fn Play.key(mut p: Play, code: i32, down: bool) {
-    if code >= 0 && code < 4 { p.k[code.to_u64()] = down } else if down && code == 4 { p.hand = !p.hand } else if down && code == 5 { p.cam_mode = (p.cam_mode + 1) % 4 }
+    if code >= 0 && code < 4 { p.k[code.to_u64()] = down } else if down && code == 4 { p.hand = !p.hand } else if down && code == 5 { p.next_cam() }
 }
 /// Puts the car back on its wheels at the best spot close by.
 pub fn Play.recover(mut p: Play) {
@@ -488,26 +640,38 @@ pub fn Play.frame(mut p: Play, dt: f32, left: u64) {
 }
 /// Draws, and then puts the car back to where the physics left it.
 pub fn Play.draw(mut p: Play, mut v: view.View, w: i32, h: i32) needs { gl.Gl } {
-    if p.state == DRIVE && p.sc.dt > 0.0 && !p.demo { p.pace.adapt(p.sc.dt * 1000.0, 1000.0 / p.rate.to_f32()) }
+    if p.state == DRIVE && p.sc.dt > 0.0 && !p.demo { p.pace.adapt(p.sc.dt * 1000.0, 1000.0 / p.rate().to_f32()) }
     v.dyn_scale = p.pace.scale
+    std.mem.swap(mut p.air.a, mut p.sc.puffs)
     v.draw(mut p.w, p.sim.cars, p.sc, w, h)
+    std.mem.swap(mut p.air.a, mut p.sc.puffs)
     p.smooth.back(mut p.sim.cars) }
 
+priv fn one(b: bool) -> f32 { if b { 1.0 } else { 0.0 } }
 priv fn Play.drive(mut p: Play, dt: f32) {
-    let st = p.steer_t
+    let lean = p.set.steer == 2
+    if lean != p.lean { p.lean = lean
+        p.tilt.restart() }
+    if lean { p.tilt.feel = p.set.tilt.to_u64()
+        p.steer_t = p.tilt.step(dt) }
+    let arrows = p.set.steer == 1
+    let st = if arrows { one(p.held(C_RIGHT) || p.k[1]) - one(p.held(C_LEFT) || p.k[0]) } else { p.steer_t }
     let keys = p.k[0] || p.k[1]
-    if keys { st = (if p.k[1] { 1.0 } else { 0.0 }) - (if p.k[0] { 1.0 } else { 0.0 }) }
-    let rate = if !keys { 12.0 } else if st.abs() < p.steer.abs() { 7.0 } else { 3.4 }
+    if keys { st = one(p.k[1]) - one(p.k[0]) }
+    let rate = if !keys && !arrows { 12.0 } else if st.abs() < p.steer.abs() { 7.0 } else { 3.4 }
     p.steer += std.f32.clamp(st - p.steer, -rate * dt, rate * dt)
     let gt = if p.k[2] { 1.0 } else { p.gas_t }
     let bt = if p.k[3] { 1.0 } else { p.brk_t }
     p.gas += std.f32.clamp(gt - p.gas, -6.0 * dt, 2.6 * dt)
     p.brk += std.f32.clamp(bt - p.brk, -8.0 * dt, 4.5 * dt)
-    p.ped.step(mut p.sim.cars[0], p.gas, p.brk, p.hand, dt)
+    p.sim.cars[0].help = p.set.help
+    p.sim.cars[0].fragile = p.set.damage
+    p.ped.step(mut p.sim.cars[0], p.gas, p.brk, p.pull || p.let_out || p.hand, dt)
     p.sim.cars[0].steer_in = -p.steer
     p.sim.cars[0].throttle = p.ped.gas
     p.sim.cars[0].brake = p.ped.brake
     p.sim.cars[0].handbrake = p.hand
+    p.sim.cars[0].winch_cmd = if p.pull { 1 } else if p.let_out { -1 } else { 0 }
     if p.gas > 0.05 && p.hand && p.msg_t <= 0.0 { p.say("Handbrake is on", 1.5) }
 
     p.acc += dt
@@ -518,6 +682,12 @@ priv fn Play.drive(mut p: Play, dt: f32) {
         p.acc -= veh.DT }
     if n >= 14 { p.acc = 0.0 }
 
+    let at = p.sim.cars[0].p
+    let grass = p.quality().grass
+    p.air.most = if grass > 2000 { 200 } else if grass > 0 { 110 } else { 0 }
+    for i in 0..p.sim.cars.len() { let q = p.sim.cars[i].p
+        if i == 0 || std.f32.hypot(q[0] - at[0], q[2] - at[2]) < 60.0 { p.air.wheels(p.w, p.sim.cars[i], dt) } }
+    p.air.step(p.w, dt)
     let sp = p.sim.cars[0].speed().abs()
     let work: f32 = 0.0
     let sn: f32 = 0.0
@@ -531,23 +701,42 @@ priv fn Play.drive(mut p: Play, dt: f32) {
     p.wet_on = std.f32.min(1.0, p.wet_on + hull * dt * 0.8)
     if hull > 0.25 { p.mud_on = std.f32.max(0.15, p.mud_on - dt * 0.05)
         p.snow_on = std.f32.max(0.0, p.snow_on - dt * 0.15) }
+    let wash = p.sc.rain * (1.0 - p.sc.snow_here)
+    if wash > 0.05 { p.mud_on = std.f32.max(std.f32.min(p.mud_on, 0.12), p.mud_on - wash * dt * 0.006)
+        p.snow_on = std.f32.max(0.0, p.snow_on - wash * dt * 0.012) }
     p.wet_on = std.f32.max(0.0, p.wet_on - dt * 0.01)
     let hit = p.sim.cars[0].hit
     if hit > 2.0 && p.shake < hit * 0.02 { p.shake = std.f32.min(0.22, hit * 0.022) }
+    p.search()
     p.hints(sp, dt)
+    p.wheels.update(p.sim.cars[0], dt)
     p.smooth.show(mut p.sim.cars, p.acc / veh.DT)
     p.chase(dt)
+}
+/// Has the car come to a place for the first time?
+priv fn Play.search(mut p: Play) {
+    let at = p.sim.cars[0].p
+    let n = std.num.min(p.w.land.sites.len(), 64)
+    for i in 0..n {
+        if (p.set.found >> i.to_u32()) & 1 != 0 || std.f32.hypot(at[0] - p.w.land.sites[i].x, at[2] - p.w.land.sites[i].z) >= 30.0 { continue }
+        p.set.found = p.set.found | (1u64 << i.to_u32())
+        p.set.stale = true
+        if p.msg_t <= 0.0 { p.say("${p.w.land.sites[i].name} found. ${p.set.found.popcount()} of ${p.w.land.sites.len()}.", 5.0) }
+    }
 }
 priv fn Play.hints(mut p: Play, sp: f32, dt: f32) {
     let v = p.sim.cars[0]
     let spin = v.spin[0].abs() + v.spin[1].abs() + v.spin[2].abs() + v.spin[3].abs()
     let (drive, lock, up, on, fuel, flood) = (v.drive, v.lockers, v.m[4], v.engine_on, v.fuel, v.flood)
     p.stuck_t = if p.gas > 0.3 && sp < 0.5 && spin > 5.0 { p.stuck_t + dt } else { std.f32.max(0.0, p.stuck_t - dt * 2.0) }
+    let slope = p.slopes.step(p.sim.cars[0], dt)
+    if slope > 0 { p.say(slopes.SAYS[slope], 5.0)
+        p.stuck_t = -6.0 }
     if p.msg_t <= 0.0 {
-        if p.stuck_t > 2.5 { p.say(if drive != veh.L4 { "Stuck? Try 4L and gentle gas." } else if !lock { "Lock the diffs so all four wheels turn." } else { "Rock back and forth." }, 5.0)
+        if p.stuck_t > 2.5 { p.say(if drive != veh.L4 { "Stuck? Try 4L and gentle gas." } else if !lock { "Lock the diffs so all four wheels turn." } else { "Rock back and forth, or hook the winch to a tree." }, 5.0)
             p.stuck_t = -6.0 }
-        else if up < 0.25 && sp < 1.0 { p.say("On its side. The top right button puts it back.", 4.0) }
-        else if !on { p.say(if fuel <= 0.0 { "Out of fuel." } else if flood > 0.0 { "Water in the engine. Get it out of the deep part." } else { "Starting" }, 2.0) }
+        else if up < 0.25 && sp < 1.0 { p.say("On its side. Recover is in the menu.", 4.0) }
+        else if !on { p.say(if fuel <= 0.0 { "Out of fuel. The menu can tow you to a garage." } else if flood > 0.0 { "Water in the engine. Get it out of the deep part." } else { "Starting" }, 2.0) }
     }
     p.msg_t = std.f32.max(-1.0, p.msg_t - dt)
 }
@@ -584,8 +773,8 @@ priv fn Play.chase(mut p: Play, dt: f32) {
     p.cam_yaw = p.was[3] + follow(turned(p.cam_yaw - p.was[3]), 0.0, turned(want - p.was[3]), 3.4, dt)
     p.was[3] = want
     let cam = p.sc.cam
-    if p.cam_mode >= 2 {
-        let seat = p.cam_mode == 3
+    if p.set.cam >= 2 {
+        let seat = p.set.cam == 3
         let h = p.sim.cars[0].s.helm
         cam.at = if seat { p.sim.cars[0].point(h[0], h[1] + 0.30, h[2] - 0.42) } else { p.sim.cars[0].point(0.0, h[1] + 0.24, h[2] + 0.62) }
         let (si, c) = std.f32.sin_cos(-p.off_yaw)
@@ -594,8 +783,8 @@ priv fn Play.chase(mut p: Play, dt: f32) {
         p.cl = at
         cam.fov = 66.0
     } else {
-        let dist = (if p.cam_mode == 0 { 1.30 } else { 2.05 }) * p.sim.cars[0].s.length
-        let high = if p.cam_mode == 0 { 0.30 } else { 0.36 }
+        let dist = (if p.set.cam == 0 { 1.30 } else { 2.05 }) * p.sim.cars[0].s.length
+        let high = if p.set.cam == 0 { 0.30 } else { 0.36 }
         for k in 0..3 { p.cl[k] = follow(p.cl[k], p.was[k], at[k], if k == 1 { 7.9 } else { 34.0 }, dt) }
         if (p.cl[0] - at[0]).abs() + (p.cl[2] - at[2]).abs() > 7.0 { p.cl = at }
         let (sa, ca) = std.f32.sin_cos(p.cam_yaw - p.off_yaw)
@@ -619,6 +808,7 @@ priv fn Play.chase(mut p: Play, dt: f32) {
 }
 /// What the picture has to know.
 priv fn Play.scene(mut p: Play, dt: f32) {
+    p.weather(dt)
     let c = p.sc.cam.at
     let here = std.f32.min(1.0, p.w.land.plane(land.P_SNOW, c[0], c[2]) * 4.0)
     p.sc.snow_here += (here - p.sc.snow_here) * std.f32.min(1.0, dt * 0.5 + (if p.tick < 5 { 1.0 } else { 0.0 }))
@@ -631,10 +821,26 @@ priv fn Play.scene(mut p: Play, dt: f32) {
         p.sc.wake[i * 4 + 1] = p.sim.cars[0].cz[i]
         p.sc.wake[i * 4 + 2] = if p.sim.cars[0].wheel_water[i] > 0.02 { std.f32.min(1.0, p.sim.cars[0].spin[i].abs() * 0.06 + p.sc.speed * 0.1) } else { 0.0 } }
     p.sc.looks.clear()
-    let v = p.sim.cars[0]
-    let b = m4.Mat { m: [v.m[0], v.m[1], v.m[2], 0.0, v.m[3], v.m[4], v.m[5], 0.0, v.m[6], v.m[7], v.m[8], 0.0, v.p[0], v.p[1], v.p[2], 1.0] }
-    p.sc.looks.push(view.Look { car: 0, m: b, paint: PAINT, mud: p.mud_on, snow: p.snow_on, wet: p.wet_on, lamps: p.lamps && v.fuel > 0.0, bar: p.bar, brake: p.brk > 0.05, rev: v.gear_mode < 0 })
+    for i in 0..4 { p.sc.dust[i] = if i < 3 { p.air.dust_col[i] } else { p.air.dusty } }
+    if !p.sc.plate.eq(p.set.plate) { p.sc.plate = p.set.plate.clone() }
+    p.sc.contact = p.set.contact
+    p.wheels.on = p.set.wheels
+    for i in 0..p.sim.cars.len() { let k = p.look(i)
+        p.sc.looks.push(k) }
 }
+/// How one vehicle looks now.
+priv fn Play.look(p: Play, i: u64) -> view.Look {
+    let v = p.sim.cars[i]
+    let m = m4.Mat { m: [v.m[0], v.m[1], v.m[2], 0.0, v.m[3], v.m[4], v.m[5], 0.0, v.m[6], v.m[7], v.m[8], 0.0, v.p[0], v.p[1], v.p[2], 1.0] }
+    if i == 0 { return view.Look { car: 0, m, paint: PAINTS[p.set.paints[p.set.car.to_u64()].to_u64()], mud: p.mud_on, snow: p.snow_on, wet: p.wet_on, lamps: p.lamps && v.fuel > 0.0, bar: p.bar, brake: p.brk > 0.05, rev: v.gear_mode < 0 } }
+    let tr = v.passive_trailer()
+    let (sn, md) = (world.at(p.w.snow, v.p[0], v.p[2]), world.at(p.w.mud, v.p[0], v.p[2]))
+    view.Look { car: i.to_i32(), m, paint: if tr { TRAILER } else { PAINTS[1 + (hash(v.s.id) + p.set.done).abs().to_u64() % 5] }, mud: std.f32.max(p.mud_on * 0.7, 0.15 + 0.5 * md), snow: if tr { p.snow_on * 0.8 } else { std.f32.min(0.6, sn) }, lamps: !tr, brake: v.brake > 0.1, rev: v.gear_mode < 0 }
+}
+/// A name as a number, the way Java does it, so other people's cars keep their colours.
+@overflow(wrap) priv fn hash(s: str) -> i32 { let h: i32 = 0
+    for i in 0..s.len() { h = h * 31 + s.byte(i).to_i32() }
+    h }
 
 // ---------------------------------------------------------------- dials and buttons
 
@@ -673,7 +879,7 @@ priv fn pedal_ui(mut u: ui.Ui, ic: str, x: f32, y: f32, w: f32, h: f32, on: bool
         u.panel(x, y + h - f, w, f, 20.0, col, 0.92) }
     u.icon(ic, x + 5.0, y + 5.0, w - 10.0, h - 10.0, ui.WHITE, if on { 1.0 } else { 0.9 })
 }
-pub fn Play.hud(p: Play, mut u: ui.Ui, draws: i32, tris: i32, w: i32, h: i32) needs { gl.Gl } {
+pub fn Play.hud(mut p: Play, mut u: ui.Ui, draws: i32, tris: i32, w: i32, h: i32) needs { gl.Gl } {
     let v = p.sim.cars[0]
     let (l, rr) = (p.l, p.r)
     // dash
@@ -692,47 +898,153 @@ pub fn Play.hud(p: Play, mut u: ui.Ui, draws: i32, tris: i32, w: i32, h: i32) ne
     u.icon("engine", l + 92.0, 113.0, 24.0, 24.0, ui.WHITE, 0.85)
     u.rect(l + 121.0, 122.0, 47.0, 5.0, ui.WHITE, 0.18)
     u.rect(l + 121.0, 122.0, 47.0 * (1.0 - v.damage), 5.0, if v.damage > 0.5 { ui.RED } else { ui.GREEN }, 1.0)
-    // how fast it runs
-    u.panel(l - 14.0, 152.0, 300.0, 84.0, 18.0, ui.INK, 0.40)
-    let a = tenths(mut u, "fps", p.pace.fps, l, 158.0)
-    let _ = tenths(mut u, "ms", p.pace.ms, a, 158.0)
-    let b = tenths(mut u, "calc", p.pace.calc, l, 182.0)
-    let c = tenths(mut u, "draw", p.pace.draw, b, 182.0)
-    if p.pace.gpu > 0.0 { let _ = tenths(mut u, "chip", p.pace.gpu, c, 182.0) } else { u.text("chip -", c, 182.0, 20.0, -1, ui.ICE, 0.9) }
-    u.text("$w x $h", l, 206.0, 20.0, -1, ui.ICE, 0.9)
-    u.text("$draws draws", l + 110.0, 206.0, 20.0, -1, ui.ICE, 0.9)
-    u.text("${tris / 1000}k", l + 226.0, 206.0, 20.0, -1, ui.ICE, 0.9)
+    p.wheels.draw(mut u, l + 190.0, 12.0)
+    p.nearest(mut u)
+    if p.compare { p.show_compare(mut u, draws, tris, w, h) }
     // top right
-    u.chip("recover", "", rr - 64.0, 20.0, 64.0, 64.0, false, ui.AMBER)
-    u.chip("", if p.rate > 60 { "120" } else { "60" }, rr - 138.0, 20.0, 64.0, 64.0, p.rate > 60, ui.AMBER)
+    u.chip("menu", "", rr - 64.0, 20.0, 64.0, 64.0, false, ui.AMBER)
+    u.chip("map", "", rr - 138.0, 20.0, 64.0, 64.0, false, ui.AMBER)
     u.chip("cam", "", rr - 212.0, 20.0, 64.0, 64.0, false, ui.AMBER)
     u.chip("light", "", rr - 286.0, 20.0, 64.0, 64.0, p.lamps, if p.bar && p.lamps { ui.WHITE } else { ui.AMBER })
-    u.chip("", match p.qual { 0 => "Low", 1 => "Medium", _ => "High" }, rr - 402.0, 20.0, 106.0, 64.0, false, ui.AMBER)
-    u.chip("", match p.tod { 0 => "Dusk", 1 => "Night", _ => "Day" }, rr - 516.0, 20.0, 104.0, 64.0, false, ui.AMBER)
-    u.panel(rr - 750.0, 20.0, 224.0, 64.0, 18.0, ui.INK, 0.46)
-    u.text("GO TO", rr - 638.0, 26.0, 18.0, 0, ui.ICE, 0.9)
-    u.text(GO[p.next], rr - 638.0, 46.0, 28.0, 0, ui.WHITE, 1.0)
+    u.chip("", "JOBS", rr - 384.0, 20.0, 88.0, 64.0, false, ui.AMBER)
     // steering
-    let held = p.held(C_STEER)
-    let wx = l + 138.0
-    u.icon("dot", wx - WR, WY - WR, 2.0 * WR, 2.0 * WR, ui.INK, if held { 0.62 } else { 0.50 })
-    if held { u.icon("ring", wx - WR - 3.0, WY - WR - 3.0, 2.0 * WR + 6.0, 2.0 * WR + 6.0, ui.AMBER, 1.0) }
-    u.spun("wheel", wx, WY, WR * 1.86, WR * 1.86, p.steer * 1.9, ui.WHITE, if held { 1.0 } else { 0.88 })
+    if p.set.steer == 0 { p.wheel_ui(mut u, l + 138.0) }
+    else if p.set.steer == 1 { u.chip("left", "", l, 560.0, 118.0, 124.0, p.held(C_LEFT), ui.AMBER)
+        u.chip("right", "", l + 132.0, 560.0, 118.0, 124.0, p.held(C_RIGHT), ui.AMBER) }
+    else { p.tilt_bar(mut u, l) }
     // pedals
     pedal_ui(mut u, "gas", rr - 112.0, 508.0, 112.0, 176.0, p.held(C_GAS) || p.k[2], p.gas, ui.AMBER)
     pedal_ui(mut u, "brake", rr - 262.0, 556.0, 134.0, 128.0, p.held(C_BRAKE) || p.k[3], p.brk, ui.RED)
     // the brake pedal drives backwards now
     if v.gear_mode < 0 { u.panel(rr - 236.0, 500.0, 82.0, 48.0, 14.0, ui.AMBER, 0.95)
         u.text("R", rr - 195.0, 502.0, 40.0, 0, ui.INK, 1.0) }
-    // transfer case, diffs, handbrake
-    u.chip("", match v.drive { 0 => "2H", 1 => "4H", _ => "4L" }, bx(u.w, 0), BY, BS, BS, v.drive == veh.L4, ui.AMBER)
-    u.chip("lock", "DIFFS", bx(u.w, 1), BY, BS, BS, v.lockers, ui.AMBER)
-    u.chip("hand", "PARK", bx(u.w, 2), BY, BS, BS, p.hand, ui.RED)
-    if p.msg_t > 0.0 && p.msg.len() > 0 { let k = std.f32.min(1.0, p.msg_t * 2.0)
-        let tw = u.width(p.msg, 28.0) + 48.0
-        let m = u.w / 2.0
-        u.panel(m - tw / 2.0, 112.0, tw, 50.0, 24.0, ui.INK, 0.62 * k)
-        u.text(p.msg, m, 122.0, 28.0, 0, ui.WHITE, k) }
+    // transfer case, diffs, winch, handbrake
+    let page = u.w
+    u.chip("", match v.drive { 0 => "2H", 1 => "4H", _ => "4L" }, bx(page, 0), BY, BS, BS, v.drive == veh.L4, ui.AMBER)
+    u.chip("lock", "DIFFS", bx(page, 1), BY, BS, BS, v.lockers, ui.AMBER)
+    u.chip("winch", if v.winch_on { "RELEASE" } else { "WINCH" }, bx(page, 2), BY, BS, BS, v.winch_on, ui.AMBER)
+    u.chip("hand", "PARK", bx(page, 3), BY, BS, BS, p.hand, ui.RED)
+    if v.trailer >= 0 { u.chip("recover", "TRAILER", bx(page, 4), BY, BS, BS, true, ui.AMBER) }
+    if v.winch_on { p.rope_ui(mut u, v.rope_f / v.s.winch_n) }
+    p.message(mut u, 82.0, 0.62)
+    if p.set.fps { p.line.clear()
+        std.text.push_i64(mut p.line, whole(p.pace.fps).to_i64())
+        p.line.push(" fps  ")
+        std.text.push_i64(mut p.line, draws.to_i64())
+        p.line.push(" draws  ")
+        std.text.push_i64(mut p.line, (tris / 1000).to_i64())
+        p.line.push("k")
+        u.text(p.line, l + 4.0, 342.0, 20.0, -1, ui.WHITE, 0.8) }
+}
+priv fn Play.wheel_ui(p: Play, mut u: ui.Ui, wx: f32) needs { gl.Gl } {
+    let held = p.held(C_STEER)
+    u.icon("dot", wx - WR, WY - WR, 2.0 * WR, 2.0 * WR, ui.INK, if held { 0.62 } else { 0.50 })
+    if held { u.icon("ring", wx - WR - 3.0, WY - WR - 3.0, 2.0 * WR + 6.0, 2.0 * WR + 6.0, ui.AMBER, 1.0) }
+    u.spun("wheel", wx, WY, WR * 1.86, WR * 1.86, p.steer * 1.9, ui.WHITE, if held { 1.0 } else { 0.88 })
+}
+/// how far the phone is turned, and the button that calls this angle straight ahead
+priv fn Play.tilt_bar(p: Play, mut u: ui.Ui, l: f32) needs { gl.Gl } {
+    u.panel(l, 548.0, 250.0, 50.0, 20.0, ui.INK, 0.50)
+    let m = l + 125.0
+    let x = m + 106.0 * std.f32.clamp(p.steer, -1.0, 1.0)
+    u.rect(m - 106.0, 571.0, 212.0, 4.0, ui.WHITE, 0.35)
+    u.rect(std.f32.min(m, x), 569.0, (x - m).abs(), 8.0, ui.AMBER, 1.0)
+    u.rect(m - 1.5, 560.0, 3.0, 26.0, ui.WHITE, 0.9)
+    u.icon("dot", x - 13.0, 560.0, 26.0, 26.0, ui.WHITE, 1.0)
+    u.panel(l, 608.0, 250.0, 76.0, 20.0, ui.INK, 0.50)
+    u.text("CENTRE", m, 629.0, 30.0, 0, ui.WHITE, 1.0)
+}
+/// Pull and let out, and how tight the rope is.
+priv fn Play.rope_ui(p: Play, mut u: ui.Ui, pull: f32) needs { gl.Gl } {
+    let b = u.w / 2.0 - 150.0
+    let on = p.pull
+    u.panel(b, 500.0, 196.0, 96.0, 22.0, if on { ui.AMBER } else { ui.INK }, if on { 0.95 } else { 0.60 })
+    u.text("PULL", b + 98.0, 512.0, 44.0, 0, if on { ui.INK } else { ui.WHITE }, 1.0)
+    u.text("hold", b + 98.0, 562.0, 20.0, 0, if on { ui.INK } else { ui.ICE }, 1.0)
+    let out = p.let_out
+    u.panel(b + 206.0, 500.0, 94.0, 96.0, 22.0, if out { ui.AMBER } else { ui.INK }, if out { 0.95 } else { 0.60 })
+    u.text("OUT", b + 253.0, 530.0, 30.0, 0, if out { ui.INK } else { ui.WHITE }, 1.0)
+    let t = std.f32.min(1.0, pull)
+    u.rect(b, 488.0, 300.0, 5.0, ui.WHITE, 0.2)
+    u.rect(b, 488.0, 300.0 * t, 5.0, if t > 0.9 { ui.RED } else { ui.AMBER }, 1.0)
+}
+/// A line of words in the middle that goes away by itself.
+pub fn Play.message(p: Play, mut u: ui.Ui, y0: f32, dark: f32) needs { gl.Gl } {
+    if p.msg_t <= 0.0 || p.msg.len() == 0 { return }
+    let a = std.f32.min(1.0, p.msg_t * 2.0)
+    let size = fit(u, p.msg, 28.0, u.w - 120.0)
+    let tw = u.width(p.msg, size) + 48.0
+    let m = u.w / 2.0
+    let y = if p.wheels.on && m - tw / 2.0 < p.l + 330.0 { 152.0 } else { y0 }
+    u.panel(m - tw / 2.0, y, tw, 50.0, 24.0, ui.INK, dark * a)
+    u.text(p.msg, m, y + 10.0 + (28.0 - size) / 2.0, size, 0, ui.WHITE, a)
+}
+/// the letter size at which a line fits a width
+pub fn fit(u: ui.Ui, s: str, size: f32, wide: f32) -> f32 { size * std.f32.min(1.0, wide / std.f32.max(1.0, u.width(s, size))) }
+/// Adds a distance to a line: whole tens of metres, or kilometres with one place.
+pub fn push_dist(mut s: str, d: f32) {
+    if d < 1000.0 { std.text.push_i64(mut s, (whole(d / 10.0) * 10).to_i64())
+        s.push(" m")
+        return }
+    let n = whole(d / 100.0).to_i64()
+    std.text.push_i64(mut s, n / 10)
+    s.push(".")
+    std.text.push_i64(mut s, n % 10)
+    s.push(" km")
+}
+/// name and distance with an arrow that points the way
+pub fn Play.heading(mut p: Play, mut u: ui.Ui, name: str, gx: f32, gz: f32, far: f32, y: f32, col: [f32; 4]) needs { gl.Gl } {
+    let at = p.sim.cars[0].p
+    let d = p.sc.cam.dir
+    let a = std.f32.atan2(gx - at[0], gz - at[2])
+    let c = std.f32.atan2(d[0], d[2])
+    p.line.clear()
+    p.line.push(name)
+    p.line.push("  ")
+    push_dist(mut p.line, far)
+    let tw = u.width(p.line, 24.0) + 66.0
+    let tx = std.f32.min(u.w / 2.0 - tw / 2.0, p.r - 396.0 - tw)
+    u.panel(tx, y, tw, 40.0, 20.0, ui.INK, 0.5)
+    u.spun("arrow", tx + 24.0, y + 20.0, 20.0, 24.0, c - a, col, 1.0)
+    u.text(p.line, tx + 44.0, y + 7.0, 24.0, -1, ui.WHITE, 1.0)
+}
+/// With nothing to do, the nearest place that wasn't found yet is the way to go.
+priv fn Play.nearest(mut p: Play, mut u: ui.Ui) needs { gl.Gl } {
+    let at = p.sim.cars[0].p
+    let best: f32 = 1000000000.0
+    let k: u64 = 99
+    for i in 0..std.num.min(p.w.land.sites.len(), 64) {
+        if (p.set.found >> i.to_u32()) & 1 != 0 { continue }
+        let d = std.f32.hypot(p.w.land.sites[i].x - at[0], p.w.land.sites[i].z - at[2])
+        if d < best { best = d
+            k = i }
+    }
+    if k == 99 { return }
+    let (x, z) = (p.w.land.sites[k].x, p.w.land.sites[k].z)
+    let name = std.mem.take(mut p.w.land.sites[k].name)
+    p.heading(mut u, name, x, z, best, 20.0, ui.AMBER)
+    p.w.land.sites[k].name = move name
+}
+/// How fast it runs, and quick ways to change what the Java version is compared at.
+priv fn Play.show_compare(p: Play, mut u: ui.Ui, draws: i32, tris: i32, w: i32, h: i32) needs { gl.Gl } {
+    let (l, rr) = (p.l, p.r)
+    u.panel(l - 14.0, 344.0, 300.0, 84.0, 18.0, ui.INK, 0.40)
+    let a = tenths(mut u, "fps", p.pace.fps, l, 350.0)
+    let _ = tenths(mut u, "ms", p.pace.ms, a, 350.0)
+    let b = tenths(mut u, "calc", p.pace.calc, l, 374.0)
+    let c = tenths(mut u, "draw", p.pace.draw, b, 374.0)
+    if p.pace.gpu > 0.0 { let _ = tenths(mut u, "chip", p.pace.gpu, c, 374.0) } else { u.text("chip -", c, 374.0, 20.0, -1, ui.ICE, 0.9) }
+    u.text("$w x $h", l, 398.0, 20.0, -1, ui.ICE, 0.9)
+    u.text("$draws draws", l + 110.0, 398.0, 20.0, -1, ui.ICE, 0.9)
+    u.text("${tris / 1000}k", l + 226.0, 398.0, 20.0, -1, ui.ICE, 0.9)
+    u.chip("recover", "", rr - 64.0, CY, 64.0, 60.0, false, ui.AMBER)
+    u.chip("", if p.set.pick > 1 { "120" } else { "60" }, rr - 138.0, CY, 64.0, 60.0, p.set.pick > 1, ui.AMBER)
+    u.chip("", WEATHER[p.set.weather.to_u64()], rr - 290.0, CY, 142.0, 60.0, false, ui.AMBER)
+    u.chip("", match p.set.qual { 0 => "Low", 1 => "Medium", _ => "High" }, rr - 402.0, CY, 106.0, 60.0, false, ui.AMBER)
+    u.chip("", match p.set.tod { 0 => "Dusk", 1 => "Night", _ => "Day" }, rr - 516.0, CY, 104.0, 60.0, false, ui.AMBER)
+    u.panel(rr - 750.0, CY, 224.0, 60.0, 18.0, ui.INK, 0.46)
+    u.text("GO TO", rr - 638.0, CY + 5.0, 18.0, 0, ui.ICE, 0.9)
+    u.text(GO[p.next], rr - 638.0, CY + 24.0, 28.0, 0, ui.WHITE, 1.0)
 }
 /// Notes the times of one picture: when it began, when the drawing began, when all was sent.
 pub fn Pace.note(mut p: Pace, t0: u64, t1: u64, t2: u64, choosing: f32) {
