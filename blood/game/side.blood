@@ -88,3 +88,674 @@ pub fn lines(l: land.Land) -> Vec<[f32; 5]> {
 fn spans(set: Vec<([f32; 3], bool)>, w: f32, mut out: Vec<[f32; 5]>) {
     for k in 1..set.len() { if !set[k].1 { out.push([set[k - 1].0[0], set[k - 1].0[2], set[k].0[0], set[k].0[2], w]) } }
 }
+
+// ------------------------------------------------------------------ the kinds of things
+pub const LAMP: u8 = 0
+pub const LAMP2: u8 = 1
+pub const POLE: u8 = 2
+pub const PYLON: u8 = 3
+pub const WIRE: u8 = 4
+pub const WIREH: u8 = 5
+pub const DELIN: u8 = 6
+pub const SNOWP: u8 = 7
+pub const RAIL: u8 = 8
+pub const MEDIAN: u8 = 9
+pub const KM: u8 = 10
+pub const BOARD: u8 = 11
+pub const WARN: u8 = 12
+pub const CHEV: u8 = 13
+pub const FENCE: u8 = 14
+pub const CULV: u8 = 15
+pub const DECK: u8 = 16
+pub const DECKH: u8 = 17
+pub const PIER: u8 = 18
+pub const PARA: u8 = 19
+pub const WOOD: u8 = 20
+pub const BLOCK: u8 = 21
+pub const RAILE: u8 = 22
+pub const WOODE: u8 = 23
+pub const BLOCKE: u8 = 24
+pub const RAILB: u8 = 25
+pub const WOODB: u8 = 26
+pub const BLOCKB: u8 = 27
+pub const GONE: u8 = 28
+pub const KINDS: u64 = 29
+pub const MODEL: [str; 29] = ["rd_lamp", "rd_lamp2", "rd_pole", "rd_pylon", "rd_wire", "rd_wireh", "rd_delin", "rd_snowp", "rd_rail", "rd_median", "rd_km", "rd_board", "rd_warn", "rd_chev", "rd_fence", "rd_culv", "rd_deck", "rd_deckh", "rd_pier", "rd_para", "rd_wood", "rd_block", "rd_raile", "rd_woode", "rd_blocke", "rd_railb", "rd_woodb", "rd_blockb", "rd_gone"]
+/// metres up to which each is drawn
+pub const FAR: [f32; 29] = [520.0, 620.0, 420.0, 1500.0, 330.0, 1100.0, 130.0, 170.0, 230.0, 420.0, 150.0, 320.0, 230.0, 230.0, 150.0, 90.0, 900.0, 900.0, 900.0, 420.0, 230.0, 260.0, 200.0, 180.0, 240.0, 230.0, 230.0, 260.0, 0.0]
+/// how deep each sinks into the ground by then, so nothing appears all at once; 0 stays
+pub const TALL: [f32; 29] = [9.5, 9.5, 9.0, 0.0, 0.0, 0.0, 1.2, 2.2, 1.0, 1.1, 1.2, 4.0, 3.0, 2.4, 1.4, 0.8, 0.0, 0.0, 0.0, 0.0, 1.1, 1.0, 1.0, 1.1, 1.0, 1.0, 1.1, 1.0, 0.0]
+/// size of a round post a car can hit; 0 stands in no one's way, below 0 bends over
+const HARD: [f32; 29] = [0.16, 0.18, 0.19, 0.0, 0.0, 0.0, -0.12, -0.12, 0.0, 0.0, -0.12, 0.0, -0.15, -0.15, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+const PI: f32 = 3.1415927
+/// numbers per thing; squares of 128 m, 64 across
+pub const F: u64 = 6
+pub const CELL: f32 = 128.0
+pub const CN: i32 = 64
+
+/// Letters on a sign.
+pub struct Text { pub x: f32, pub y: f32, pub z: f32, pub yaw: f32, pub size: f32, pub line: Vec<str> }
+
+pub struct Side {
+    /// x, y, z, stretch along, turn, slope for each thing; kind; first of each 128 m square
+    pub at: Vec<f32>, pub kind: Vec<u8>, pub first: Vec<u32>, pub lo: Vec<f32>, pub hi: Vec<f32>, pub down: Vec<bool>, pub count: u64
+    pub texts: Vec<Text>
+    /// What is near each of the last three vehicles asked for. Round posts: x, z, radius. Rails: x, z,
+    /// direction (sine, cosine), length, height, slope, number, half thickness.
+    pub posts: [Vec<[f32; 3]>; 3], pub walls: [Vec<[f32; 9]>; 3]
+    priv kx: [f32; 3], priv kz: [f32; 3], priv turn: u64
+    /// rails taken away for a vehicle: number and what it was
+    priv taken: Vec<(u64, u8)>
+}
+
+// ------------------------------------------------------------------ setting them out
+struct Plan { raw: Vec<[f32; 7]>, texts: Vec<Text>, cross: Vec<[f32; 4]>, fresh: Vec<(i32, i32)>, has: Vec<bool>, has_st: f32, p: Spot }
+
+fn Plan.put(mut a: Plan, kind: u8, x: f32, y: f32, z: f32, stretch: f32, yaw: f32, slope: f32) { a.raw.push([x, y, z, stretch, yaw, slope, kind.to_f32()]) }
+fn Plan.crossing(a: Plan, x: f32, z: f32, own: u64) -> f32 {
+    let b: f32 = 1.0e9
+    for c in a.cross { if c[2] != own.to_f32() || c[3] >= 0.0 { b = land.mn(b, land.hyp(c[0] - x, c[1] - z)) } }
+    b
+}
+/// How sharply the road turns here, radians over 24 m; above 0 is a left bend.
+fn Plan.bend(mut a: Plan, l: land.Land, i: u64, s: f32) -> f32 {
+    a.p.go(l, i, s - 12.0)
+    let c = a.p.yaw
+    a.p.go(l, i, s + 12.0)
+    let d = (a.p.yaw - c).to_f64()
+    std.f64.atan2(std.f64.sin(d), std.f64.cos(d)).to_f32()
+}
+fn free(l: land.Land, x: f32, z: f32, room: f32) -> bool { l.clear(x, z, room) && site(l, x, z) > 27.0 }
+/// Where a road ends on another one: x, z, road, other road.
+fn crossings(l: land.Land) -> Vec<[f32; 4]> {
+    let out: Vec<[f32; 4]> = []
+    for i in 0..l.roads.len() {
+        let p: [f32] = l.roads[i]
+        for e in 0..2 {
+            let k: u64 = if e == 0 { 0 } else { p.len() - 3 }
+            let x = p[k]
+            let z = p[k + 1]
+            let on: f32 = -1.0
+            let bd: f32 = 676.0
+            for j in 0..l.roads.len() {
+                if j == i { continue }
+                let o: [f32] = l.roads[j]
+                let c: u64 = 0
+                while c < o.len() {
+                    let d = (o[c] - x) * (o[c] - x) + (o[c + 1] - z) * (o[c + 1] - z)
+                    if d < bd {
+                        bd = d
+                        on = j.to_f32()
+                    }
+                    c += 3
+                }
+            }
+            out.push([x, z, i.to_f32(), on])
+        }
+    }
+    out
+}
+@inline fn facing(k: f32, yaw: f32) -> f32 { if k > 0.0 { yaw } else { yaw + PI } }
+fn Plan.lamp(mut a: Plan, l: land.Land, kind: u8, o: f32, yaw: f32, k: f32) -> bool {   // the arm reaches to the left of its own direction
+    let x = a.p.sx(o)
+    let z = a.p.sz(o)
+    if !free(l, x, z, 0.7) { return false }
+    a.put(kind, x, l.stand(x, z) - 0.1, z, 1.0, facing(k, yaw), 0.0)
+    true
+}
+const TWO: [f32; 2] = [-1.0, 1.0]
+fn Plan.road(mut a: Plan, l: land.Land, i: u64) {
+    let kd = l.road_kind[i]
+    if land.rutted(kd) { return }
+    let len = l.run[i][l.run[i].len() - 1]
+    let hw = land.HW[kd.to_u64()]
+    a.p.seg = 0
+    let tar = land.paved(kd)
+    let high = kd == 3
+    let sd: f32 = if hash(i.to_i32(), 3) < 0.5 { 1.0 } else { -1.0 }
+    // lamps: near places, and along the highway where roads meet
+    let n: i32 = 0
+    let s: f32 = 8.0
+    while s < len - 4.0 {
+        let at = s
+        s += if high { 38.0 } else { 32.0 }
+        a.p.go(l, i, at)
+        let d = site(l, a.p.x, a.p.z)
+        let c = if high { a.crossing(a.p.x, a.p.z, i) } else { 1.0e9 }
+        if !(d < (if tar { 210.0 } else { 90.0 }) || c < 150.0) || over(l, i, at) { continue }
+        let yaw = a.p.yaw
+        if high {
+            if c < 46.0 || d < 66.0 || at < 61.0 || at > len - 61.0 { for k in TWO { let _ = a.lamp(l, LAMP, k * (hw + 2.0), yaw, k) } } else { a.put(LAMP2, a.p.x, a.p.y + 0.05, a.p.z, 1.0, yaw, 0.0) }
+        } else {
+            let k = if n & 1 == 0 { sd } else { -sd }
+            n += 1
+            if !a.lamp(l, LAMP, k * (hw + 1.3), yaw, k) { let _ = a.lamp(l, LAMP, -k * (hw + 1.3), yaw, -k) }
+        }
+    }
+    // power: wooden poles along sealed roads, steel pylons by the highway
+    if kd == 0 && len > 250.0 { a.line(l, i, 46.0, sd * (hw + 3.6), POLE, WIRE, len) }
+    if high { a.line(l, i, 170.0, sd * (hw + 27.0), PYLON, WIREH, len) }
+    a.rails(l, i, kd, hw, len, tar, high)
+    // posts that show the edge, where no rail does
+    s = 20.0
+    while s < len - 10.0 {
+        let at = s
+        s += if high { 50.0 } else if kd == 0 { 40.0 } else { 45.0 }
+        a.p.go(l, i, at)
+        let sn = l.plane(land.P_SNOW, a.p.x, a.p.z)
+        if kd == 1 && sn < 0.2 || over(l, i, at) { continue }
+        for k in TWO {
+            let o = k * (hw + (if high { 1.95 } else { 0.95 }))
+            let x = a.p.sx(o)
+            let z = a.p.sz(o)
+            if !a.railed(at, if k > 0.0 { 0 } else { 1 }) && free(l, x, z, 0.7) { a.put(if sn > 0.2 { SNOWP } else { DELIN }, x, l.stand(x, z) - 0.05, z, 1.0, facing(k, a.p.yaw), 0.0) }
+        }
+    }
+    // bends: a warning ahead, arrows round the outside
+    let last: f32 = -200.0
+    if kd < 2 {
+        s = 70.0
+        while s < len - 70.0 {
+            let at = s
+            s += 6.0
+            let b = a.bend(l, i, at)
+            if land.ab(b) < (if tar { 0.62 } else { 0.95 }) || at - last < 12.0 { continue }
+            a.p.go(l, i, at)
+            let o = (if b > 0.0 { 1.0 } else { -1.0 }) * (hw + 1.9 + l.extra(i, a.p.seg))
+            let x = a.p.sx(o)
+            let z = a.p.sz(o)
+            if free(l, x, z, 0.8) { a.put(CHEV, x, l.stand(x, z) - 0.05, z, 1.0, a.p.yaw, 0.0) }
+            if at - last > 70.0 { for k in TWO {
+                a.p.go(l, i, at - k * 62.0)
+                let wx = a.p.sx(k * (hw + 1.5))
+                let wz = a.p.sz(k * (hw + 1.5))
+                if free(l, wx, wz, 0.7) { a.put(WARN, wx, l.stand(wx, wz) - 0.05, wz, 1.0, facing(k, a.p.yaw), 0.0) }
+            } }
+            last = at
+        }
+    }
+    if tar { a.signs(l, i, hw, len, high) }
+    a.farm(l, i, hw, len)
+    a.bridges(l, i, hw, high)
+    // culverts under low dams
+    if high { return }
+    last = -400.0
+    s = 40.0
+    while s < len - 40.0 {
+        let at = s
+        s += 7.0
+        if at - last < 230.0 || over(l, i, at) { continue }
+        a.p.go(l, i, at)
+        let y = a.p.y
+        if y - l.coarse(a.p.sx(hw + 9.0), a.p.sz(hw + 9.0)) < 1.0 || y - l.coarse(a.p.sx(-hw - 9.0), a.p.sz(-hw - 9.0)) < 1.0 || site(l, a.p.x, a.p.z) < 60.0 { continue }
+        last = at
+        for k in TWO {
+            let o = k * (hw + 2.6)
+            let x = a.p.sx(o)
+            let z = a.p.sz(o)
+            if l.clear(x, z, 1.0) { a.put(CULV, x, l.stand(x, z) - 0.45, z, 1.0, facing(k, a.p.yaw), 0.0) }
+        }
+    }
+}
+fn Plan.line(mut a: Plan, l: land.Land, i: u64, step: f32, off: f32, pole: u8, wire: u8, len: f32) {
+    let set = poles(l, mut a.p, i, step, off, pole == PYLON, len)
+    for k in 0..set.len() {
+        let c = set[k].0
+        let back = k > 0 && !set[k].1
+        let on = k + 1 < set.len() && !set[k + 1].1
+        if !back && !on { continue }
+        let f = if back { set[k - 1].0 } else { c }
+        let t = if on { set[k + 1].0 } else { c }
+        a.put(pole, c[0], c[1] - 0.25, c[2], 1.0, land.atan2f(t[0] - f[0], t[2] - f[2]), 0.0)
+        if on { a.put(wire, c[0], c[1] - 0.25, c[2], land.hyp(t[0] - c[0], t[2] - c[2]), land.atan2f(t[0] - c[0], t[2] - c[2]), t[1] - c[1]) }
+    }
+}
+fn Plan.railed(a: Plan, s: f32, e: i32) -> bool {
+    let k = (s / a.has_st).to_i32() * 2 + e
+    k >= 0 && k.to_u64() < a.has.len() && a.has[k.to_u64()]
+}
+/// Room for a village, a yard and the way into it.
+fn yard(l: land.Land, x: f32, z: f32) -> bool {
+    for t in l.sites {
+        let r: f32 = if t.kind == 6 { 125.0 } else if t.kind == 7 { 40.0 } else { 54.0 }
+        let dx = t.x - x
+        let dz = t.z - z
+        if dx * dx + dz * dz < r * r { return true }
+    }
+    false
+}
+/// Rails stand on the outside of bends, over drops, by the water, along the highway and in the mountains; flat open straights, villages, yards and the mouths of other roads stay free.
+fn Plan.rails(mut a: Plan, l: land.Land, i: u64, kd: i32, hw: f32, len: f32, tar: bool, high: bool) {
+    let m = std.num.max(1, land.fl(len / 3.0 + 0.5)).to_u64()
+    let st = len / m.to_f32()
+    let on: Vec<bool> = Vec.filled(2 * m, false)
+    a.has_st = st
+    for k in 0..m {
+        let s = (k.to_f32() + 0.5) * st
+        if s < 9.0 || s > len - 9.0 { continue }
+        let b = a.bend(l, i, s)
+        a.p.go(l, i, s)
+        let y = a.p.y
+        let mount = l.plane(land.P_ROCK, a.p.x, a.p.z) > 0.22 || y > 105.0
+        for e in 0..2 {
+            let o: f32 = if e == 0 { 1.0 } else { -1.0 }
+            let x = a.p.sx(o * (hw + 11.0))
+            let z = a.p.sz(o * (hw + 11.0))
+            let lie = l.coarse(x, z)
+            let drop = land.mx(y - lie, y - l.coarse(a.p.sx(o * (hw + 6.0)), a.p.sz(o * (hw + 6.0))))
+            let wa = l.water_at(x, z)
+            if wa > lie + 0.2 && wa > y - 8.0 { drop += 3.0 }
+            let out = b * o > 0.0
+            let t = land.ab(b)
+            on[k * 2 + e] = if high { drop > 0.5 || t > 0.05 || mount } else if tar { drop > 1.1 || out && t > 0.09 && drop > -2.0 || mount && drop > -0.4 } else { drop > 1.7 || out && t > 0.20 && drop > -1.2 || mount && drop > 0.5 }
+        }
+    }
+    a.fresh.clear()
+    for e in 0..2 {
+        let t: Vec<bool> = Vec.filled(m, false)
+        for k in 0..m { for g in (if k > 4 { k - 4 } else { 0 })..std.num.min(m, k + 5) { if on[g * 2 + e] { t[k] = true } } }
+        let last: i64 = -99
+        for k in 0..m { if t[k] {
+            if k.to_i64() - last <= 9 && last >= 0 { for g in last.to_u64()..k { t[g] = true } }
+            last = k.to_i64()
+        } }
+        let sd: f32 = if e == 0 { 1.0 } else { -1.0 }
+        let off: Vec<f32> = Vec.filled(m, 0.0)
+        for k in 0..m {
+            let s = (k.to_f32() + 0.5) * st
+            let b = a.bend(l, i, s) * sd
+            a.p.go(l, i, s)
+            off[k] = sd * (hw + (if high { 1.6 } else if tar { 0.95 } else { 1.05 }) + l.extra(i, a.p.seg))
+            if !t[k] { continue }
+            let x = a.p.sx(off[k])
+            let z = a.p.sz(off[k])
+            // another road, or another leg of this one, comes this close: its mouth stays open
+            if over(l, i, s) || b < -0.62 && !high || s < 8.0 || s > len - 8.0 || yard(l, a.p.x, a.p.z) || !l.clear(x, z, 0.25) || !l.clear_of(x, z, 5.5, i.to_i32()) { t[k] = false }
+        }
+        let c: u64 = 0
+        while c < m {
+            if !t[c] {
+                c += 1
+                continue
+            }
+            let b = c
+            while b + 1 < m && t[b + 1] { b += 1 }
+            if b - c >= 5 {
+                let body = a.look(l, i, (c + b + 1).to_f32() * 0.5 * st, kd, high)
+                let cap = if body == RAIL { RAILE } else if body == WOOD { WOODE } else { BLOCKE }
+                for k in c..b + 1 {
+                    let s = (k.to_f32() + 0.5) * st
+                    let n0 = k == c && !over(l, i, s - st)
+                    let n1 = k == b && !over(l, i, s + st)
+                    let o0 = if k > 0 { (off[k] + off[k - 1]) / 2.0 } else { off[k] }
+                    let o1 = if k + 1 < m { (off[k] + off[k + 1]) / 2.0 } else { off[k] }
+                    if n0 { o0 = off[k] + sd * 0.55 }
+                    if n1 { o1 = off[k] + sd * 0.55 }
+                    a.rail(l, i, if n0 || n1 { cap } else { body }, s - st / 2.0, s + st / 2.0, o0, o1, n0)
+                }
+            }
+            c = b + 1
+        }
+    }
+    a.has = Vec.filled(2 * m, false)
+    for r in a.fresh.clone() { a.has[(r.0 * 2 + r.1).to_u64()] = true }
+    a.fresh.clear()
+    if high {
+        let t: Vec<bool> = Vec.filled(m, false)
+        for k in 0..m {
+            let s = (k.to_f32() + 0.5) * st
+            a.p.go(l, i, s)
+            t[k] = !(site(l, a.p.x, a.p.z) < 60.0 || a.crossing(a.p.x, a.p.z, i) < 40.0 || s < 55.0 || s > len - 55.0)
+        }
+        for k in 0..m { if t[k] {
+            let n0 = k == 0 || !t[k - 1]
+            let n1 = k == m - 1 || !t[k + 1]
+            a.rail(l, i, if n0 || n1 { BLOCKE } else { MEDIAN }, k.to_f32() * st, (k + 1).to_f32() * st, 0.0, 0.0, n0)
+        } }
+    }
+}
+/// Steel on sealed roads and the highway, wood on gravel and through woods, concrete blocks high in the mountains.
+fn Plan.look(mut a: Plan, l: land.Land, i: u64, s: f32, kd: i32, high: bool) -> u8 {
+    a.p.go(l, i, s)
+    if high { return RAIL }
+    let x = a.p.x
+    let z = a.p.z
+    if a.p.y > 118.0 || l.plane(land.P_ROCK, x, z) > 0.35 && a.p.y > 60.0 { return BLOCK }
+    if kd == 1 { return if l.plane(land.P_SAND, x, z) > 0.5 { RAIL } else { WOOD } }
+    if l.plane(land.P_DENS, x, z) > 0.42 && hash(i.to_i32(), 11) < 0.6 { WOOD } else { RAIL }
+}
+/// A stretch of rail between two spots along the road, each with its own distance from the middle. An end piece runs down into the ground; back turns it round for the near end of a rail.
+fn Plan.rail(mut a: Plan, l: land.Land, i: u64, kind: u8, s0: f32, s1: f32, o0: f32, o1: f32, back: bool) {
+    a.p.go(l, i, s0)
+    let p: [f32; 3] = [a.p.sx(o0), a.p.y, a.p.sz(o0)]
+    a.p.go(l, i, s1)
+    let q: [f32; 3] = [a.p.sx(o1), a.p.y, a.p.sz(o1)]
+    let turned = if kind == RAILE || kind == WOODE || kind == BLOCKE { back } else { o0 < 0.0 }
+    if turned { a.between(kind, q, p) } else { a.between(kind, p, q) }
+    if o0 != 0.0 { a.fresh.push((land.fl(s0 / a.has_st + 0.5), if o0 > 0.0 { 0 } else { 1 })) }
+}
+fn Plan.between(mut a: Plan, kind: u8, p: [f32; 3], q: [f32; 3]) {
+    let m = land.mx(0.1, land.hyp(q[0] - p[0], q[2] - p[2]))
+    a.put(kind, p[0], p[1], p[2], m / 3.0, land.atan2f(q[0] - p[0], q[2] - p[2]), (q[1] - p[1]) / m)
+}
+/// One straight piece between two points of a line beside the road; room below 0 asks for none.
+fn Plan.piece(mut a: Plan, l: land.Land, i: u64, kind: u8, s: f32, st: f32, o: f32, right: bool, room: f32) {
+    a.p.go(l, i, s - st / 2.0)
+    let p: [f32; 3] = [a.p.sx(o), a.p.y, a.p.sz(o)]
+    a.p.go(l, i, s + st / 2.0)
+    let q: [f32; 3] = [a.p.sx(o), a.p.y, a.p.sz(o)]
+    let mx = (p[0] + q[0]) / 2.0
+    let mz = (p[2] + q[2]) / 2.0
+    if room >= 0.0 && (!l.clear(mx, mz, room * 0.6) || !l.clear(p[0], p[2], room * 0.6) || !l.clear(q[0], q[2], room * 0.6) || site(l, mx, mz) < 27.0) { return }
+    if !right { std.mem.swap(mut p, mut q) }
+    if kind == FENCE {
+        p[1] = l.stand(p[0], p[2])
+        q[1] = l.stand(q[0], q[2])
+        if land.ab(p[1] - q[1]) > land.mx(0.1, land.hyp(q[0] - p[0], q[2] - p[2])) * 0.5 { return }
+    }
+    a.between(kind, p, q)
+}
+fn Plan.text(mut a: Plan, x: f32, y: f32, z: f32, yaw: f32, fwd: f32, size: f32, move line: Vec<str>) { a.texts.push(Text { x: x - land.sinf(yaw) * fwd, y, z: z - land.cosf(yaw) * fwd, yaw, size, line }) }
+fn Plan.signs(mut a: Plan, l: land.Land, i: u64, hw: f32, len: f32, high: bool) {
+    let km: i32 = 1
+    while (km * 1000).to_f32() < len - 60.0 {
+        let s = (km * 1000).to_f32()
+        for k in TWO {
+            a.p.go(l, i, s)
+            let o = k * (hw + (if high { 2.1 } else { 1.2 }))
+            let x = a.p.sx(o)
+            let z = a.p.sz(o)
+            let yaw = facing(k, a.p.yaw)
+            if !free(l, x, z, 0.6) { continue }
+            let y = l.stand(x, z)
+            a.put(KM, x, y, z, 1.0, yaw, 0.0)
+            let left = if k > 0.0 { km } else { std.num.max(1, land.fl((len - s) / 1000.0 + 0.5)) }
+            a.text(x, y + 1.13, z, yaw, 0.10, 0.24, ["$left"])
+        }
+        km += 1
+    }
+    for k in TWO {
+        let s: f32 = 95.0
+        while s < len - 150.0 {
+            let from = if k > 0.0 { s } else { len - s }
+            s += 1700.0
+            let names = ahead(l, i, from, k, len)
+            if names.len() == 0 { continue }
+            for t in 0..6 {
+                a.p.go(l, i, from + k * t.to_f32() * 11.0)
+                let o = k * (hw + (if high { 4.2 } else { 3.2 }))
+                let x = a.p.sx(o)
+                let z = a.p.sz(o)
+                let yaw = facing(k, a.p.yaw)
+                if !l.clear(x, z, 2.1) || site(l, x, z) < 32.0 { continue }
+                let y = land.mx(l.stand(x, z), a.p.y - 1.0)
+                a.put(BOARD, x, y, z, 1.0, yaw, 0.0)
+                a.text(x, y + 2.95, z, yaw, 0.12, 0.46, names.clone())
+                break
+            }
+        }
+    }
+}
+/// The next places along this road and the one near its end, with distances.
+fn ahead(l: land.Land, i: u64, from: f32, dir: f32, len: f32) -> Vec<str> {
+    let found: Vec<(f32, u64)> = []
+    let p: [f32] = l.roads[i]
+    let n = p.len() / 3
+    let e: u64 = if dir > 0.0 { (n - 1) * 3 } else { 0 }
+    for c in 0..l.sites.len() {
+        let sx = l.sites[c].x
+        let sz = l.sites[c].z
+        let b: f32 = 1.0e9
+        let at: f32 = 0.0
+        for k in 0..n {
+            let v = land.hyp(p[k * 3] - sx, p[k * 3 + 1] - sz)
+            if v < b {
+                b = v
+                at = l.run[i][k]
+            }
+        }
+        if b > 160.0 {
+            let closest = true
+            for t in 0..l.sites.len() { if t != c && land.hyp(l.sites[t].x - p[e], l.sites[t].z - p[e + 1]) < land.hyp(sx - p[e], sz - p[e + 1]) { closest = false } }
+            if !closest { continue }
+        }
+        let along = (at - from) * dir
+        let all = along + b
+        if along < 60.0 || b > 160.0 && !(at * dir >= (if dir > 0.0 { len } else { 0.0 }) - 40.0 && b < 1800.0) { continue }
+        if b > 160.0 { all = along + b * 1.25 }
+        found.push((all, c))
+    }
+    found.sort_by { x, y => if x.0 < y.0 { .Less } else if x.0 > y.0 { .Greater } else { .Equal } }
+    let out: Vec<str> = []
+    for k in 0..std.num.min(3, found.len()) {
+        let d = found[k].0
+        let name = l.sites[found[k].1].name.clone()
+        if d < 950.0 { out.push("$name\t${std.num.max(50, land.fl(d / 50.0 + 0.5) * 50)} m") } else {
+            let t = std.f64.floor((d / 1000.0).to_f64() * 10.0 + 0.5).to_i32()
+            out.push("$name\t${t / 10}.${t % 10} km")
+        }
+    }
+    out
+}
+/// Wire fences along the fields of farms.
+fn Plan.farm(mut a: Plan, l: land.Land, i: u64, hw: f32, len: f32) {
+    let farms: Vec<[f32; 2]> = []
+    for t in l.sites { if t.name.contains("farm") || t.name.contains("Farm") || t.name.contains("FARM") { farms.push([t.x, t.z]) } }
+    let s: f32 = 30.0
+    while s < len - 30.0 {
+        let at = s
+        s += 3.0
+        a.p.go(l, i, at)
+        let on = false
+        for t in farms {
+            let d = land.hyp(t[0] - a.p.x, t[1] - a.p.z)
+            if d > 34.0 && d < 330.0 { on = true }
+        }
+        if !on || over(l, i, at) { continue }
+        for k in TWO { if ((at / 3.0).to_i32() + (if k > 0.0 { 0 } else { 19 })) % 41 > 3 { a.piece(l, i, FENCE, at, 3.0, k * (hw + 5.6), k > 0.0, 1.5) } }
+    }
+}
+fn Plan.bridges(mut a: Plan, l: land.Land, i: u64, hw: f32, high: bool) {
+    for b in l.bridge[i] {
+        let m = std.num.max(1, land.fl((b[1] - b[0]) / 6.0 + 0.5))
+        let st = (b[1] - b[0]) / m.to_f32()
+        for k in 0..m {
+            let s = b[0] + (k.to_f32() + 0.5) * st
+            a.p.go(l, i, s - st / 2.0)
+            let c = a.p
+            a.p.go(l, i, s + st / 2.0)
+            let w = land.mx(0.1, land.hyp(a.p.x - c.x, a.p.z - c.z))
+            a.put(if high { DECKH } else { DECK }, c.x, c.y + 0.06, c.z, w / 3.0, land.atan2f(a.p.x - c.x, a.p.z - c.z), (a.p.y - c.y) / w)
+            if k > 0 { for g in TWO {
+                if high { a.put(PIER, c.x - land.cosf(c.yaw) * g * 4.2, c.y - 0.55, c.z + land.sinf(c.yaw) * g * 4.2, 1.0, c.yaw, 0.0) } else if g > 0.0 { a.put(PIER, c.x, c.y - 0.55, c.z, 1.0, c.yaw, 0.0) }
+            } }
+        }
+        let c = std.num.max(1, land.fl((b[1] - b[0]) / 3.0 + 0.5))
+        st = (b[1] - b[0]) / c.to_f32()
+        for k in 0..c { for e in TWO { a.piece(l, i, PARA, b[0] + (k.to_f32() + 0.5) * st, st, e * (hw + 0.42), e > 0.0, -1.0) } }
+    }
+}
+
+// ------------------------------------------------------------------ by squares, for drawing and for bumping into
+pub fn cell(x: f32, z: f32) -> u64 { (std.num.clamp((z / CELL).to_i32(), 0, CN - 1) * CN + std.num.clamp((x / CELL).to_i32(), 0, CN - 1)).to_u64() }
+pub fn Side.new(l: land.Land) -> Side {
+    let a = Plan { raw: [], texts: [], cross: crossings(l), fresh: [], has: [], has_st: 1.0, p: Spot {} }
+    for i in 0..l.roads.len() { if l.roads[i].len() > 12 { a.road(l, i) } }
+    let n = a.raw.len()
+    let at: Vec<f32> = Vec.filled(n * F, 0.0)
+    let kind: Vec<u8> = Vec.filled(n, 0)
+    let first: Vec<u32> = Vec.filled(4097, 0)
+    let lo: Vec<f32> = Vec.filled(4096, 1.0e9)
+    let hi: Vec<f32> = Vec.filled(4096, -1.0e9)
+    for r in a.raw { first[cell(r[0], r[2]) + 1] += 1 }
+    for i in 0..4096 { first[i + 1] += first[i] }
+    let f = first.clone()
+    for r in a.raw {
+        let c = cell(r[0], r[2])
+        let o = f[c].to_u64()
+        f[c] += 1
+        for k in 0..F { at[o * F + k] = r[k] }
+        kind[o] = r[6].to_u8()
+        lo[c] = land.mn(lo[c], r[1] - 14.0)
+        hi[c] = land.mx(hi[c], r[1] + (if kind[o] == PYLON || kind[o] == WIREH { 30.0 } else { 11.0 }))
+    }
+    Side { at, kind, first, lo, hi, down: Vec.filled(n, false), count: n, texts: a.texts, posts: [[], [], []], walls: [[], [], []], kx: [-1.0e9, -1.0e9, -1.0e9], kz: [0.0, 0.0, 0.0], turn: 0, taken: [] }
+}
+/// Half as thick as it stands: how far a kind of rail holds a car off; 0 is no rail.
+pub fn thick(k: u8) -> f32 { if k == RAIL || k == RAILB || k == RAILE || k == WOOD || k == WOODE || k == PARA { 0.14 } else if k == MEDIAN || k == BLOCK || k == BLOCKB || k == BLOCKE { 0.28 } else { 0.0 } }
+/// Looks up what stands within reach of a vehicle and says which of the three lists (`posts[n]`, `walls[n]`)
+/// holds it. Three vehicles are remembered, so this is cheap to ask every step.
+pub fn Side.near(mut s: Side, x: f32, z: f32) -> u64 {
+    let b: u64 = 3
+    for i in 0..3 { if (x - s.kx[i]) * (x - s.kx[i]) + (z - s.kz[i]) * (z - s.kz[i]) < 16.0 { b = i } }
+    if b < 3 { return b }
+    s.turn = (s.turn + 1) % 3
+    b = s.turn
+    s.kx[b] = x
+    s.kz[b] = z
+    if s.taken.len() > 0 { s.close() }
+    let o = std.mem.take(mut s.posts[b])
+    let w = std.mem.take(mut s.walls[b])
+    o.clear()
+    w.clear()
+    s.gather(x, z, mut o, mut w)
+    s.posts[b] = o
+    s.walls[b] = w
+    b
+}
+fn Side.gather(s: Side, x: f32, z: f32, mut o: Vec<[f32; 3]>, mut wl: Vec<[f32; 9]>) {
+    for cz in ((z - 14.0) / CELL).to_i32()..((z + 14.0) / CELL).to_i32() + 1 { for cx in ((x - 14.0) / CELL).to_i32()..((x + 14.0) / CELL).to_i32() + 1 {
+        if cx < 0 || cz < 0 || cx >= CN || cz >= CN { continue }
+        let c = (cz * CN + cx).to_u64()
+        for i in s.first[c].to_u64()..s.first[c + 1].to_u64() {
+            let ax = s.at[i * F]
+            let az = s.at[i * F + 2]
+            let dx = ax - x
+            let dz = az - z
+            if dx * dx + dz * dz > 225.0 { continue }
+            let k = s.kind[i]
+            let hard = HARD[k.to_u64()]
+            if hard > 0.0 {
+                o.push([ax, az, hard])
+                continue
+            }
+            let sn = land.sinf(s.at[i * F + 4])
+            let co = land.cosf(s.at[i * F + 4])
+            if thick(k) > 0.0 {
+                let m = s.at[i * F + 3] * 3.0
+                if k == RAILE || k == WOODE || k == BLOCKE { m *= 0.6 }
+                wl.push([ax, az, sn, co, m, s.at[i * F + 1], s.at[i * F + 5], i.to_f32(), thick(k)])
+            } else if k == PYLON {
+                for g in 0..4 {
+                    let u = (g % 2).to_f32() * 3.6 - 1.8
+                    let v = (g / 2).to_f32() * 3.6 - 1.8
+                    o.push([ax + u * co + v * sn, az - u * sn + v * co, 0.3])
+                }
+            } else if k == BOARD { for g in TWO { o.push([ax + g * 1.3 * co, az - g * 1.3 * sn, 0.10]) } }
+        }
+    } }
+}
+/// A car struck rail number i at this many metres a second: it bends, and wood may give way. True when the rail no longer holds.
+pub fn Side.strike(mut s: Side, i: u64, sp: f32, mass: f32) -> bool {
+    let k = s.kind[i]
+    if k == WOOD && sp * std.f32.sqrt(mass / 2200.0) > 10.0 {
+        s.kind[i] = WOODB
+        return true
+    }
+    if sp > 2.2 { s.kind[i] = if k == RAIL { RAILB } else if k == BLOCK { BLOCKB } else { k } }
+    k == WOODB || k == GONE
+}
+/// Takes rails away round a spot where a vehicle is set down or has to be pulled out.
+pub fn Side.open(mut s: Side, x: f32, z: f32, r: f32) {
+    for cz in ((z - r - 3.0) / CELL).to_i32()..((z + r + 3.0) / CELL).to_i32() + 1 { for cx in ((x - r - 3.0) / CELL).to_i32()..((x + r + 3.0) / CELL).to_i32() + 1 {
+        if cx < 0 || cz < 0 || cx >= CN || cz >= CN { continue }
+        let c = (cz * CN + cx).to_u64()
+        for i in s.first[c].to_u64()..s.first[c + 1].to_u64() {
+            let k = s.kind[i]
+            if thick(k) == 0.0 || k == PARA || k == MEDIAN { continue }
+            let m = s.at[i * F + 3] * 1.5
+            let dx = s.at[i * F] + land.sinf(s.at[i * F + 4]) * m - x
+            let dz = s.at[i * F + 2] + land.cosf(s.at[i * F + 4]) * m - z
+            if dx * dx + dz * dz < r * r {
+                s.taken.push((i, k))
+                s.kind[i] = GONE
+            }
+        }
+    } }
+    s.kx = [-1.0e9, -1.0e9, -1.0e9]
+}
+/// Rails taken away for a vehicle stand again once every vehicle is far off.
+fn Side.close(mut s: Side) {
+    let n = s.taken.len()
+    while n > 0 {
+        n -= 1
+        let (i, was) = s.taken[n]
+        let far = true
+        for b in 0..3 {
+            let dx = s.at[i * F] - s.kx[b]
+            let dz = s.at[i * F + 2] - s.kz[b]
+            if dx * dx + dz * dz < 102400.0 { far = false }
+        }
+        if far {
+            s.kind[i] = was
+            let last = s.taken.len() - 1
+            for k in n..last { s.taken[k] = s.taken[k + 1] }
+            s.taken.truncate(last)
+        }
+    }
+}
+/// Knocks over soft posts under the car; true when one fell just now.
+pub fn Side.knock(mut s: Side, x: f32, z: f32, r: f32) -> bool {
+    let hit = false
+    let c = cell(x, z)
+    for i in s.first[c].to_u64()..s.first[c + 1].to_u64() {
+        let k = s.kind[i]
+        if HARD[k.to_u64()] >= 0.0 || s.down[i] { continue }
+        let px = s.at[i * F]
+        let pz = s.at[i * F + 2]
+        if (px - x) * (px - x) + (pz - z) * (pz - z) >= r * r { continue }
+        s.down[i] = true
+        s.at[i * F + 1] -= if k == DELIN || k == KM { 0.85 } else { 1.7 }
+        hit = true
+        if k == KM { for t in mut s.texts { if land.hyp(t.x - px, t.z - pz) < 0.5 { t.y -= 50.0 } } }
+    }
+    hit
+}
+/// The nearest lit lamp heads (at most `most`, up to 8), brightest first: x, y, z, strength for each. Returns how many.
+pub fn Side.lights(s: Side, x: f32, z: f32, mut o: [[f32; 4]; 8], most: u64) -> u64 {
+    let n: u64 = 0
+    let ds: [f32; 8] = [0.0; 8]
+    for i in 0..8 { o[i] = [0.0, 0.0, 0.0, 0.0] }
+    for cz in ((z - 90.0) / CELL).to_i32()..((z + 90.0) / CELL).to_i32() + 1 { for cx in ((x - 90.0) / CELL).to_i32()..((x + 90.0) / CELL).to_i32() + 1 {
+        if cx < 0 || cz < 0 || cx >= CN || cz >= CN { continue }
+        let c = (cz * CN + cx).to_u64()
+        for i in s.first[c].to_u64()..s.first[c + 1].to_u64() {
+            let k = s.kind[i]
+            if k > LAMP2 { continue }
+            let a = land.cosf(s.at[i * F + 4])
+            let b = -land.sinf(s.at[i * F + 4])
+            for e in 0..k + 1 {
+                let r: f32 = if k == LAMP { 1.75 } else if e == 0 { 2.3 } else { -2.3 }
+                let hx = s.at[i * F] + a * r
+                let hz = s.at[i * F + 2] + b * r
+                let hy = s.at[i * F + 1] + (if k == LAMP { 6.6 } else { 9.0 })
+                let d = (hx - x) * (hx - x) + (hz - z) * (hz - z)
+                if d > 7744.0 { continue }
+                let j = n
+                if n < most { n += 1 }
+                while j > 0 && ds[j - 1] > d {
+                    if j < most {
+                        ds[j] = ds[j - 1]
+                        o[j] = o[j - 1]
+                    }
+                    j -= 1
+                }
+                if j < most {
+                    ds[j] = d
+                    o[j] = [hx, hy, hz, land.mn(1.0, (88.0 - std.f32.sqrt(d)) / 25.0) * (if k == LAMP { 1.0 } else { 1.7 })]
+                }
+            }
+        }
+    } }
+    n
+}
