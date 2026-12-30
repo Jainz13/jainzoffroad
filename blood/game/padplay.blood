@@ -1,0 +1,504 @@
+/// Plays the game with a controller: driving, moving through every page, the signs of the buttons on the screen and the page to change them.
+/// What belongs to other parts (jobs, map, menu, auto drive) is left in `did` for them, a bit for each action of `pad`.
+namespace padplay
+
+/// the state of the page to change the buttons
+pub const PAGE: i32 = 20
+const AMBER: [f32; 4] = ui.AMBER
+const INK: [f32; 4] = ui.INK
+const WHITE: [f32; 4] = ui.WHITE
+
+pub struct Hands {
+    /// a pad is in use: the touch buttons of the driving screen are hidden. The next finger brings them back
+    pub on: bool = false
+    pub focus: focus.Focus = focus.Focus {}
+    /// actions pressed while driving that others carry out, bits by action; whoever does one takes it out with `took`
+    pub did: u32 = 0
+    /// the winch pulls, or lets rope out
+    pub pull: bool = false, pub out: bool = false
+    /// 1 a pad was just plugged in, -1 it just went while it was in use: the menu opens
+    pub news: i32 = 0
+    tab: bool = false, was: i32 = -1, dir: i32 = 0, asked: i32 = -1, seen: f32 = 0.0, rep: f32 = 0.0, ask_t: f32 = 0.0, cx: f32 = 0.0, cy: f32 = 0.0, look_t: f32 = 0.0, unhitch_t: f32 = 0.0, hint_t: f32 = 30.0
+    last: [[f32; 2]; 64] = [[0.0; 2]; 64]
+}
+/// Was this action pressed? Asked once: then it is done.
+pub fn Hands.took(mut h: Hands, a: i32) -> bool { let m = pad.bit(a)
+    let y = h.did & m != 0
+    h.did &= ~m
+    y }
+/// The controller page waits for a button.
+pub fn Hands.asking(h: Hands) -> bool { h.asked >= 0 }
+
+/// A finger on the glass. Presses the pad makes itself must not come here.
+pub fn touched(mut p: play.Play) { if p.hands.on { p.hands.on = false
+    p.steer_t = 0.0
+    p.gas_t = 0.0
+    p.brk_t = 0.0
+    p.hands.pull = false
+    p.hands.out = false } }
+priv fn hit(p: play.Play, b: i32) -> bool { p.pad.hit & pad.bit(b) != 0 }
+
+/// Every picture, before the state is played. True when a page is shown and a pad is in use: then `page` comes next.
+pub fn frame(mut p: play.Play, dt: f32) -> bool {
+    let late = p.time - p.hands.seen > 0.25
+    p.hands.seen = p.time
+    p.hands.did = 0
+    p.hands.news = 0
+    let n = p.pad.poll(dt)
+    if late { p.pad.hit = 0 }
+    if n > 0 { p.say("Controller connected", 2.5)
+        p.hands.hint_t = 30.0 } else if n < 0 { let had = p.hands.on
+        p.hands.on = true
+        touched(mut p)
+        p.hands.asked = -1
+        if had && p.state == play.DRIVE { p.hands.news = -1
+            p.hands.did |= pad.bit(pad.MENU)
+            p.say("Controller lost", 3.0) } }
+    if p.pad.used() { p.hands.on = true }
+    if !p.hands.on { p.hands.was = -1
+        return false }
+    p.hands.unhitch_t -= dt
+    if p.state == play.DRIVE { p.hands.was = p.state
+        buttons(mut p)
+        return false }
+    p.state != play.LOADING && p.state != play.TRAVEL
+}
+
+// ------------------------------------------------------------------ driving
+/// Does the stick steer just now? Auto drive lets go then.
+pub fn steers(p: play.Play) -> bool { p.hands.on && p.pad.x.abs() > 0.12 }
+/// The exact places of stick and triggers, in place of fingers.
+pub fn pedals(mut p: play.Play, dt: f32) {
+    if !p.hands.on { return }
+    p.steer_t = p.pad.steer(p.sim.cars[0].speed())
+    p.gas_t = p.pad.pedal(pad.GAS)
+    p.brk_t = p.pad.pedal(pad.BRAKE)
+    let w = p.pad.button_of(pad.WINCH)
+    let on = p.sim.cars[0].winch_on
+    p.hands.pull = on && w >= 0 && p.pad.does(pad.WINCH) && p.pad.held(w) > 0.22
+    p.hands.out = on && p.pad.does(pad.OUT)
+    look(mut p, dt)
+    p.hands.hint_t -= dt
+}
+priv fn look(mut p: play.Play, dt: f32) {
+    let (x, y) = (p.pad.right_x, p.pad.right_y)
+    if x == 0.0 && y == 0.0 { if p.hands.look_t > 0.0 { p.hands.look_t = 0.0
+            p.off_idle = std.f32.max(p.off_idle, 1.2) }
+        return }
+    p.hands.look_t = 1.0
+    x *= 0.4 + 0.6 * x.abs()
+    y *= 0.4 + 0.6 * y.abs()
+    p.off_yaw += x * 2.9 * dt
+    p.off_pitch = std.f32.clamp(p.off_pitch + y * 1.5 * dt * (if p.state == play.DRIVE && p.cam_mode >= 2 { -1.0 } else { 1.0 }), -0.6, 1.0)
+    p.off_idle = 0.0
+}
+priv fn buttons(mut p: play.Play) {
+    let sp = p.sim.cars[0].speed().abs()
+    for a in [pad.MENU, pad.MAP, pad.JOBS] { if p.pad.did(a) { p.hands.did |= pad.bit(a)
+        return } }
+    if p.pad.did(pad.RECOVER) { p.recover()
+        return }
+    if p.pad.did(pad.ACT) { p.hands.did |= pad.bit(pad.ACT) }
+    if p.pad.did(pad.TRAILER) && p.sim.cars[0].trailer >= 0 { if sp < 1.0 { unhitch(mut p) } else { p.say("Stop before you unhitch", 2.0) } }
+    if p.pad.did(pad.HAND) { p.hand = !p.hand }
+    if p.pad.did(pad.CAM) { p.cam_mode = (p.cam_mode + 1) % 4
+        p.off_yaw = 0.0
+        p.off_pitch = 0.0 }
+    if p.pad.did(pad.VIEW) { p.off_yaw = 0.0
+        p.off_pitch = 0.0 }
+    if p.pad.did(pad.LOW) {
+        let d = p.sim.cars[0].drive
+        if d == veh.H4 && sp > 4.0 { p.say("Low range goes in below 15 km/h", 2.0)
+            p.sim.cars[0].drive = veh.H2 } else { p.sim.cars[0].drive = (d + 1) % 3 }
+        let now = p.sim.cars[0].drive
+        if p.msg_t <= 0.0 || now != veh.H2 { p.say(match now { 0 => "Rear wheels only", 1 => "Four wheels, normal gears", _ => "Four wheels, crawling gears" }, 1.8) }
+    }
+    if p.pad.did(pad.DIFFS) { let on = !p.sim.cars[0].lockers
+        p.sim.cars[0].lockers = on
+        p.say(if on { "Front and rear diffs locked" } else { "Diffs open" }, 1.8) }
+    if p.pad.did(pad.LAMPS) { if !p.lamps { p.lamps = true
+            p.bar = false } else if !p.bar { p.bar = true } else { p.lamps = false
+            p.bar = false } }
+    for a in [pad.CRUISE, pad.AUTO] { if p.pad.did(a) { p.hands.did |= pad.bit(a) } }
+    // the winch: press to hook, then hold to pull and tap to release
+    if p.sim.cars[0].winch_on {
+        if p.pad.let_go(pad.WINCH) { if !p.hands.tab && p.pad.held(p.pad.button_of(pad.WINCH)) <= 0.22 { p.sim.cars[0].unhook()
+                p.hands.pull = false
+                p.hands.out = false
+                p.say("Rope off", 1.5) }
+            p.hands.tab = false }
+    } else if p.pad.did(pad.WINCH) {
+        if p.sim.cars[0].hook(p.w, false) { p.hands.tab = p.pad.does(pad.WINCH)
+            p.say("Hooked ${(p.sim.cars[0].rope_now + 0.5).to_i32()} m away", 3.0) } else { p.say("No tree or rock within ${(p.sim.cars[0].s.rope + 0.5).to_i32()} m of either end", 3.0) }
+    }
+}
+/// The job button when there is no job to do here: takes the trailer off at the second press. True: open the job list.
+pub fn act_else(mut p: play.Play) -> bool {
+    if p.sim.cars[0].winch_on || p.sim.cars[0].speed().abs() >= 1.0 { return false }
+    if p.sim.cars[0].trailer < 0 { return true }
+    if p.hands.unhitch_t > 0.0 { unhitch(mut p) } else { p.hands.unhitch_t = 4.0
+        p.say("Press again to take the trailer off", 4.0) }
+    false
+}
+priv fn unhitch(mut p: play.Play) {
+    let t = p.sim.cars[0].trailer
+    if t >= 0 { p.sim.cars[t.to_u64()].handbrake = true }
+    p.sim.cars[0].trailer = -1
+    p.hands.unhitch_t = 0.0
+    p.say("Trailer off", 2.0)
+}
+
+// ------------------------------------------------------------------ pages
+/// What the page's owner has to do now. press: as if a finger touched x, y and let go. turn: another tab of the menu.
+@derive(Copy)
+pub struct Do { pub press: bool = false, pub x: f32 = 0.0, pub y: f32 = 0.0, pub back: bool = false, pub menu: bool = false, pub turn: i32 = 0, pub store: bool = false }
+/// Every picture on a page, after its boxes were asked for: `focus.clear`, `asking = true`, the page's own touch code, `asking = false`.
+/// first: where the highlight starts; for the big map, where the car is on it. big: a cursor instead of a highlight. After doing what comes back,
+/// ask for the boxes again and call `settle`.
+pub fn page(mut p: play.Play, dt: f32, page_w: f32, first: [f32; 2], big: bool, garage: bool, menu: bool) -> Do {
+    let s = p.state
+    let o = Do {}
+    if s != p.hands.was {
+        p.hands.was = s
+        p.hands.dir = 0
+        if big { p.hands.cx = first[0]
+            p.hands.cy = first[1] } else {
+            let l: [f32; 2] = [0.0, 0.0]
+            if s >= 0 && s < 64 { l = p.hands.last[s.to_u64()] }
+            if (garage || menu) && l[0] != 0.0 { p.hands.focus.near(l[0], l[1]) } else { p.hands.focus.near(first[0], first[1]) }
+        }
+    } else if !big { p.hands.focus.keep() }
+    if p.hands.asked >= 0 {
+        p.hands.ask_t -= dt
+        for i in 0..pad.BUTTONS { let b = i.to_i32()
+            if hit(p, b) {
+                let a = p.hands.asked
+                if p.pad.bind(a, b) { o.store = true } else { p.say("${pad.NAME[p.pad.map[i].to_u64()]} needs a button. Give it another one first", 4.0) }
+                p.hands.asked = -1
+                return o
+            } }
+        if p.hands.ask_t < 0.0 || s != PAGE { p.hands.asked = -1 }
+        return o
+    }
+    if menu && (hit(p, pad.L1) || hit(p, pad.R1)) { o.turn = if hit(p, pad.L1) { -1 } else { 1 }
+        p.hands.last[s.to_u64()] = [0.0, 0.0]
+        p.hands.was = -1
+        return o }
+    let d = way(p.pad.hit)
+    let h = way(p.pad.down)
+    if big {
+        p.hands.cx = std.f32.clamp(p.hands.cx + p.pad.x * (0.35 + 0.65 * p.pad.x.abs()) * 620.0 * dt, 8.0, page_w - 8.0)
+        p.hands.cy = std.f32.clamp(p.hands.cy + p.pad.y * (0.35 + 0.65 * p.pad.y.abs()) * 620.0 * dt, 8.0, 712.0)
+    } else if h == 0 && std.f32.max(p.pad.x.abs(), p.pad.y.abs()) > (if p.hands.dir > 0 { 0.4 } else { 0.6 }) {
+        h = if p.pad.y.abs() >= p.pad.x.abs() { if p.pad.y < 0.0 { 1 } else { 2 } } else if p.pad.x < 0.0 { 3 } else { 4 }
+    }
+    if h != p.hands.dir { p.hands.dir = h
+        p.hands.rep = 0.38
+        if h != 0 { d = h } } else if h != 0 { p.hands.rep -= dt
+        if p.hands.rep < 0.0 { p.hands.rep = 0.12
+            d = h } }
+    if d != 0 {
+        if big { p.hands.focus.x = p.hands.cx
+            p.hands.focus.y = p.hands.cy
+            p.hands.focus.w = 0.0
+            p.hands.focus.h = 0.0 }
+        if p.hands.focus.move_on(if d == 3 { -1 } else if d == 4 { 1 } else { 0 }, if d == 1 { -1 } else if d == 2 { 1 } else { 0 }, if big { 500.0 } else { 1.0e9 }) && big {
+            p.hands.cx = p.hands.focus.mid_x()
+            p.hands.cy = p.hands.focus.mid_y() }
+    }
+    if s != PAGE { look(mut p, dt) }
+    if s >= 0 && s < 64 { p.hands.last[s.to_u64()] = [p.hands.focus.mid_x(), p.hands.focus.mid_y()] }
+    if hit(p, pad.CROSS) {
+        if big { o.press = true
+            o.x = p.hands.cx
+            o.y = p.hands.cy } else if p.hands.focus.on { o.press = true
+            o.x = p.hands.focus.mid_x()
+            o.y = p.hands.focus.mid_y() }
+    } else if hit(p, pad.CIRCLE) { o.back = !garage }
+    else if hit(p, pad.OPTIONS) { if garage { o.menu = true } else { o.back = true } }
+    else if big && hit(p, pad.CREATE) { o.back = true }
+    o
+}
+priv fn way(b: u32) -> i32 { if b & pad.bit(pad.UP) != 0 { 1 } else if b & pad.bit(pad.DOWN) != 0 { 2 } else if b & pad.bit(pad.LEFT) != 0 { 3 } else if b & pad.bit(pad.RIGHT) != 0 { 4 } else { 0 } }
+pub fn settle(mut p: play.Play, big: bool) { if !big && p.hands.was == p.state { p.hands.focus.keep() } }
+
+// ------------------------------------------------------------------ drawing
+/// On top of the page: the highlight or the cursor, and what the buttons do.
+pub fn draw(mut p: play.Play, mut u: ui.Ui, big: bool, garage: bool) needs { gl.Gl } {
+    if !p.hands.on || p.state == play.DRIVE || p.state == play.TRAVEL || p.state == play.LOADING { return }
+    let a = 0.75 + 0.25 * std.f32.sin(p.time * 5.0)
+    let (cx, cy) = (p.hands.cx, p.hands.cy)
+    let over = big && p.hands.focus.at(cx, cy, 500.0) >= 0
+    if big {
+        if over { ring(p.hands.focus, mut u, a) }
+        for i in 0..2 {
+            let c = if i == 0 { INK } else { WHITE }
+            let t: f32 = if i == 0 { 7.0 } else { 3.0 }
+            u.line(cx - 22.0, cy, cx - 8.0, cy, t, c, 1.0)
+            u.line(cx + 8.0, cy, cx + 22.0, cy, t, c, 1.0)
+            u.line(cx, cy - 22.0, cx, cy - 8.0, t, c, 1.0)
+            u.line(cx, cy + 8.0, cx, cy + 22.0, t, c, 1.0)
+            circle(mut u, cx, cy, 14.0, t, c, 1.0)
+        }
+    } else if p.hands.focus.on && p.hands.asked < 0 { ring(p.hands.focus, mut u, a) }
+    if p.hands.asked >= 0 { return }
+    let one = if big { if over { "Press" } else { "Set waypoint" } } else { "Select" }
+    let two = if garage { "Menu" } else { "Back" }
+    let w = 24.0 + u.width(one, 20.0) + 48.0 + u.width(two, 20.0) + 48.0
+    let x = p.r - w
+    let y: f32 = 689.0
+    u.panel(x, y, w, 29.0, 14.0, INK, 0.8)
+    x += 14.0
+    for i in 0..2 { let t = if i == 0 { one } else { two }
+        sign(mut u, p.pad.playstation(), if i == 0 { pad.CROSS } else if garage { pad.OPTIONS } else { pad.CIRCLE }, x + 12.0, y + 14.5, 22.0, 1.0)
+        u.text(t, x + 28.0, y + 4.0, 20.0, -1, WHITE, 1.0)
+        x += u.width(t, 20.0) + 48.0 }
+}
+/// A white frame with a dark edge, fitted to the plate that is drawn inside the touch box.
+priv fn ring(f: focus.Focus, mut u: ui.Ui, a: f32) needs { gl.Gl } {
+    let (x, y, w, h) = (f.x, f.y, f.w, f.h)
+    let best: f32 = 0.42
+    let fit = [x, y, w, h]
+    for q in u.plate {
+        let ow = std.f32.min(x + w, q[0] + q[2]) - std.f32.max(x, q[0])
+        let oh = std.f32.min(y + h, q[1] + q[3]) - std.f32.max(y, q[1])
+        if ow <= 0.0 || oh <= 0.0 { continue }
+        let same = ow * oh / (w * h + q[2] * q[3] - ow * oh)
+        if same >= best { best = same
+            fit = q }
+    }
+    edge(mut u, fit[0] - 4.0, fit[1] - 4.0, fit[2] + 8.0, fit[3] + 8.0, 24.0, 8.0, INK, 0.9)
+    edge(mut u, fit[0] - 4.0, fit[1] - 4.0, fit[2] + 8.0, fit[3] + 8.0, 24.0, 4.0, WHITE, a)
+}
+priv fn edge(mut u: ui.Ui, x: f32, y: f32, w: f32, h: f32, r0: f32, t: f32, c: [f32; 4], a: f32) needs { gl.Gl } {
+    let r = std.f32.min(r0, std.f32.min(w, h) / 2.0)
+    let from = [x + w, y + h - r]
+    let at = from
+    for i in 0..24 {
+        let q = i / 6
+        let (s, k) = std.f32.sin_cos(std.f32.PI / 2.0 * (q.to_f32() + (i % 6).to_f32() / 5.0))
+        let to = [(if q == 0 || q == 3 { x + w - r } else { x + r }) + r * k, (if q < 2 { y + h - r } else { y + r }) + r * s]
+        if i > 0 { u.line(at[0], at[1], to[0], to[1], t, c, a) }
+        at = to
+    }
+    u.line(at[0], at[1], from[0], from[1], t, c, a)
+}
+priv fn circle(mut u: ui.Ui, x: f32, y: f32, r: f32, t: f32, c: [f32; 4], a: f32) needs { gl.Gl } {
+    for i in 0..20 { let (s, k) = std.f32.sin_cos(std.f32.PI / 10.0 * i.to_f32())
+        let (s2, k2) = std.f32.sin_cos(std.f32.PI / 10.0 * (i.to_f32() + 1.25))
+        u.line(x + r * k, y + r * s, x + r * k2, y + r * s2, t, c, a) }
+}
+const ROSE: [f32; 4] = [0.98, 0.55, 0.78, 1.0]
+const BLUE: [f32; 4] = [0.55, 0.72, 1.0, 1.0]
+const CORAL: [f32; 4] = [1.0, 0.50, 0.46, 1.0]
+const MINT: [f32; 4] = [0.42, 0.88, 0.72, 1.0]
+const GOLD: [f32; 4] = [1.0, 0.82, 0.30, 1.0]
+const GREY: [f32; 4] = [0.34, 0.38, 0.45, 1.0]
+/// The sign of a button, drawn round a point, s high. ps: a PlayStation pad, else A B X Y.
+pub fn sign(mut u: ui.Ui, ps: bool, b: i32, x: f32, y: f32, s: f32, a: f32) needs { gl.Gl } {
+    let r = s / 2.0
+    let t = std.f32.max(2.0, s * 0.10)
+    if b < 0 { u.line(x - r * 0.5, y, x + r * 0.5, y, t, WHITE, a * 0.5)
+        return }
+    if b < 4 {
+        u.icon("dot", x - r - 1.0, y - r - 1.0, s + 2.0, s + 2.0, GREY, a)
+        u.icon("dot", x - r + 1.0, y - r + 1.0, s - 2.0, s - 2.0, INK, a)
+        let q = s * 0.24
+        if !ps { u.text(match b { 0 => "A", 1 => "B", 2 => "X", _ => "Y" }, x, y - s * 0.41, s * 0.74, 0, match b { 0 => MINT, 1 => CORAL, 2 => BLUE, _ => GOLD }, a)
+            return }
+        if b == pad.CROSS { u.line(x - q, y - q, x + q, y + q, t, BLUE, a)
+            u.line(x - q, y + q, x + q, y - q, t, BLUE, a) }
+        else if b == pad.CIRCLE { circle(mut u, x, y, s * 0.27, t, CORAL, a) }
+        else if b == pad.SQUARE { let e = q + t / 2.0
+            u.line(x - e, y - q, x + e, y - q, t, ROSE, a)
+            u.line(x - e, y + q, x + e, y + q, t, ROSE, a)
+            u.line(x - q, y - q, x - q, y + q, t, ROSE, a)
+            u.line(x + q, y - q, x + q, y + q, t, ROSE, a) }
+        else { let (o, d, k, e) = (y - s * 0.30, y + s * 0.19, s * 0.30, t * 0.45)
+            u.line(x + e * 0.5, o - e, x - k - e * 0.5, d + e, t, MINT, a)
+            u.line(x - e * 0.5, o - e, x + k + e * 0.5, d + e, t, MINT, a)
+            u.line(x - k - e, d, x + k + e, d, t, MINT, a) }
+        return
+    }
+    if b >= pad.UP && b <= pad.RIGHT {
+        let (q, l) = (s * 0.17, r * 0.95)
+        u.rect(x - q, y - l, 2.0 * q, 2.0 * l, WHITE, a * 0.45)
+        u.rect(x - l, y - q, l - q, 2.0 * q, WHITE, a * 0.45)
+        u.rect(x + q, y - q, l - q, 2.0 * q, WHITE, a * 0.45)
+        let k = l - q * 0.4
+        if b == pad.UP { u.rect(x - q, y - l, 2.0 * q, k, AMBER, a) } else if b == pad.DOWN { u.rect(x - q, y + q * 0.4, 2.0 * q, k, AMBER, a) } else if b == pad.LEFT { u.rect(x - l, y - q, k, 2.0 * q, AMBER, a) } else { u.rect(x + q * 0.4, y - q, k, 2.0 * q, AMBER, a) }
+        return
+    }
+    if b == pad.L3 || b == pad.R3 {
+        u.icon("dot", x - r, y - r, s, s, WHITE, a)
+        u.icon("dot", x - r + t * 0.8, y - r + t * 0.8, s - t * 1.6, s - t * 1.6, INK, a)
+        u.text(if ps { if b == pad.L3 { "L3" } else { "R3" } } else if b == pad.L3 { "LS" } else { "RS" }, x, y - s * 0.30, s * 0.54, 0, WHITE, a)
+        return
+    }
+    if b == pad.TOUCH {
+        u.panel(x - r * 1.35, y - r * 0.75, r * 2.7, r * 1.5, r * 0.3, WHITE, a)
+        u.panel(x - r * 1.35 + t * 0.7, y - r * 0.75 + t * 0.7, r * 2.7 - t * 1.4, r * 1.5 - t * 1.4, r * 0.25, INK, a)
+        u.icon("dot", x - r * 0.35, y - r * 0.35, r * 0.7, r * 0.7, WHITE, a)
+        return
+    }
+    if b == pad.CREATE || b == pad.OPTIONS {
+        u.panel(x - r * 0.72, y - r, r * 1.44, s, r * 0.7, WHITE, a)
+        if b == pad.OPTIONS { for i in 0..3 { let k = y + (i.to_f32() - 1.0) * r * 0.34
+            u.line(x - r * 0.38, k, x + r * 0.38, k, t * 0.8, INK, a) } }
+        else if ps { u.line(x, y - r * 0.5, x, y + r * 0.35, t * 0.8, INK, a)
+            u.line(x - r * 0.42, y - r * 0.3, x - r * 0.22, y + r * 0.3, t * 0.8, INK, a)
+            u.line(x + r * 0.42, y - r * 0.3, x + r * 0.22, y + r * 0.3, t * 0.8, INK, a) }
+        else { u.rect(x - r * 0.4, y - r * 0.4, r * 0.55, r * 0.55, INK, a)
+            u.rect(x - r * 0.1, y - r * 0.1, r * 0.5, r * 0.5, INK, a * 0.7) }
+        return
+    }
+    u.panel(x - r * 1.2, y - r * 0.8, r * 2.4, r * 1.6, if b >= pad.L2 { r * 0.7 } else { r * 0.4 }, WHITE, a)
+    u.text(match b { 4 => if ps { "L1" } else { "LB" }, 5 => if ps { "R1" } else { "RB" }, 6 => if ps { "L2" } else { "LT" }, _ => if ps { "R2" } else { "RT" } }, x, y - s * 0.34, s * 0.60, 0, INK, a)
+}
+priv fn hint(p: play.Play, mut u: ui.Ui, act: i32, t: str, x: f32, y: f32) -> f32 needs { gl.Gl } {
+    let w = u.width(t, 24.0) + 62.0
+    u.panel(x, y, w, 42.0, 20.0, INK, 0.62)
+    sign(mut u, p.pad.playstation(), p.pad.button_of(act), x + 26.0, y + 21.0, 28.0, 1.0)
+    u.text(t, x + 48.0, y + 8.0, 24.0, -1, WHITE, 1.0)
+    w + 10.0
+}
+priv fn show_state(p: play.Play, mut u: ui.Ui, ic: str, t: str, act: i32, x: f32, lit: bool, col: [f32; 4], signs: f32) needs { gl.Gl } {
+    u.panel(x, 640.0, 78.0, 46.0, 16.0, if lit { col } else { INK }, if lit { 0.92 } else { 0.42 })
+    let c = if lit { INK } else { WHITE }
+    if ic.len() > 0 { u.icon(ic, x + 23.0, 647.0, 32.0, 32.0, c, if lit { 1.0 } else { 0.7 }) } else { u.text(t, x + 39.0, 652.0, if t.len() > 5 { 18.0 } else { 22.0 }, 0, c, if lit { 1.0 } else { 0.8 }) }
+    if signs > 0.01 { sign(mut u, p.pad.playstation(), p.pad.button_of(act), x + 39.0, 620.0, 26.0, signs) }
+}
+/// The lower half of the driving screen when no touch buttons are needed: drive, diffs and the rest at a glance.
+/// act: what the job button does here, "" for nothing; cruise: the speed kept, -1 when off; auto drive on; a job is running.
+pub fn hud(p: play.Play, mut u: ui.Ui, act: str, cruise: i32, auto: bool, job: bool) needs { gl.Gl } {
+    let v = p.sim.cars[0]
+    let slow = v.speed().abs() < 1.0
+    let signs = if slow { 1.0 } else { std.f32.clamp(p.hands.hint_t, 0.0, 1.0) }
+    let m = u.w / 2.0
+    let x = m - 297.0
+    show_state(p, mut u, "", match v.drive { 0 => "2H", 1 => "4H", _ => "4L" }, pad.LOW, x, v.drive == veh.L4, AMBER, signs)
+    show_state(p, mut u, "lock", "", pad.DIFFS, x + 86.0, v.lockers, AMBER, signs)
+    show_state(p, mut u, "winch", "", pad.WINCH, x + 172.0, v.winch_on, AMBER, signs)
+    show_state(p, mut u, "hand", "", pad.HAND, x + 258.0, p.hand, ui.RED, signs)
+    show_state(p, mut u, "light", "", pad.LAMPS, x + 344.0, p.lamps, if p.bar { WHITE } else { AMBER }, signs)
+    if cruise >= 0 { show_state(p, mut u, "", "$cruise km/h", pad.CRUISE, x + 430.0, true, AMBER, signs) } else { show_state(p, mut u, "", "Cruise", pad.CRUISE, x + 430.0, false, AMBER, signs) }
+    show_state(p, mut u, "", "Auto", pad.AUTO, x + 516.0, auto, AMBER, signs)
+    if act.len() > 0 && !v.winch_on {
+        let w = u.width(act, 40.0) + 100.0
+        u.panel(m - w / 2.0, 518.0, w, 74.0, 26.0, AMBER, 1.0)
+        sign(mut u, p.pad.playstation(), p.pad.button_of(pad.ACT), m - w / 2.0 + 44.0, 555.0, 42.0, 1.0)
+        u.text(act, m - w / 2.0 + 76.0, 532.0, 40.0, -1, INK, 1.0)
+    } else if v.winch_on {
+        let t = std.f32.min(1.0, v.rope_f / v.s.winch_n)
+        let one = if p.hands.pull { "Pulling" } else { "Hold to pull" }
+        let two = "Tap to let go"
+        let three = if p.hands.out { "Letting out" } else { "Let out" }
+        let hx = m - (u.width(one, 24.0) + u.width(two, 24.0) + u.width(three, 24.0) + 216.0) / 2.0
+        u.rect(m - 150.0, 534.0, 300.0, 6.0, WHITE, 0.25)
+        u.rect(m - 150.0, 534.0, 300.0 * t, 6.0, if t > 0.9 { ui.RED } else { AMBER }, 1.0)
+        hx += hint(p, mut u, pad.WINCH, one, hx, 548.0)
+        hx += hint(p, mut u, pad.WINCH, two, hx, 548.0)
+        let _ = hint(p, mut u, pad.OUT, three, hx, 548.0)
+    } else if signs > 0.01 && slow {
+        let hx = m - (u.width("Map", 24.0) + u.width("Menu", 24.0) + 144.0 + (if job { 0.0 } else { u.width("Pick a job", 24.0) + 72.0 })) / 2.0
+        if !job { hx += hint(p, mut u, pad.ACT, "Pick a job", hx, 548.0) }
+        hx += hint(p, mut u, pad.MAP, "Map", hx, 548.0)
+        let _ = hint(p, mut u, pad.MENU, "Menu", hx, 548.0)
+    }
+}
+
+// ------------------------------------------------------------------ the controller page
+priv fn row_x(p: play.Play, i: u64) -> f32 { p.l + (i / 9).to_f32() * 308.0 }
+priv fn row_y(i: u64) -> f32 { 112.0 + (i % 9).to_f32() * 62.0 }
+priv fn side_x(p: play.Play) -> f32 { p.l + 640.0 }
+pub fn show(p: play.Play, mut u: ui.Ui) needs { gl.Gl } {
+    u.cover(INK, 0.70)
+    let (l, r) = (p.l, p.r)
+    let x = side_x(p)
+    let w = r - x
+    let ps = p.pad.playstation()
+    u.text("Controller", l, 22.0, 56.0, -1, WHITE, 1.0)
+    let told = p.msg_t > 0.0 && p.msg.len() > 0
+    let n = if told { p.msg.clone() } else if !p.pad.connected() { "None connected. Pair one in the phone's Bluetooth settings" } else if p.pad.name.len() == 0 { "Connected" } else { p.pad.name.clone() }
+    let room = r - 210.0 - l - 262.0
+    u.text(n, l + 262.0, 42.0, 26.0 * std.f32.min(1.0, room / std.f32.max(1.0, u.width(n, 26.0))), -1, if told { AMBER } else { ui.ICE }, 1.0)
+    u.panel(r - 190.0, 18.0, 190.0, 70.0, 22.0, AMBER, 1.0)
+    u.text("Back", r - 95.0, 32.0, 38.0, 0, INK, 1.0)
+    for i in 0..pad.SHOWN.len() { let act = pad.SHOWN[i]
+        let q = p.hands.asked == act
+        let (rx, ry) = (row_x(p, i), row_y(i))
+        u.panel(rx, ry, 298.0, 54.0, 16.0, if q { AMBER } else { INK }, if q { 1.0 } else { 0.8 })
+        u.text(if q { "Press a button" } else { pad.NAME[act.to_u64()] }, rx + 18.0, ry + 13.0, 25.0, -1, if q { INK } else { WHITE }, 1.0)
+        if !q { sign(mut u, ps, p.pad.button_of(act), rx + 262.0, ry + 27.0, 32.0, 1.0) } }
+    // everything that moves, live
+    u.panel(x, 112.0, w, 392.0, 22.0, INK, 0.8)
+    let m = x + w / 2.0
+    let s = std.f32.min(1.0, w / 520.0)
+    bar(p, mut u, m - 196.0 * s, p.pad.left, pad.L2)
+    bar(p, mut u, m + 196.0 * s, p.pad.right, pad.R2)
+    light(p, mut u, pad.L1, m - 196.0 * s, 218.0)
+    light(p, mut u, pad.R1, m + 196.0 * s, 218.0)
+    light(p, mut u, pad.CREATE, m - 100.0 * s, 196.0)
+    light(p, mut u, pad.TOUCH, m, 176.0)
+    light(p, mut u, pad.OPTIONS, m + 100.0 * s, 196.0)
+    let (dx, bx) = (m - 180.0 * s, m + 180.0 * s)
+    light(p, mut u, pad.UP, dx, 266.0)
+    light(p, mut u, pad.DOWN, dx, 346.0)
+    light(p, mut u, pad.LEFT, dx - 40.0, 306.0)
+    light(p, mut u, pad.RIGHT, dx + 40.0, 306.0)
+    light(p, mut u, pad.TRIANGLE, bx, 266.0)
+    light(p, mut u, pad.CROSS, bx, 346.0)
+    light(p, mut u, pad.SQUARE, bx - 40.0, 306.0)
+    light(p, mut u, pad.CIRCLE, bx + 40.0, 306.0)
+    stick(p, mut u, m - 78.0 * s, 398.0, p.pad.x, p.pad.y, pad.L3)
+    stick(p, mut u, m + 78.0 * s, 398.0, p.pad.right_x, p.pad.right_y, pad.R3)
+    u.text("Steer", m - 78.0 * s, 468.0, 21.0, 0, ui.ICE, 1.0)
+    u.text("Look", m + 78.0 * s, 468.0, 21.0, 0, ui.ICE, 1.0)
+    u.panel(x, 518.0, w, 66.0, 20.0, INK, 0.8)
+    u.text("Steering", x + 24.0, 535.0, 30.0, -1, WHITE, 0.9)
+    u.text(pad.FEEL[p.pad.feel.to_u64()], x + w - 24.0, 535.0, 30.0, 1, AMBER, 1.0)
+    u.panel(x, 596.0, w, 66.0, 20.0, INK, 0.8)
+    u.text("Back to standard buttons", x + w / 2.0, 613.0, 30.0 * std.f32.min(1.0, (w - 40.0) / 320.0), 0, WHITE, 1.0)
+}
+priv fn bar(p: play.Play, mut u: ui.Ui, x: f32, v: f32, b: i32) needs { gl.Gl } {
+    u.panel(x - 40.0, 126.0, 80.0, 62.0, 14.0, WHITE, 0.12)
+    if v > 0.02 { let h = std.f32.max(6.0, 62.0 * v)
+        u.panel(x - 40.0, 188.0 - h, 80.0, h, 14.0, AMBER, 0.9) }
+    sign(mut u, p.pad.playstation(), b, x, 146.0, 26.0, 1.0)
+    u.text("${(v * 100.0 + 0.5).to_i32()}", x, 164.0, 20.0, 0, WHITE, 1.0)
+}
+priv fn light(p: play.Play, mut u: ui.Ui, b: i32, x: f32, y: f32) needs { gl.Gl } {
+    if p.pad.down & pad.bit(b) != 0 { u.icon("dot", x - 25.0, y - 25.0, 50.0, 50.0, AMBER, 1.0) }
+    sign(mut u, p.pad.playstation(), b, x, y, 32.0, 1.0)
+}
+priv fn stick(p: play.Play, mut u: ui.Ui, x: f32, y: f32, sx: f32, sy: f32, b: i32) needs { gl.Gl } {
+    u.icon("dot", x - 58.0, y - 58.0, 116.0, 116.0, WHITE, 0.12)
+    u.icon("dot", x - 26.0 + sx * 36.0, y - 26.0 + sy * 36.0, 52.0, 52.0, if p.pad.down & pad.bit(b) != 0 { AMBER } else { WHITE }, 1.0)
+    u.icon("dot", x - 20.0 + sx * 36.0, y - 20.0 + sy * 36.0, 40.0, 40.0, GREY, 1.0)
+}
+/// A press on the controller page, or its boxes when the highlight asks. back: to the menu. store: keep the buttons.
+pub fn tap(mut p: play.Play, x: f32, y: f32) -> Do {
+    let o = Do {}
+    let (l, r) = (p.l, p.r)
+    if p.hands.focus.hit(x, y, r - 204.0, 8.0, 220.0, 90.0) { p.hands.asked = -1
+        o.back = true
+        return o }
+    for i in 0..pad.SHOWN.len() { let (rx, ry) = (row_x(p, i), row_y(i))
+        if p.hands.focus.hit(x, y, rx, ry, 298.0, 58.0) {
+            if !p.pad.connected() { p.say("Connect a controller first", 3.0)
+                return o }
+            p.hands.asked = pad.SHOWN[i]
+            p.hands.ask_t = 8.0
+            return o
+        } }
+    let sx = l + 640.0
+    if p.hands.focus.hit(x, y, sx, 514.0, r - sx, 74.0) { p.pad.feel = (p.pad.feel + 1) % 3
+        o.store = true
+        return o }
+    if p.hands.focus.hit(x, y, sx, 592.0, r - sx, 74.0) { p.pad.standard()
+        o.store = true
+        p.say("Standard buttons are back", 3.0)
+        return o }
+    if !p.hands.focus.asking { p.hands.asked = -1 }
+    o
+}

@@ -140,12 +140,13 @@ pub fn touch(env: u64, cls: u64, game: u64, id: i32, action: i32, x: f32, y: f32
 /// 0 left, 1 right, 2 gas, 3 brake, 4 handbrake, 5 camera.
 @export("Java_com_jainz_blood_Native_key")
 pub fn key(env: u64, cls: u64, game: u64, code: i32, down: i32) { let _ = env ^ cls
-    let _ = std.hot.try_with_box_mut<Game, bool>(game) { mut g => for p in mut g.play { p.key(code, down != 0) }
+    let _ = std.hot.try_with_box_mut<Game, bool>(game) { mut g => for p in mut g.play { if !hands.key(mut p, code, down != 0) { p.key(code, down != 0) } }
         true } }
 /// A pad's stick or trigger: 0 steering -1..1, 1 gas 0..1, 2 brake 0..1.
 @export("Java_com_jainz_blood_Native_axis")
 pub fn axis(env: u64, cls: u64, game: u64, id: i32, v: f32) { let _ = env ^ cls
     let _ = std.hot.try_with_box_mut<Game, bool>(game) { mut g => for p in mut g.play {
+            if hands.axis(mut p, id, v) { continue }
             if id == 0 { p.steer_t = std.f32.clamp(v, -1.0, 1.0) } else if id == 1 { p.gas_t = std.f32.clamp(v, 0.0, 1.0) } else if id == 2 { p.brk_t = std.f32.clamp(v, 0.0, 1.0) } }
         true } }
 /// 0 starting, 1 on the way to a place, 2 driving.
@@ -165,7 +166,8 @@ pub fn demo(env: u64, cls: u64, game: u64) { let _ = env ^ cls
         true } }
 @export("Java_com_jainz_blood_Native_pause")
 pub fn pause(env: u64, cls: u64, game: u64) { let _ = env ^ cls
-    let _ = std.hot.try_with_box_mut<Game, bool>(game) { mut g => for p in mut g.play { p.calm() }
+    let _ = std.hot.try_with_box_mut<Game, bool>(game) { mut g => for p in mut g.play { p.calm()
+            hands.away(mut p) }
         true } }
 @export("Java_com_jainz_blood_Native_resume")
 pub fn resume(env: u64, cls: u64, game: u64) { let _ = env ^ cls

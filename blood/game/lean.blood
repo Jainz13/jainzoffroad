@@ -1,0 +1,70 @@
+/// How the phone is held, from its sensors: the angle like that of a wheel held in both hands, clockwise is positive.
+/// The first half of the Java TiltSteer; what comes after it (straight ahead, dead zone, steering) is `tilt`.
+namespace lean
+
+pub struct Lean { raw: f32 = 0.0, have: bool = false, turned: i32 = -1, q: [f32; 4] = [0.0; 4], have_q: bool = false
+    /// something new since `take`
+    news: bool = false }
+
+priv fn wrap(a: f32) -> f32 { let d = a
+    while d > 180.0 { d -= 360.0 }
+    while d < -180.0 { d += 360.0 }
+    d }
+priv fn deg(a: f64) -> f64 { a * 180.0 / 3.141592653589793 }
+/// The sensor was switched off or on: forget the last sample.
+pub fn Lean.restart(mut t: Lean) { t.have = false
+    t.have_q = false
+    t.news = false }
+/// Which way is up, in the phone's own axes, and how the picture is turned: 0 to 3 quarter turns as Android counts them.
+pub fn Lean.gravity(mut t: Lean, x: f32, y: f32, z: f32, turn: i32, dt: f32) { t.up(x, y, z, turn, 0.0, dt) }
+/// The phone's attitude as Android's rotation vector gives it. Also follows the turn when the phone lies nearly flat, where up says nothing.
+pub fn Lean.attitude(mut t: Lean, x: f32, y: f32, z: f32, w: f32, turn: i32, dt: f32) {
+    let spin: f32 = 0.0
+    if t.have_q {
+        let q = t.q
+        let d = q[3] * z - q[2] * w - q[0] * y + q[1] * x
+        if q[0] * x + q[1] * y + q[2] * z + q[3] * w < 0.0 { d = -d }
+        spin = (-deg(2.0 * std.f64.asin(std.f64.max(-1.0, std.f64.min(1.0, d.to_f64()))))).to_f32()
+    }
+    t.q = [x, y, z, w]
+    t.have_q = true
+    t.up(2.0 * (x * z - w * y), 2.0 * (y * z + w * x), 1.0 - 2.0 * (x * x + y * y), turn, spin, dt)
+}
+priv fn Lean.up(mut t: Lean, x: f32, y: f32, z: f32, turn: i32, spin: f32, dt: f32) {
+    let l = std.f32.sqrt(x * x + y * y + z * z)
+    if !(l > 0.1) { return }
+    let sx = match turn { 1 => -y, 2 => -x, 3 => y, _ => x }
+    let sy = match turn { 1 => x, 2 => -y, 3 => -x, _ => y }
+    let flat = std.f32.sqrt(sx * sx + sy * sy) / l
+    let a = deg(std.f64.atan2((-sx).to_f64(), sy.to_f64())).to_f32()
+    t.news = true
+    if !t.have || turn != t.turned {
+        t.raw = if flat > 0.12 { a } else { 0.0 }
+        t.have = true
+        t.turned = turn
+        return
+    }
+    let trust = std.f32.clamp((flat - 0.15) / 0.25, 0.0, 1.0)
+    t.raw = wrap(t.raw + spin)
+    t.raw = wrap(t.raw + wrap(a - t.raw) * trust * std.f32.min(1.0, dt / 0.10))
+}
+/// The angle in radians, for `tilt.Tilt.feed`; none when nothing came since the last time.
+pub fn Lean.take(mut t: Lean) -> Option<f32> { if t.news { t.news = false
+        .Some(t.raw * std.f32.PI / 180.0) } else { .None } }
+/// An angle reckoned elsewhere: axis 10 of the shell.
+pub fn Lean.put(mut t: Lean, rad: f32) { t.raw = wrap(rad * 180.0 / std.f32.PI)
+    t.have = true
+    t.news = true }
+
+test "held like a wheel" {
+    let t = Lean {}
+    // landscape, a quarter turn: up is along the phone's x
+    for _ in 0..60 { t.gravity(9.81, 0.0, 0.0, 1, 0.01) }
+    let a = t.take() ?? 9.0
+    assert a.abs() < 0.001
+    // turned 30 degrees to the right: seen by the picture, up now points 30 degrees to its left
+    for _ in 0..200 { t.gravity(9.81 * 0.8660254, 9.81 * 0.5, 0.0, 1, 0.01) }
+    let b = t.take() ?? 9.0
+    assert (b - 0.5235988).abs() < 0.001
+    assert (t.take() ?? 9.0) == 9.0
+}

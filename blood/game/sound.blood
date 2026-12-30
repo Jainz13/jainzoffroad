@@ -14,14 +14,16 @@ pub struct Heard {
     pub hit: f32 = 0.0, pub scrape: f32 = 0.0, pub water: f32 = 0.0, pub rain: f32 = 0.0, pub thunder: f32 = 0.0, pub vol: f32 = 1.0, pub cyl: i32 = 6, pub on: bool = true
 }
 /// The game's side.
-pub struct Sound { pub now: Heard = Heard {}, pub box: u64 = 0 }
+pub struct Sound { pub now: Heard = Heard {}, pub box: u64 = 0
+    /// the player's setting
+    pub on: bool = true }
 
 /// Everything of the car that makes a noise. The Java OffroadGame, line 143.
-pub fn Sound.car(mut s: Sound, v: veh.Vehicle, on: bool) {
+pub fn Sound.car(mut s: Sound, v: veh.Vehicle) {
     let sl: f32 = 0.0
     for i in 0..4 { if v.touch[i] { sl += v.slip[i].abs() + v.lat_slip[i].abs() } }
     let sp = v.speed().abs()
-    s.now.on = on
+    s.now.on = s.on
     s.now.cyl = if v.s.id == "pickup" || v.s.id == "mini" { 4 } else { 6 }
     s.now.rpm = if v.engine_on { v.rpm } else { 0.0 }
     s.now.load = v.thr_eff
@@ -36,7 +38,7 @@ pub fn Sound.car(mut s: Sound, v: veh.Vehicle, on: bool) {
     s.now.water = std.f32.min(1.0, v.hull_water * std.f32.min(1.0, sp))
 }
 /// Garage and other pages: the engine idles.
-pub fn Sound.idle(mut s: Sound, on: bool) { s.now = Heard { on, rpm: 760.0, load: 0.0, cyl: s.now.cyl, rain: s.now.rain, snow: s.now.snow, mud: s.now.mud, ice: s.now.ice, scrape: s.now.scrape, hit: s.now.hit, thunder: s.now.thunder } }
+pub fn Sound.idle(mut s: Sound) { s.now = Heard { on: s.on, rpm: 760.0, load: 0.0, cyl: s.now.cyl, rain: s.now.rain, snow: s.now.snow, mud: s.now.mud, ice: s.now.ice, scrape: s.now.scrape, hit: s.now.hit, thunder: s.now.thunder } }
 /// A blow, 0 to 1.
 pub fn Sound.hit(mut s: Sound, h: f32) { s.now.hit = std.f32.max(s.now.hit, std.f32.min(1.0, h)) }
 /// Once a picture, after everything was said: hands it to the sound thread.
