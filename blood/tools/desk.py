@@ -1,14 +1,15 @@
 #!/usr/bin/env python3
 """Runs the game's library on a computer without a screen, through the same calls the phone's shell makes, and saves pictures.
    Use: desk.py LIB PACK OUT.png [W H [FRAMES [WHAT...]]]
-   FRAMES count from the moment of driving. WHAT is at such a frame: 30:down:0:1400:600 30:move:0:1420:600 90:up:0 (finger, pixels), 60:shot:FILE.png, 5:key:2:1, 9:axis:1:0.7, 0:demo"""
+   FRAMES count from the moment of driving. WHAT is at such a frame: 30:down:0:1400:600 30:move:0:1420:600 90:up:0 (finger, pixels), 60:shot:FILE.png, 5:key:2:1, 9:axis:1:0.7, 9:tap:1200:50 (page of 720 units), 0:demo"""
 import ctypes as C, ctypes.util, os, struct, sys, threading, time, zlib
 class Desk:
-    def __init__(s, lib, pack, w=1280, h=576, gl=True):
+    def __init__(s, lib, pack, w=1280, h=576, gl=True, save=None):
         s.w, s.h = w, h
         if gl: s.context(w, h)
         s.l = C.CDLL(lib); s.fd = os.open(pack, os.O_RDONLY); s.game = s.call('open', C.c_uint64, C.c_int(s.fd), C.c_int64(0), C.c_int(2))
         if not s.game: sys.exit('open failed')
+        if save: s.keep = os.open(save, os.O_RDWR | os.O_CREAT, 0o600); s.go('save_file', C.c_int(s.keep), res=None)
         s.stop = False; s.made = 0; mail = s.go('mail', res=C.c_uint64); s.hand = threading.Thread(target=s.land, args=(mail,), daemon=True); s.hand.start()
     def land(s, mail):
         """the second thread, as in the phone's shell"""
@@ -23,16 +24,29 @@ class Desk:
         if not r: sys.exit('frame failed')
         return r
     def touch(s, finger, action, x=0, y=0): s.go('touch', C.c_int(finger), C.c_int(action), C.c_float(x), C.c_float(y), res=None)
-    def arrive(s, most=120):
-        """draws until the car stands on the road"""
+    def settle(s, most=120):
+        """draws until the land is there and a page or the road shows; gives the state"""
         t = time.time()
-        while s.go('state') != 2:
+        while s.go('state') < 2:
             s.frame()
             if time.time() - t > most: s.save('/tmp/desk-stuck.png'); sys.exit('still loading')
+        return s.go('state')
+    def arrive(s, most=120):
+        """draws until the car stands on the road; out of the garage with a tap on Drive, or on the button for starting here"""
+        t = time.time(); n = s.made
+        while s.settle(most) != 2:
+            if s.go('state') != 3: sys.exit('a page is open')
+            s.tap(-169, 643)
         print('driving after %.1f s, %d pieces of land' % (time.time() - t, s.made))
+    def tap(s, x, y, draw=2):
+        """a finger down and up at a place on the page of 720 units; x below 0 counts from the right edge"""
+        k = max(1280, 720 * s.w / s.h) / s.w; top = (s.h * k - 720) / 2; x = x / k + (s.w if x < 0 else 0); y = (y + top) / k
+        s.touch(9, 0, x, y); s.touch(9, 2, x, y)
+        for i in range(draw): s.frame()
     def do(s, what):
         a = what[1:]
         if a[0] in ('down', 'move', 'up'): s.touch(int(a[1]), ('down', 'move', 'up').index(a[0]), *[float(v) for v in a[2:4]])
+        elif a[0] == 'tap': s.tap(float(a[1]), float(a[2]))
         elif a[0] == 'shot': s.save(a[1])
         elif a[0] == 'key': s.go('key', C.c_int(int(a[1])), C.c_int(int(a[2])), res=None)
         elif a[0] == 'axis': s.go('axis', C.c_int(int(a[1])), C.c_float(float(a[2])), res=None)
@@ -63,5 +77,5 @@ if __name__ == '__main__':
         for x in todo:
             if int(x[0]) == i: d.do(x)
         d.frame()
-        if d.go('state') != 2: d.arrive()
+        if d.go('state') == 1: d.settle()
     print('%d pictures, %.1f ms each' % (n, (time.time() - t) * 1000 / max(1, n))); d.end(); d.save(a[3])
