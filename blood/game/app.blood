@@ -7,7 +7,7 @@ namespace app
 struct Game {
     log: i32, pack: sys.Pack, mail: u64, edge: [f32; 3], w: i32, demo: bool, safe: bool
     ui: Vec<ui.Ui>, play: Vec<play.Play>, view: Vec<view.View>
-    step: i32, left: u64, told: f32
+    step: i32, left: u64, told: f32, show: demo.Demo
     /// pieces of memory asked for on this thread, for the test: a picture should ask for hardly any
     asked: u64, shown: u64
     /// the file of the save, -1 while there is none; the flag that is drawn now
@@ -24,7 +24,7 @@ pub fn open(env: u64, cls: u64, fd: i32, base: i64, log: i32) -> u64 {
         sys.log(log, "data: ${pack.files.len()} files")
         if mail == 0 { sys.log(log, "STOP: no room for the second thread's mail")
             return 0 }
-        match std.hot.try_box_new(Game { log, pack, mail, edge: [0.0; 3], w: 1280, demo: false, safe: false, ui: [], play: [], view: [], step: 0, left: 0, told: 0.0, asked: 0, shown: 0, fd: -1, flag: [0.0; 2], lies: false }) { .Ok(h) => h, .Err(_) => 0 }
+        match std.hot.try_box_new(Game { log, pack, mail, edge: [0.0; 3], w: 1280, demo: false, safe: false, ui: [], play: [], view: [], step: 0, left: 0, told: 0.0, show: demo.Demo {}, asked: 0, shown: 0, fd: -1, flag: [0.0; 2], lies: false }) { .Ok(h) => h, .Err(_) => 0 }
     }
 }
 /// The box both threads share, for `crew`.
@@ -113,6 +113,7 @@ priv fn one(mut g: Game, w: i32, h: i32, dt: f32) -> i32 needs { gl.Gl, sys.C } 
             v.set_quality(p.quality()) }
         u.fit(w, h)
         p.fit(u, w, g.edge)
+        if g.demo && p.state != play.TRAVEL { demo.step(mut g.show, mut p, dt, g.log) }
         let behind = pages.frame(mut p, u, dt, g.left)
         if p.set.stale { pages.save(mut p)
             if p.set.fd >= 0 && !p.set.write() { sys.log(g.log, "the save could not be written") } }
@@ -123,7 +124,8 @@ priv fn one(mut g: Game, w: i32, h: i32, dt: f32) -> i32 needs { gl.Gl, sys.C } 
         let t1 = std.perf.now_ns()
         p.pace.begin()
         if behind { standing(mut g.flag, mut g.lies, p, mut v)
-            p.draw(mut v, w, h) } else { gl.Gl.bind_framebuffer(gl.FRAMEBUFFER, 0)
+            p.draw(mut v, w, h) } else { p.hidden()
+            gl.Gl.bind_framebuffer(gl.FRAMEBUFFER, 0)
             gl.Gl.clear_color(0.03, 0.045, 0.075, 1.0)
             gl.Gl.clear(gl.COLOR_BUFFER_BIT) }
         u.begin(w, h)
@@ -205,7 +207,7 @@ pub fn edges(env: u64, cls: u64, game: u64, l: f32, r: f32, corner: f32) { let _
 pub fn safe(env: u64, cls: u64, game: u64) { let _ = env ^ cls
     let _ = std.hot.try_with_box_mut<Game, bool>(game) { mut g => g.safe = true
         true } }
-/// The car drives itself, and how fast it runs is logged every second.
+/// The game plays itself, see demo.blood, and how fast it runs is logged every second.
 @export("offroad_demo")
 pub fn demo(env: u64, cls: u64, game: u64) { let _ = env ^ cls
     let _ = std.hot.try_with_box_mut<Game, bool>(game) { mut g => g.demo = true

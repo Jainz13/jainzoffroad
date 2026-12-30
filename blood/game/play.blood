@@ -335,8 +335,8 @@ pub struct Play {
     pub storm: Storm
     off_yaw: f32, off_pitch: f32, off_idle: f32, cam_yaw: f32, cam_init: bool, cl: [f32; 3], was: [f32; 4], shake: f32
     mud_on: f32, snow_on: f32, wet_on: f32, stuck_t: f32, msg: str, msg_t: f32
-    /// the car drives itself forward, for the automatic test
-    pub demo: bool, demo_t: f32
+    /// the game plays itself, for the automatic test
+    pub demo: bool
     /// started again after a bad end: the simplest picture
     pub safe: bool
     /// set when the picture setting or frame rate was changed
@@ -382,7 +382,7 @@ pub fn Play.new(move w: world.World) -> Play {
         own: [0; 12], px: [0.0; 12], py: [0.0; 12], dx0: [0.0; 12]
         steer_t: 0.0, steer: 0.0, gas_t: 0.0, gas: 0.0, brk_t: 0.0, brk: 0.0, hand: false, lamps: true, bar: false, ped: Pedals {}, k: [false; 4]
         off_yaw: 0.0, off_pitch: 0.0, off_idle: 9.0, cam_yaw: 0.0, cam_init: false, cl: [0.0; 3], was: [0.0; 4], shake: 0.0
-        mud_on: 0.0, snow_on: 0.0, wet_on: 0.0, stuck_t: 0.0, msg: "", msg_t: 0.0, demo: false, demo_t: 0.0, safe: false, changed: false
+        mud_on: 0.0, snow_on: 0.0, wet_on: 0.0, stuck_t: 0.0, msg: "", msg_t: 0.0, demo: false, safe: false, changed: false
         pad: pad.Pad {}
         hands: padplay.Hands {}
         sound: sound.Sound {}
@@ -712,20 +712,19 @@ pub fn Play.recover(mut p: Play) {
 /// Everything up to drawing. `left` pieces of land are still being made.
 pub fn Play.frame(mut p: Play, dt: f32, left: u64) {
     p.time = p.time + dt
-    let _ = padplay.frame(mut p, dt)
     if p.state == TRAVEL { p.most = std.num.max(p.most, left)
         p.w.centre(p.to[0], p.to[1], false)
         if left == 0 && p.tick > 1 && p.w.ready(p.to[0], p.to[1]) { p.arrive() } else { p.tick += 1
             return } }
     p.tick += 1
     if p.tick % 8 == 0 { p.w.centre(p.sim.cars[0].p[0], p.sim.cars[0].p[2], false) }
-    if p.demo { p.demo_t += dt
-        p.gas_t = if p.demo_t > 1.0 { 0.7 } else { 0.0 } }
     let _ = p.places.near(mut p.w, p.sim.cars[0].p[0], p.sim.cars[0].p[2])
     p.drive(dt)
     p.scene(dt)
     hands.after(mut p, dt)
 }
+/// A page covers the road, so nothing is drawn: the car goes back to where the physics left it.
+pub fn Play.hidden(mut p: Play) { p.smooth.back(mut p.sim.cars) }
 /// Draws, and then puts the car back to where the physics left it.
 pub fn Play.draw(mut p: Play, mut v: view.View, w: i32, h: i32) needs { gl.Gl } {
     if p.state == DRIVE && p.sc.dt > 0.0 && !p.demo { p.pace.adapt(p.sc.dt * 1000.0, p.pace.may(p.rate())) }
@@ -864,7 +863,7 @@ priv fn Play.hints(mut p: Play, sp: f32, dt: f32) {
     let (drive, lock, up, on, fuel, flood) = (v.drive, v.lockers, v.m[4], v.engine_on, v.fuel, v.flood)
     p.stuck_t = if p.gas > 0.3 && sp < 0.5 && spin > 5.0 { p.stuck_t + dt } else { std.f32.max(0.0, p.stuck_t - dt * 2.0) }
     let slope = p.slopes.step(p.sim.cars[0], dt)
-    if slope > 0 { p.say(slopes.SAYS[slope], 5.0)
+    if slope > 0 && !p.auto.auto { p.say(slopes.SAYS[slope], 5.0)
         p.stuck_t = -6.0 }
     if p.msg_t <= 0.0 {
         if p.stuck_t > 2.5 { p.say(if drive != veh.L4 { "Stuck? Try 4L and gentle gas." } else if !lock { "Lock the diffs so all four wheels turn." } else { "Rock back and forth, or hook the winch to a tree." }, 5.0)

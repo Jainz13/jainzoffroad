@@ -1,0 +1,76 @@
+/// Plays itself through the game, for the automatic test: opens the workshop, drives one of the newer vehicles, takes a job, visits every
+/// region in other weather and at another hour. Every step is logged, "DEMO DONE" at the end. On the road auto drive steers.
+namespace demo
+
+pub struct Demo { step: i32 = 0, frames: i32 = 0, t: f32 = 0.0, dist: f32 = 0.0, from: u64 = 0, done: bool = false }
+/// x, z and heading in the mountains, the marsh and the dunes.
+const AT: [[f32; 3]; 3] = [[2890.0, 1785.0, 5.2], [2144.0, 5930.0, 0.7], [6128.0, 6350.0, 2.0]]
+const NAME: [str; 3] = ["mountains", "marsh", "dunes"]
+/// Pictures each step lasts at least, and seconds of driving.
+const FRAMES: i32 = 25
+const SECS: f32 = 5.0
+
+/// Off to the nearest place more than 300 m away.
+fn drive(mut p: play.Play) {
+    let at = p.sim.cars[0].p
+    let best: i32 = -1
+    let bd: f32 = 1.0e9
+    for i in 0..p.w.land.sites.len() { let d = std.f32.hypot(p.w.land.sites[i].x - at[0], p.w.land.sites[i].z - at[2])
+        if d > 300.0 && d < bd { bd = d
+            best = i.to_i32() } }
+    let k = best.to_u64()
+    let (x, z) = (p.w.land.sites[k].x, p.w.land.sites[k].z)
+    p.map.put(p.w.land, x, z, best, false)
+    p.map.look(at[0], at[2])
+    p.auto.to.heavy = false
+    p.auto.to.target(x, z)
+}
+/// Once a picture, before the game's own work.
+pub fn step(mut d: Demo, mut p: play.Play, dt: f32, log: i32) needs { sys.C } {
+    if d.done { return }
+    if d.from == 0 { d.from = std.perf.now_ns()
+        sys.log(log, "DEMO garage") }
+    d.frames += 1
+    d.t += dt
+    let road = p.state == play.DRIVE
+    if road { d.dist += p.sim.cars[0].speed().abs() * dt
+        if d.frames == 3 && !p.auto.auto { p.tap_auto() } }
+    if d.frames < FRAMES || road && d.t < SECS { return }
+    let c = p.sim.cars[0]
+    let ms = (std.perf.now_ns() - d.from) / 1000000 / d.frames.to_u64()
+    sys.log(log, "DEMO step ${d.step} state ${p.state} ${c.s.id} at ${c.p[0].to_i32()},${c.p[2].to_i32()} speed ${(c.speed() * 3.6).to_i32()} km/h, moved ${d.dist.to_i32()} m, $ms ms a frame, auto ${p.auto.auto}, job ${p.jobs.has}, stage ${p.jobs.stage}")
+    d.frames = 0
+    d.t = 0.0
+    p.calm()
+    let n = d.step
+    d.step += 1
+    if n == 0 { pages.open_shop(mut p) }
+    else if n == 1 { p.set.car = 3
+        pages.spawn_garage(mut p)
+        pages.start_drive(mut p, false)
+        drive(mut p) }
+    else if n == 2 { jobpage.open(mut p) }
+    else if n == 3 { let i = std.num.min(1, p.jobs.offers.len() - 1)
+        p.map.clear()
+        p.auto.to.on = false
+        let (x, z) = (p.jobs.offers[i].x, p.jobs.offers[i].z)
+        p.jobs.take_offer(mut p.sim, p.w.land, i)
+        jobpage.begun(mut p)
+        pages.travel(mut p, x, z, 0.0, "job", pages.PUT, 0) }
+    else if n == 4 { p.act()
+        pages.open_map(mut p) }
+    else if n == 5 { p.state = play.DRIVE
+        p.set.qual = std.num.min(2, p.set.qual + 1)
+        pages.fresh_picture(mut p) }
+    else if n < 9 { let a = AT[(n - 6).to_u64()]
+        p.set.tod = (p.set.tod + 1) % 3
+        p.set.weather = (n + 1) % 3
+        p.sky(true)
+        p.auto.off(mut p.sim)
+        pages.travel(mut p, a[0], a[1], a[2], NAME[(n - 6).to_u64()], pages.PUT, 0) }
+    else if n == 9 { p.set.qual = 2
+        pages.fresh_picture(mut p) }
+    else { sys.log(log, "DEMO DONE")
+        d.done = true }
+    d.from = std.perf.now_ns()
+}

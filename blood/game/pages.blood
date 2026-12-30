@@ -16,6 +16,7 @@ const RESUME: i32 = 2
 const SPAWN: i32 = 3
 const TOWED: i32 = 4
 const DROP: i32 = 5
+const PUT: i32 = 6
 
 /// `sure` holds the part or, with this, the vehicle that waits for a second tap.
 pub const CAR: i32 = 100
@@ -159,6 +160,8 @@ fn travelling(mut p: play.Play, left: u64) {
         p.sim.cars[0].damage = d
         p.state = play.DRIVE
         arrived(mut p) }
+    else if then == PUT { put_down(mut p, g)
+        p.state = play.DRIVE }
     else if then == TOWED { put_down(mut p, g)
         p.sim.cars[0].damage = 0.0
         p.sim.cars[0].fuel = p.sim.cars[0].s.fuel_l
@@ -188,6 +191,7 @@ fn spawn_garage(mut p: play.Play) {
     p.wet_on = 0.0
 }
 fn change(mut p: play.Play, x: f32, z: f32, yaw: f32, steps: i32) {
+    p.auto.off(mut p.sim)
     p.jobs.player(mut p.sim, move veh.Vehicle.new(p.shop.fit(p.set.car.to_u64())))
     p.sim.cars[0].help = p.set.help
     p.sim.cars[0].fragile = p.set.damage
@@ -231,11 +235,6 @@ fn go(mut p: play.Play) {
 pub fn frame(mut p: play.Play, u: ui.Ui, dt: f32, left: u64) -> bool {
     if p.state == play.TRAVEL { p.time += dt
         travelling(mut p, left)
-        return false }
-    if p.demo && p.state != play.DRIVE { let i = std.num.max(0, p.places.find(play.GO[0]))
-        let k = i.to_u64()
-        let (x, z, yaw) = (p.places.all[k].bx, p.places.all[k].bz, p.places.all[k].yaw)
-        travel(mut p, x, z, yaw, play.GO[0], DROP, i)
         return false }
     p.shell.tilt = p.wants_tilt()
     if p.shell.typed.len() > 0 { let t = std.mem.take(mut p.shell.typed)

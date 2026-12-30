@@ -81,7 +81,8 @@ fn act(mut p: play.Play, r: i32) {
         if !p.set.help { p.page.note = "Off is for experts: wheels lock and spin" } }
     else if r == STEER { let none = p.set.steer == 1 && !p.shell.can_tilt
         p.set.steer = if none { 0 } else { (p.set.steer + 1) % 3 }
-        if none { p.page.note = "This phone has no tilt sensor" } }
+        if none { p.page.note = "This phone has no tilt sensor" }
+        p.tilt.centre() }
     else if r == TILT { p.set.tilt = (p.set.tilt + 1) % 3 }
     else if r == WHEELS { p.set.wheels = !p.set.wheels
         if p.set.wheels { p.page.note = "Four wheels beside the speed show the grip" } }
