@@ -1,0 +1,711 @@
+/// The work: carry goods, pull stuck cars and lorries back to the road, tow broken ones to a garage, bring in lost trailers. And the money.
+///
+/// What a page calls:
+/// - jobs page: `open_list(l, x, z)` when it opens (makes a fresh list when needed), then `offers`: for each `title`, `text`, `pay`, `dist` (metres),
+///   `trailer`; a tap calls `take_offer(mut s, l, i)`. While a job runs (`has`) it shows `job.title`, `job.text`, `head(l)` and a button that calls `drop(mut s)`.
+/// - heavy missions: see missions.blood; take one with `take(mut s, l, missions.make(...))`.
+/// - driving screen: `head(l)` is the line at the top, `left` the metres to go, `gx`, `gz` where the arrow points, `flag()` where the flag stands;
+///   the big button shows `button(action(s))` and calls `act(mut w, mut s)`. After those and after `update`, when `say_t` was set and `say` isn't "",
+///   show `say` for `say_t` seconds and set `say` to "". `paid` turns true when a job ended well.
+/// - garage: `money()`, `done` ("3 jobs done"), `free` (unlimited cash), `can(cost)`, `spend(cost)`; vehicles and parts are in shop.blood.
+/// - loads to draw: `load_on` on the player's bed at y `load_y`, z `load_z`; `load_on_trailer` on the trailer (missions.deck for its height); "" is none.
+/// - saves: `save`, `load`, then `resume` once the player's car stands where it was.
+/// The player's car is always s.cars[0]; `other` and `trailer` are places in s.cars, -1 none. When the player gets another car: `drop`, then `player`.
+namespace jobs
+
+pub const GOODS: i32 = 0
+pub const RESCUE: i32 = 1
+pub const TOW: i32 = 2
+pub const LOST: i32 = 3
+/// what the big button does
+pub const NOTHING: i32 = 0
+pub const LOAD: i32 = 1
+pub const UNLOAD: i32 = 2
+pub const HITCH: i32 = 3
+pub const DROP: i32 = 4
+pub const ROPE: i32 = 5
+pub const CRANE: i32 = 6
+pub const TIGHTEN: i32 = 7
+const BUTTON: [str; 8] = ["", "Load", "Unload", "Hitch", "Drop off", "Tow rope", "Crane", "Tighten"]
+
+/// `from`, `to`: numbers of places (land.sites), -1 none. `who`: the vehicle to be helped, by its id in spec, "" none.
+/// `mission`: number in missions.blood, or -1; `hard`: by the short rough way. `offer`: which of `offers` it was, -1 none.
+pub struct Job {
+    pub kind: i32 = 0, pub pay: i32 = 0, pub road: i32 = -1, pub pt: i32 = 0, pub from: i32 = -1, pub to: i32 = -1
+    pub title: str = "", pub text: str = "", pub load: str = "crates", pub goods: str = "", pub who: str = ""
+    pub mass: f32 = 0.0, pub dist: f32 = 0.0, pub x: f32 = 0.0, pub z: f32 = 0.0, pub trailer: bool = false
+    pub mission: i32 = -1, pub hard: bool = false, pub offer: i32 = -1
+}
+pub fn Job.copy_of(o: Job) -> Job { Job { kind: o.kind, pay: o.pay, road: o.road, pt: o.pt, from: o.from, to: o.to, title: o.title.clone(), text: o.text.clone(), load: o.load.clone(), goods: o.goods.clone(), who: o.who.clone(), mass: o.mass, dist: o.dist, x: o.x, z: o.z, trailer: o.trailer, mission: o.mission, hard: o.hard, offer: o.offer } }
+
+pub struct Jobs {
+    /// the way of the job; `route.on` is false without one
+    pub route: route.Route, pub big: missions.Missions = missions.Missions {}
+    /// is there a job, which, and how far: stage 0 on the way to it, 1 with the load or rope on
+    pub has: bool = false, pub job: Job = Job {}, pub stage: i32 = 0
+    pub other: i32 = -1, pub trailer: i32 = -1
+    /// jobs done, money; free: unlimited cash, buying costs nothing and the money earned stays as it is
+    pub done: i32 = 0, pub cash: i32 = 0, pub free: bool = false
+    /// how whole the goods are, 0.3 to 1
+    pub care: f32 = 1.0
+    pub say: str = "", pub say_t: f32 = 0.0, pub paid: bool = false, pub helped: bool = false, pub freed: bool = false
+    pub load_on: str = "", pub load_on_trailer: str = "", pub load_y: f32 = 0.0, pub load_z: f32 = 0.0
+    pub gx: f32 = 0.0, pub gz: f32 = 0.0, pub left: f32 = 0.0
+    /// what is on offer, and where the list was made
+    pub offers: Vec<Job> = [], pub ox: f32 = 0.0, pub oz: f32 = 0.0
+    /// only the first so many places: a job saved by an older version is found again in the list it came from
+    pub only: i32 = 99
+    /// the bay of every place: x, z, heading
+    pub bays: Vec<[f32; 3]> = []
+    list_done: i32 = -1, ok_t: f32 = 0.0, ti: f32 = 0.0, idle_t: f32 = 0.0, leave_t: f32 = 0.0
+}
+pub fn Jobs.new(l: land.Land, pl: places.Places) -> Jobs { Jobs { route: route.Route.new(l), bays: [[p.bx, p.bz, p.yaw] for p in pl.all] } }
+pub fn Jobs.can(j: Jobs, cost: i32) -> bool { j.free || j.cash >= cost }
+pub fn Jobs.spend(mut j: Jobs, cost: i32) { if !j.free { j.cash -= cost } }
+/// "Unlimited cash" or "$1250".
+pub fn Jobs.money(j: Jobs) -> str { if j.free { "Unlimited cash" } else { "$$${j.cash}" } }
+pub fn Jobs.tell(mut j: Jobs, move t: str, sec: f32) { j.say = t
+    j.say_t = sec }
+
+// ------------------------------------------------------------------ what is on offer
+const SMALL: [[str; 3]; 4] = [["tool crates", "crates", "280"], ["diesel drums", "barrels", "360"], ["food crates", "crates", "220"], ["machine parts", "crates", "340"]]
+const BIG: [[str; 3]; 3] = [["a load of timber", "logs", "1250"], ["drums of fuel", "barrels", "900"], ["heavy crates", "crates", "1050"]]
+/// what a kind of place sends out: names it goes by, a small load, a trailer load
+const STOCK: [[str; 7]; 16] = [
+    ["Sawyers", "planed boards", "crates", "310", "roof beams", "logs", "1300"],
+    ["Stilt quay", "smoked fish", "crates", "240", "salt fish in drums", "barrels", "950"],
+    ["Sand", "dates and salt", "crates", "230", "drums of well water", "barrels", "1100"],
+    ["Orchard", "boxes of apples", "crates", "250", "cider in drums", "barrels", "1000"],
+    ["Dairy", "cheese", "crates", "200", "milk churns", "barrels", "1050"],
+    ["campsite Winter", "camping gear", "crates", "180", "gas bottles", "barrels", "800"],
+    ["village", "knitted blankets", "crates", "160", "split firewood", "logs", "900"],
+    ["camp cutting landing Sawmill", "cut boards", "crates", "320", "a load of timber", "logs", "1250"],
+    ["arm terraces Greenhouses", "fresh vegetables", "crates", "240", "sacks of grain", "crates", "950"],
+    ["Fish pier cove shore fishers bay", "boxes of fish", "crates", "260", "fish on ice", "crates", "900"],
+    ["fuel Highway", "diesel drums", "barrels", "360", "drums of fuel", "barrels", "900"],
+    ["Stone Quarry", "stone samples", "crates", "300", "paving stone", "crates", "1300"],
+    ["Pipe Drill Pump mine", "pipe fittings", "crates", "340", "drilling mud", "barrels", "1100"],
+    ["town port Harbour", "mail and parcels", "crates", "180", "shop goods", "crates", "850"],
+    ["Scrapyard", "used spare parts", "crates", "330", "scrap metal", "crates", "1200"],
+    ["Airstrip", "air mail", "crates", "160", "aircraft parts", "crates", "800"]]
+const CARS: [str; 3] = ["mini", "pickup", "suv"]
+struct Goods { name: str, model: str, mass: f32 }
+fn goods_of(t: [str; 3]) -> Goods { Goods { name: t[0].clone(), model: t[1].clone(), mass: (std.num.parse_f64(t[2]) ?? 0.0).to_f32() } }
+fn stock(name: str, big: bool, other: [str; 3]) -> Goods {
+    if name == "Marsh camp" || name == "Dune camp" { return goods_of(other) }
+    for t in STOCK { for k in t[0].split(" ") { if name.contains(k) { return goods_of(if big { [t[4].clone(), t[5].clone(), t[6].clone()] } else { [t[1].clone(), t[2].clone(), t[3].clone()] }) } } }
+    goods_of(other)
+}
+/// The list for the jobs page, made afresh when there is none, a job was done since, or we are far from where it was made.
+pub fn Jobs.open_list(mut j: Jobs, l: land.Land, x: f32, z: f32) {
+    if !j.has && (j.offers.len() == 0 || j.list_done != j.done || land.hyp(x - j.ox, z - j.oz) > 1200.0) { j.list(l, x, z)
+        j.list_done = j.done }
+}
+/// Five jobs around a place; the same list comes back for the same count and place.
+pub fn Jobs.list(mut j: Jobs, l: land.Land, x: f32, z: f32) {
+    j.ox = x
+    j.oz = z
+    j.offers.clear()
+    let r = land.Rnd.new(j.done.to_i64() * 7919 + 11)
+    let near: Vec<(f64, u64)> = []
+    for i in 0..std.num.min(j.only.to_u64(), l.sites.len()) {
+        let dx = (l.sites[i].x - x).to_f64()
+        let dz = (l.sites[i].z - z).to_f64()
+        near.push((std.f64.sqrt(dx * dx + dz * dz), i))
+    }
+    near.sort_by { a, b => if a.0 < b.0 { .Less } else if a.0 > b.0 { .Greater } else { a.1.cmp(b.1) } }
+    let s: Vec<i32> = [n.1.to_i32() for n in near]
+    let a = j.stuck(l, s[0], 250.0, 900.0, CARS[((j.done + 1) % 3).to_u64()], mut r)
+    j.offer(move a)
+    let to = s[2 + r.int(7)]
+    let sm = stock(l.sites[s[0].to_u64()].name, false, SMALL[r.int(4)])
+    let b = j.goods(l, s[0], to, sm, false)
+    j.offer(move b)
+    for _ in 0..14 {
+        let f = s[r.int(5)]
+        let t = s[6 + r.int(13)]
+        let g = stock(l.sites[f.to_u64()].name, true, BIG[r.int(3)])
+        let c = j.goods(l, f, t, g, true)
+        if c.is_some() { j.offer(move c)
+            break }
+    }
+    if j.done % 2 == 0 {
+        let a = s[r.int(3)]
+        let g = j.route.garage(a, l.sites)
+        let c = CARS[r.int(3)].clone()
+        let t = j.tow(l, a, g, c, mut r)
+        j.offer(move t)
+    } else {
+        for _ in 0..14 {
+            let f = s[r.int(3)]
+            let t = s[4 + r.int(8)]
+            let c = j.stray(l, f, t, mut r)
+            if c.is_some() { j.offer(move c)
+                break }
+        }
+    }
+    let q = s[1 + r.int(3)]
+    let e = j.stuck(l, q, 300.0, 1500.0, "lorry", mut r)
+    j.offer(move e)
+}
+fn Jobs.offer(mut j: Jobs, move o: Option<Job>) { if o is .Some(q) { let c = q.copy_of()
+        c.offer = j.offers.len().to_i32()
+        j.offers.push(c) } }
+/// The numbers of a vehicle by its id; the lorry for anything unknown.
+pub fn spec_of(id: str) -> spec.Spec { for a in move spec.all() { if a.id == id { return a } }
+    spec.lorry() }
+fn noun(id: str) -> str { let s = spec_of(id)
+    if spec.maker(s.id) < 0 { std.text.ascii_lower_str(s.name) } else { shop.full(s) } }
+fn round10(v: f32) -> i32 { std.f32.floor(v / 10.0 + 0.5).to_i32() * 10 }
+fn rough(s: land.Site) -> bool { s.kind == 5 || s.kind == 7 }
+fn cap(t: str) -> str {
+    let s = if t.starts_with("a load of ") { t[10..t.len()].clone() } else { t.clone() }
+    if s.len() == 0 { return s }
+    let c = s.byte(0)
+    if c < 97 || c > 122 { return s }
+    let b = std.bytes.of_str(s)
+    b[0] = c - 32
+    std.text.from_utf8(b) ?? s
+}
+priv fn Jobs.goods(mut j: Jobs, l: land.Land, from: i32, to: i32, g: Goods, big: bool) -> Option<Job> {
+    let a = l.sites[from.to_u64()]
+    let b = l.sites[to.to_u64()]
+    if from == to || big && (rough(a) || rough(b)) { return .None }
+    let dist = j.route.between_tow(a.x, a.z, b.x, b.z, big)
+    if big && dist > 7500.0 { return .None }
+    .Some(Job { kind: GOODS, from, to, x: a.x, z: a.z, goods: g.name.clone(), load: g.model.clone(), mass: g.mass, trailer: big, dist
+        pay: round10(60.0 + dist / 1000.0 * (if big { 150.0 } else { 90.0 })), title: "${cap(g.name)} to ${b.name}", text: if big { "Pick up at ${a.name}, on the trailer" } else { "Pick up at ${a.name}" } })
+}
+/// a point on a road some way from a place, with soft ground beside it: road and point
+fn roadside(l: land.Land, s: land.Site, lo: f32, hi: f32, mut r: land.Rnd, worst: i32, wet: f32) -> Option<(i32, i32)> {
+    let best: Option<(i32, i32)> = .None
+    let bs: f32 = -1.0
+    for _ in 0..900 {
+        let a = r.int(l.roads.len())
+        let rk = l.road_kind[a]
+        if rk == 3 || (if rk == 4 { 2 } else { rk }) > worst { continue }
+        let p: [f32] = l.roads[a]
+        let k = 6 + r.int(if p.len() / 3 > 13 { p.len() / 3 - 12 } else { 1 })
+        if k * 3 + 2 >= p.len() { continue }
+        let x = p[k * 3]
+        let z = p[k * 3 + 1]
+        let d = land.hyp(x - s.x, z - s.z)
+        if d < lo || d > hi { continue }
+        let site = false
+        for t in l.sites { if land.hyp(t.x - x, t.z - z) < 90.0 { site = true } }
+        if site { continue }
+        let dens = l.plane(land.P_DENS, x, z)
+        let soft = l.plane(land.P_SNOW, x, z) * 1.4 + l.plane(land.P_WET, x, z) * wet + l.plane(land.P_SAND, x, z) + l.plane(land.P_MUD, x, z)
+        let sl = std.f32.abs(l.coarse(x + 9.0, z) - l.coarse(x - 9.0, z)) + std.f32.abs(l.coarse(x, z + 9.0) - l.coarse(x, z - 9.0))
+        let sc = 1.0 + soft - dens - sl * 0.35 + r.f() * 0.5 - rk.to_f32() * 0.15
+        if l.water_at(x, z) > p[k * 3 + 2] - 0.6 { sc -= 0.8 }
+        if sc > bs { bs = sc
+            best = .Some((a.to_i32(), k.to_i32())) }
+    }
+    best
+}
+priv fn Jobs.stuck(mut j: Jobs, l: land.Land, from: i32, lo: f32, hi: f32, who: str, mut r: land.Rnd) -> Option<Job> {
+    let s = l.sites[from.to_u64()]
+    let big = who == "lorry"
+    let .Some(k) = roadside(l, s, lo, hi, mut r, if big { 1 } else { 2 }, if big { -1.0 } else { 1.0 }) else { return .None }
+    let x = l.roads[k.0.to_u64()][k.1.to_u64() * 3]
+    let z = l.roads[k.0.to_u64()][k.1.to_u64() * 3 + 1]
+    let dist = j.route.between(s.x, s.z, x, z)
+    .Some(Job { kind: RESCUE, from, road: k.0, pt: k.1, x, z, who: who.clone(), dist, pay: round10((if big { 480.0 } else { 220.0 }) + dist / 1000.0 * 80.0), title: "${cap(noun(who))} stuck near ${s.name}", text: "Pull it back onto the road${shop.remark(who, false, j.done + k.0)}" })
+}
+priv fn Jobs.tow(mut j: Jobs, l: land.Land, from: i32, to: i32, who: str, mut r: land.Rnd) -> Option<Job> {
+    let s = l.sites[from.to_u64()]
+    let .Some(k) = roadside(l, s, 250.0, 1400.0, mut r, 1, 0.0) else { return .None }
+    if to < 0 { return .None }
+    let t = l.sites[to.to_u64()]
+    let x = l.roads[k.0.to_u64()][k.1.to_u64() * 3]
+    let z = l.roads[k.0.to_u64()][k.1.to_u64() * 3 + 1]
+    let dist = j.route.between_tow(x, z, t.x, t.z, true)
+    .Some(Job { kind: TOW, from, to, road: k.0, pt: k.1, x, z, who: who.clone(), dist, pay: round10(140.0 + dist / 1000.0 * 130.0), title: "Broken-down ${noun(who)} near ${s.name}", text: "Tow it to the garage at ${t.name}${shop.remark(who, true, j.done / 2 + k.0)}" })
+}
+/// a lost trailer
+priv fn Jobs.stray(mut j: Jobs, l: land.Land, from: i32, to: i32, mut r: land.Rnd) -> Option<Job> {
+    let s = l.sites[from.to_u64()]
+    let t = l.sites[to.to_u64()]
+    if from == to || rough(t) { return .None }
+    let .Some(k) = roadside(l, s, 250.0, 1300.0, mut r, 1, 0.0) else { return .None }
+    let x = l.roads[k.0.to_u64()][k.1.to_u64() * 3]
+    let z = l.roads[k.0.to_u64()][k.1.to_u64() * 3 + 1]
+    let g = goods_of(BIG[r.int(3)])
+    let dist = j.route.between_tow(x, z, t.x, t.z, true)
+    .Some(Job { kind: LOST, from, to, road: k.0, pt: k.1, x, z, trailer: true, goods: g.name.clone(), load: g.model.clone(), mass: g.mass * 0.6, dist, pay: round10(200.0 + dist / 1000.0 * 140.0), title: "Lost trailer near ${s.name}", text: "Bring it to ${t.name}" })
+}
+
+// ------------------------------------------------------------------ taking and leaving a job
+/// Takes offer i of the list.
+pub fn Jobs.take_offer(mut j: Jobs, mut s: sim.Sim, l: land.Land, i: u64) { let o = j.offers[i].copy_of()
+    j.take(mut s, l, move o) }
+pub fn Jobs.take(mut j: Jobs, mut s: sim.Sim, l: land.Land, move o: Job) {
+    j.drop(mut s)
+    j.job = o
+    j.has = true
+    j.stage = 0
+    j.care = 1.0
+    j.helped = false
+    j.paid = false
+    j.aim(l)
+    let t = j.head(l)
+    j.tell(t, 6.0)
+}
+/// Short line for the top of the screen: what to do now.
+pub fn Jobs.head(j: Jobs, l: land.Land) -> str {
+    if !j.has { return "" }
+    if j.big.fallen { return "Fetch the load, it fell off" }
+    let to = if j.job.to >= 0 { l.sites[j.job.to.to_u64()].name.clone() } else { "" }
+    match j.job.kind {
+        0 => if j.stage == 0 { "Drive to ${l.sites[j.job.from.to_u64()].name} and load up" } else { "Take it to $to" }
+        1 => if j.stage == 0 { "Find the stuck ${noun(j.job.who)}" } else { "Pull it onto the road" }
+        2 => if j.stage == 0 { "Find the broken-down ${noun(j.job.who)}" } else { "Tow it to $to" }
+        _ => if j.stage == 0 { "Find the lost trailer" } else { "Bring the trailer to $to" }
+    }
+}
+/// Points the way at what comes next in the job.
+pub fn Jobs.aim(mut j: Jobs, l: land.Land) {
+    if !j.has { j.route.on = false
+        return }
+    j.route.short = j.stage == 1 && j.job.hard
+    j.route.heavy = j.stage == 1 && (j.job.trailer || j.job.kind == TOW)
+    if j.stage == 0 || j.job.to < 0 { j.route.target(j.job.x, j.job.z) } else { let t = l.sites[j.job.to.to_u64()]
+        j.route.target(t.x, t.z) }
+    j.ti = 0.0
+}
+/// Gives the job up: load, trailer and the other vehicle are gone.
+pub fn Jobs.drop(mut j: Jobs, mut s: sim.Sim) {
+    if s.cars.len() > 0 {
+        if s.cars[0].winch_on { s.cars[0].unhook() }
+        s.cars[0].trailer = -1
+        s.cars[0].cargo = 0.0
+    }
+    j.load_on = ""
+    if j.other >= 0 { j.gone(mut s, j.other) }
+    if j.trailer >= 0 { j.gone(mut s, j.trailer) }
+    j.has = false
+    j.route.on = false
+    j.route.short = false
+    j.big.clear()
+}
+/// takes a vehicle away and keeps our numbers right
+fn Jobs.gone(mut j: Jobs, mut s: sim.Sim, i: i32) {
+    s.remove(i.to_u64())
+    if j.other == i { j.other = -1 } else if j.other > i { j.other -= 1 }
+    if j.trailer == i { j.trailer = -1 } else if j.trailer > i { j.trailer -= 1 }
+}
+/// The player has this vehicle now.
+pub fn Jobs.player(j: Jobs, mut s: sim.Sim, move v: veh.Vehicle) { if s.cars.len() == 0 { s.cars.push(v) } else { s.cars[0] = v } }
+/// Where the flag of the job stands, if there is one.
+pub fn Jobs.flag(j: Jobs) -> Option<[f32; 2]> {
+    if !j.has || !j.route.on { return .None }
+    let away = j.job.kind != GOODS && j.stage == 0
+    .Some([j.route.tx + (if away { 3.4 } else { 0.0 }), j.route.tz + (if away { 1.0 } else { 0.0 })])
+}
+/// puts the load of the job on the player's vehicle or the trailer
+fn Jobs.load_up(mut j: Jobs, mut v: veh.Vehicle) {
+    v.cargo = j.job.mass
+    v.cargo_x = 0.0
+    if v.passive {
+        if j.job.mission >= 0 { missions.load(mut j.big, mut v, j.job.mission) } else { v.cargo_y = 0.5
+            v.cargo_z = 0.1 }
+        j.load_on_trailer = j.job.load.clone()
+    } else {
+        v.cargo_y = 0.35
+        v.cargo_z = if v.s.bed_z < 0.0 { v.s.bed_z + 0.1 } else { -1.1 }
+        j.load_on = if v.s.bed_z < 0.0 { j.job.load.clone() } else { "" }
+        j.load_y = v.s.bed_y
+        j.load_z = v.s.bed_z
+    }
+}
+fn Jobs.make_trailer(mut j: Jobs, mut w: world.World, mut s: sim.Sim, x: f32, z: f32, yaw: f32) {
+    let t = veh.Vehicle.new(missions.trailer(j.job))
+    t.passive = true
+    t.place(mut w, x, z, yaw)
+    t.handbrake = true
+    j.load_up(mut t)
+    j.trailer = s.cars.len().to_i32()
+    s.cars.push(t)
+}
+
+// ------------------------------------------------------------------ every frame
+/// What the big button does now: NOTHING, LOAD, UNLOAD, HITCH, DROP, ROPE, CRANE or TIGHTEN.
+pub fn Jobs.action(j: Jobs, l: land.Land, s: sim.Sim) -> i32 {
+    if !j.has || s.cars.len() == 0 || std.f32.abs(s.cars[0].speed()) > 1.2 { return NOTHING }
+    let p = s.cars[0].p
+    if j.job.kind == GOODS && !j.job.trailer {
+        let q = l.sites[(if j.stage == 0 { j.job.from } else { j.job.to }).to_u64()]
+        return if land.hyp(p[0] - q.x, p[2] - q.z) < 20.0 { if j.stage == 0 { LOAD } else { UNLOAD } } else { NOTHING }
+    }
+    if j.trailer >= 0 && s.cars[0].trailer < 0 { return if j.hitchable(s) { HITCH } else { NOTHING } }
+    if j.trailer >= 0 && j.stage == 1 && !j.big.fallen { let q = l.sites[j.job.to.to_u64()]
+        if land.hyp(p[0] - q.x, p[2] - q.z) < 24.0 { return DROP } }
+    let b = missions.action(j, s)
+    if b != NOTHING { return b }
+    if j.other >= 0 && s.cars[0].roped != j.other && !j.freed && j.rope_gap(s) < 17.0 { ROPE } else { NOTHING }
+}
+/// The word on the button.
+pub fn button(a: i32) -> str { BUTTON[a.to_u64()].clone() }
+fn Jobs.hitchable(j: Jobs, s: sim.Sim) -> bool {
+    let t = j.trailer.to_u64()
+    s.cars[0].gap(s.cars[t].body()) < 3.2 && std.f32.abs(s.cars[0].point(0.0, 0.0, s.cars[0].hitch_z())[1] - s.cars[t].point(0.0, 0.0, s.cars[t].tongue_z())[1]) < 1.2 && std.f32.abs(ang(s.cars[0].yaw() - s.cars[t].yaw())) < 1.1
+}
+pub fn ang(a: f32) -> f32 { let b = a.to_f64()
+    std.f64.atan2(std.f64.sin(b), std.f64.cos(b)).to_f32() }
+/// Metres between the nearest ends of our vehicle and the other one.
+pub fn Jobs.rope_gap(j: Jobs, s: sim.Sim) -> f32 {
+    let k = j.other.to_u64()
+    let b: f32 = 1.0e9
+    for e in 0..2 { for f in 0..2 {
+        let p = s.cars[0].point(0.0, 0.0, s.cars[0].s.z_back + e.to_f32() * s.cars[0].s.length)
+        let o = s.cars[k].point(0.0, 0.0, s.cars[k].s.z_back + f.to_f32() * s.cars[k].s.length)
+        b = std.f32.min(b, land.hyp(p[0] - o[0], p[2] - o[2]))
+    } }
+    b
+}
+/// The big button was pressed.
+pub fn Jobs.act(mut j: Jobs, w: world.World, mut s: sim.Sim) {
+    let a = j.action(w.land, s)
+    if a == NOTHING { return }
+    if missions.act(mut j, w, mut s, a) { return }
+    if a == LOAD {
+        j.load_up(mut s.cars[0])
+        j.stage = 1
+        j.aim(w.land)
+        let t = "${cap(j.job.goods)} on board. ${j.head(w.land)}"
+        j.tell(t, 5.0)
+    } else if a == UNLOAD {
+        s.cars[0].cargo = 0.0
+        j.load_on = ""
+        j.finish()
+    } else if a == HITCH {
+        if s.cars[0].winch_on { s.cars[0].unhook() }
+        s.couple(0, j.trailer.to_u64())
+        if j.stage == 0 { j.stage = 1
+            j.aim(w.land) }
+        let t = "Trailer on. ${j.head(w.land)}"
+        j.tell(t, 5.0)
+    } else if a == DROP {
+        s.cars[0].trailer = -1
+        s.cars[j.trailer.to_u64()].handbrake = true
+        j.finish()
+    } else if a == ROPE {
+        s.hook(0, j.other.to_u64())
+        if j.stage == 0 { j.stage = 1
+            j.aim(w.land) }
+        let t = if j.job.kind == RESCUE { "Rope on. Pull gently, 4L helps" } else { "Rope on. ${j.head(w.land)}" }
+        j.tell(t, 5.0)
+    }
+}
+priv fn Jobs.finish(mut j: Jobs) {
+    let goods = j.job.kind == GOODS || j.job.kind == LOST
+    let full = j.job.pay.to_f32()
+    let p = round10(full * (if goods { j.care } else { 1.0 }))
+    let a = if goods && j.care > 0.995 { round10(full * 0.1) } else { 0 }
+    let b = if j.helped { 0 } else { round10(full * 0.1) }
+    j.cash += p + a + b
+    j.done += 1
+    let t = "Job done. $$$p"
+    if goods && j.care < 0.97 { t.push(", goods ${std.f32.floor(j.care * 100.0 + 0.5).to_i32()}%") }
+    if a > 0 { t.push(", $$$a extra for undamaged goods") }
+    if b > 0 { t.push(", $$$b extra for no recovery") }
+    let k = shop.thanks(j.done)
+    if !goods && k.len() > 0 { t.push(". $k") }
+    j.tell(t, 8.0)
+    j.big.finished(j.job.mission)
+    j.has = false
+    j.route.on = false
+    j.route.short = false
+    j.paid = true
+    j.leave_t = 0.0
+}
+/// land has to be there before anything can stand on it
+priv fn Jobs.appear(mut j: Jobs, mut w: world.World, mut s: sim.Sim) {
+    let me = s.cars[0].p
+    if j.job.kind == GOODS {
+        if !j.job.trailer || j.trailer >= 0 { return }
+        let p = j.bays[j.job.from.to_u64()]
+        let d = land.hyp(me[0] - p[0], me[2] - p[1])
+        if !w.ready(p[0], p[1]) || d > 260.0 || d < 7.0 { return }
+        let t = j.job.to.to_u64()
+        let yaw = j.route.facing(p[2], p[0], p[1], w.land.sites[t].x, w.land.sites[t].z)
+        j.make_trailer(mut w, mut s, p[0], p[1], yaw)
+        j.route.target(p[0], p[1])
+        return
+    }
+    if (if j.job.kind == LOST { j.trailer } else { j.other }) >= 0 || !w.ready(j.job.x, j.job.z) || land.hyp(me[0] - j.job.x, me[2] - j.job.z) > 330.0 { return }
+    let out = j.job.kind == RESCUE
+    let q = j.spot(mut w, if out { 9.0 } else { 4.7 }, if out { 15.0 } else { 6.4 })
+    if j.job.to >= 0 { let t = j.job.to.to_u64()
+        q[3] = j.route.facing(q[3], q[0], q[1], w.land.sites[t].x, w.land.sites[t].z) }
+    j.job.x = q[0]
+    j.job.z = q[1]
+    if j.job.offer >= 0 && j.job.offer.to_u64() < j.offers.len() { j.offers[j.job.offer.to_u64()].x = q[0]
+        j.offers[j.job.offer.to_u64()].z = q[1] }
+    j.freed = false
+    if j.job.kind == LOST { j.make_trailer(mut w, mut s, q[0], q[1], q[3]) }
+    else {
+        let o = veh.Vehicle.new(spec_of(j.job.who))
+        o.fragile = false
+        if j.job.kind == TOW {
+            o.place(mut w, q[0], q[1], q[3])
+            o.passive = true
+            o.handbrake = true
+        } else { o.place(mut w, q[0], q[1], q[2])
+            dig(mut w, mut o) }
+        j.other = s.cars.len().to_i32()
+        s.cars.push(o)
+    }
+    j.route.target(q[0], q[1])
+}
+/// lets it drive itself into the ground
+priv fn dig(mut w: world.World, mut o: veh.Vehicle) {
+    let x = o.p[0]
+    let z = o.p[2]
+    let yaw = o.yaw()
+    o.drive = veh.H2
+    o.throttle = 0.9
+    for _ in 0..900 { if land.hyp(o.p[0] - x, o.p[2] - z) >= 3.5 { break }
+        o.step(mut w) }
+    o.throttle = 0.0
+    o.brake = 1.0
+    if land.hyp(o.p[0] - x, o.p[2] - z) >= 3.4 {
+        o.place(mut w, x, z, yaw)
+        for i in 0..4 {
+            let lx = if i & 1 == 0 { o.s.track / 2.0 } else { -o.s.track / 2.0 }
+            let lz = if i < 2 { o.s.z_front } else { o.s.z_rear() }
+            let a: f32 = -0.5
+            while a <= 0.5 {
+                let b: f32 = -0.22
+                while b <= 0.22 {
+                    let p = o.point(lx + b, 0.0, lz + a)
+                    w.press(p[0], p[2], 0.22 * (1.0 - std.f32.abs(a) * 1.4), 0.6)
+                    b += 0.1
+                }
+                a += 0.1
+            }
+        }
+    }
+    for _ in 0..240 { o.step(mut w) }
+}
+/// a spot beside the road: x, z, heading away from the road, heading along it
+priv fn Jobs.spot(j: Jobs, mut w: world.World, lo: f32, hi: f32) -> [f32; 4] {
+    let rd = j.job.road.to_u64()
+    let pt = j.job.pt
+    let last = (w.land.roads[rd].len() / 3).to_i32() - 2
+    let bs: f32 = -1.0e9
+    let out: [f32; 4] = [j.job.x, j.job.z, 0.0, 0.0]
+    let to = j.job.to >= 0
+    for k0 in std.num.max(1, pt - 5)..std.num.min(last, pt + 5) + 1 {
+        let k = k0.to_u64() * 3
+        let px = w.land.roads[rd][k]
+        let pz = w.land.roads[rd][k + 1]
+        let py = w.land.roads[rd][k + 2]
+        let dx = w.land.roads[rd][k + 3] - w.land.roads[rd][k - 3]
+        let dz = w.land.roads[rd][k + 4] - w.land.roads[rd][k - 2]
+        let l = land.hyp(dx, dz) + 0.0001
+        dx /= l
+        dz /= l
+        for sd in 0..2 {
+            let sg: f32 = if sd == 0 { -1.0 } else { 1.0 }
+            let o = lo
+            while o <= hi {
+                let ux = -dz * sg
+                let uz = dx * sg
+                let x = px + ux * o
+                let z = pz + uz * o
+                let at = o
+                o += 1.5
+                if !w.ready(x, z) { continue }
+                let sc = (if to { -1.0 } else { 1.0 }) * (world.at(w.mud, x, z) + world.at(w.snow, x, z) + world.at(w.sand, x, z) + 0.5 * world.at(w.thaw, x, z)) - world.at(w.rock, x, z) * 1.5
+                if w.land.road(x, z) is .Some(q) { if q.d < lo - 0.8 { sc -= 4.0 } }
+                let h0 = w.base(x, z)
+                sc -= (std.f32.abs(w.base(x + ux * 2.0, z + uz * 2.0) - w.base(x - ux * 2.0, z - uz * 2.0)) + std.f32.abs(w.base(x + dx * 2.0, z + dz * 2.0) - w.base(x - dx * 2.0, z - dz * 2.0))) * 1.6
+                sc -= std.f32.max(0.0, w.water_depth(x, z) - 0.1) * 9.0 + std.f32.abs(h0 - py) * 0.35
+                let c0 = land.fl(x / 8.0)
+                let c1 = land.fl(z / 8.0)
+                for gz in c1 - 2..c1 + 3 { for gx in c0 - 2..c0 + 3 { for t0 in w.trees_in(gx, gz) {
+                    let t = t0.to_u64()
+                    if w.tree_radius(t) <= 0.0 { continue }
+                    let ax = w.trees[t] - x
+                    let az = w.trees[t + 1] - z
+                    let al = -(ax * ux + az * uz)
+                    let ac = std.f32.abs(ax * dx + az * dz)
+                    if al > -4.0 && al < at && ac < 2.2 { sc -= 2.5 }
+                    if to && std.f32.abs(ax * ux + az * uz) < 3.0 && ac < 15.0 { sc -= 2.5 }
+                } } }
+                for _ in w.rocks_near(x, z) { sc -= 1.5 }
+                if sc > bs { bs = sc
+                    out = [x, z, land.atan2f(ux + dx * 0.35, uz + dz * 0.35), land.atan2f(dx, dz)] }
+            }
+        }
+    }
+    out
+}
+/// Looks after the job; once a frame, after the steps of the physics.
+pub fn Jobs.update(mut j: Jobs, mut w: world.World, mut s: sim.Sim, dt: f32) {
+    j.ti -= dt
+    if j.say_t > 0.0 { j.say_t -= dt }
+    if j.route.on && j.ti <= 0.0 {
+        j.ti = 0.25
+        let g = j.route.guide(s.cars[0].p[0], s.cars[0].p[2], 38.0)
+        j.gx = g[0]
+        j.gz = g[1]
+        j.left = g[2]
+    }
+    if j.has && j.stage == 0 { j.appear(mut w, mut s) }
+    if !j.has {
+        j.leave_t += dt
+        if j.leave_t > 4.0 {
+            if j.other >= 0 && far(s, j.other) { j.gone(mut s, j.other) }
+            if j.trailer >= 0 && s.cars[0].trailer != j.trailer && far(s, j.trailer) { j.gone(mut s, j.trailer) }
+        }
+        return
+    }
+    if (j.job.kind == GOODS || j.job.kind == LOST) && j.stage == 1 {
+        let h = std.f32.max(s.cars[0].hit, if j.trailer >= 0 { s.cars[j.trailer.to_u64()].hit } else { 0.0 })
+        if h > 2.6 && j.idle_t <= 0.0 { j.care = std.f32.max(0.3, j.care - (h - 2.0) * 0.02)
+            j.idle_t = 0.5 }
+        j.idle_t -= dt
+    }
+    missions.step(mut j, mut w, mut s, dt)
+    if j.trailer >= 0 && j.stage == 1 && s.cars[0].trailer < 0 && far(s, j.trailer) { j.tell("The trailer is behind you", 2.0) }
+    if j.other >= 0 && j.job.kind == RESCUE && !j.freed {
+        let o = j.other.to_u64()
+        let on = false
+        if w.land.road(s.cars[o].p[0], s.cars[o].p[2]) is .Some(q) { on = q.d < land.HW[q.kind.to_u64()] + 2.2 }
+        j.ok_t = if on { j.ok_t + dt } else { 0.0 }
+        if j.ok_t > 0.5 {
+            j.freed = true
+            j.ok_t = 0.0
+            if s.cars[0].roped == j.other { s.cars[0].unhook() }
+            s.cars[o].throttle = 0.0
+            s.cars[o].brake = 1.0
+            s.cars[o].gear_mode = 1
+            j.finish()
+        }
+    }
+    if j.other >= 0 && j.has && j.job.kind == TOW && j.stage == 1 {
+        let o = j.other.to_u64()
+        let t = j.job.to.to_u64()
+        if land.hyp(s.cars[o].p[0] - w.land.sites[t].x, s.cars[o].p[2] - w.land.sites[t].z) < 23.0 {
+            if s.cars[0].roped == j.other { s.cars[0].unhook() }
+            s.cars[o].brake = 1.0
+            j.freed = true
+            j.finish()
+        }
+    }
+    if j.other >= 0 && j.has { j.helper(mut s) }
+}
+fn far(s: sim.Sim, i: i32) -> bool { let k = i.to_u64()
+    land.hyp(s.cars[k].p[0] - s.cars[0].p[0], s.cars[k].p[2] - s.cars[0].p[2]) > 130.0 }
+/// the driver of the other vehicle steers after the rope and helps with the gas
+priv fn Jobs.helper(j: Jobs, mut s: sim.Sim) {
+    let k = j.other.to_u64()
+    if s.cars[0].roped != j.other {
+        s.cars[k].throttle = 0.0
+        s.cars[k].brake = 1.0
+        s.cars[k].steer_in = 0.0
+        s.cars[k].handbrake = true
+        return
+    }
+    s.cars[k].handbrake = false
+    let rz = s.cars[0].rz
+    let front = rz > 0.0
+    let a0 = s.cars[0].point(0.0, 0.0, s.cars[0].rope_z())
+    let b0 = s.cars[k].point(0.0, 0.0, rz)
+    let a = ang(land.atan2f(a0[0] - b0[0], a0[2] - b0[2]) - s.cars[k].yaw() - (if front { 0.0 } else { std.f32.PI }))
+    s.cars[k].steer_in = std.f32.max(-1.0, std.f32.min(1.0, (if front { a } else { -a }) * 1.6))
+    let tight = s.cars[0].rope_f > 300.0
+    let sp = s.cars[k].speed() * (if front { 1.0 } else { -1.0 })
+    let mine = land.hyp(s.cars[0].v[0], s.cars[0].v[2])
+    s.cars[k].brake = if !tight && sp > mine + 0.25 && s.cars[0].rope_now < s.cars[0].rope_l - 0.3 { std.f32.min(0.6, (sp - mine) * 0.4 + 0.1) } else { 0.0 }
+    if !s.cars[k].passive {
+        s.cars[k].gear_mode = if front { 1 } else { -1 }
+        s.cars[k].drive = veh.H4
+        s.cars[k].throttle = if tight && sp < 2.2 { 0.55 } else { 0.0 }
+    }
+}
+/// After a rescue of ourselves: the trailer comes along.
+pub fn Jobs.regroup(mut j: Jobs, mut w: world.World, mut s: sim.Sim) {
+    j.helped = true
+    if s.cars[0].winch_on { s.cars[0].unhook() }
+    if j.trailer >= 0 && j.stage == 1 && j.has { j.behind(mut w, mut s) }
+}
+fn Jobs.behind(mut j: Jobs, mut w: world.World, mut s: sim.Sim) {
+    let t = j.trailer.to_u64()
+    let p = s.cars[0].point(0.0, 0.0, s.cars[0].s.z_back - 0.14 - s.cars[t].tongue_z())
+    let yaw = s.cars[0].yaw()
+    let c = s.cars[t].cargo
+    j.big.settle()
+    s.cars[t].cargo_x = 0.0
+    s.cars[t].place(mut w, p[0], p[2], yaw)
+    s.cars[t].cargo = c
+    s.couple(0, t)
+}
+/// Carries on with a job after the app was closed: goods and trailers are with us, stranded vehicles are found again.
+pub fn Jobs.again(mut j: Jobs, mut w: world.World, mut s: sim.Sim, move o: Job, st: i32, care: f32) {
+    j.take(mut s, w.land, move o)
+    j.care = care
+    if st == 1 && (j.job.kind == GOODS || j.job.kind == LOST) {
+        j.stage = 1
+        if j.job.trailer {
+            let p = s.cars[0].p
+            let yaw = s.cars[0].yaw()
+            j.make_trailer(mut w, mut s, p[0], p[2], yaw)
+            j.behind(mut w, mut s)
+        } else { j.load_up(mut s.cars[0]) }
+        j.aim(w.land)
+    }
+    j.say = ""
+}
+
+// ------------------------------------------------------------------ saves
+/// Money and what was done: cash, free, done, missions. Unlimited cash is on until it is switched off.
+pub fn Jobs.load(mut j: Jobs, l: Vec<str>) {
+    j.cash = pairs.int(l, "cash", 0)
+    j.free = pairs.flag(l, "free", true)
+    j.done = pairs.int(l, "done", 0)
+    j.big.done = pairs.whole(l, "missions", 0)
+}
+/// `driving`: on the road, or on a page opened from it; only then is the job written down (job, stage, care, helped, ox, oz, mission, missionHard, straps).
+pub fn Jobs.save(j: Jobs, l: land.Land, driving: bool, mut o: Vec<str>) {
+    pairs.put(mut o, "cash", "${j.cash}")
+    pairs.put(mut o, "free", if j.free { "true" } else { "false" })
+    pairs.put(mut o, "done", "${j.done}")
+    pairs.put(mut o, "missions", "${j.big.done}")
+    pairs.put(mut o, "nsites", "${l.sites.len()}")
+    if !driving { return }
+    pairs.put(mut o, "job", "${if j.has { j.job.offer } else { -1 }}")
+    pairs.put(mut o, "stage", "${j.stage}")
+    pairs.put(mut o, "care", "${missions.care(j)}")
+    pairs.put(mut o, "helped", if j.helped { "true" } else { "false" })
+    pairs.put(mut o, "ox", "${j.ox}")
+    pairs.put(mut o, "oz", "${j.oz}")
+    pairs.put(mut o, "mission", "${if j.has { j.job.mission } else { -1 }}")
+    pairs.put(mut o, "missionHard", if j.has && j.job.hard { "true" } else { "false" })
+    pairs.put(mut o, "straps", "${j.big.straps}")
+}
+/// Finds the job of a save again. Call it when the player's car stands where it was.
+pub fn Jobs.resume(mut j: Jobs, mut w: world.World, mut s: sim.Sim, l: Vec<str>) {
+    let st = pairs.int(l, "stage", 0)
+    let care = pairs.num(l, "care", 1.0)
+    let i = pairs.int(l, "job", -1)
+    if i >= 0 {
+        j.only = pairs.int(l, "nsites", 52)
+        j.list(w.land, pairs.num(l, "ox", 0.0), pairs.num(l, "oz", 0.0))
+        j.only = 99
+        j.list_done = j.done
+        if i.to_u64() < j.offers.len() { let o = j.offers[i.to_u64()].copy_of()
+            j.again(mut w, mut s, move o, st, care) }
+        j.helped = pairs.flag(l, "helped", false)
+        return
+    }
+    let m = pairs.int(l, "mission", -1)
+    if m < 0 || m.to_u64() >= missions.COUNT { return }
+    let o = missions.make(mut j, w.land, m.to_u64(), pairs.flag(l, "missionHard", false))
+    j.again(mut w, mut s, move o, st, care)
+    j.big.straps = std.f32.max(0.1, pairs.num(l, "straps", 1.0))
+    j.helped = pairs.flag(l, "helped", false)
+}

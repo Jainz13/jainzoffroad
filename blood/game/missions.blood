@@ -1,0 +1,204 @@
+/// Heavy missions: loads of 1.5 to 4.5 t on a big trailer, made by hand for the places on the map. Knows the straps, the load that slides or falls off, and what is open.
+/// The state lives in `jobs.Jobs.big`; the functions that need the job take the whole `Jobs`.
+/// A page calls, for mission i of 0..COUNT: TITLE, FROM, TO, TEXT, CAR ("Best with"), ADVICE ("Good to know"), `level` (dots, 1 to 5), `tons`,
+/// LOW ("on a low-loader" or "on a heavy trailer"), `j.big.open(i)`, `j.big.is_done(i)`, `missions.two(mut j, l, i)` (show a second button: "Short and rough"),
+/// `missions.way(mut j, l, i, hard)` in metres, `pay(i, hard)`; and to take one: `j.take(mut s, missions.make(mut j, l, i, hard))`.
+/// While driving: `j.big.straps`, `j.big.strain`, `j.big.fallen` (then `lost` says where the load lies: x, y, z, yaw), `missions.care(j)`.
+namespace missions
+
+pub const COUNT: u64 = 14
+pub const TITLE: [str; 14] = ["Hay farm wants a digger", "Water for the marsh", "Stone for the harbour wall", "Timber down the mountain", "Pipes across the dunes", "A boat for the lake", "Drill heads for Dune camp", "Transformer for the dam", "Generator for Pine camp", "Digger for the canyon", "Container to the airstrip", "Transformer for the sawmill", "Radar to Log landing", "The big digger goes up"]
+pub const FROM: [str; 14] = ["Stone yard", "South cutting", "Quarry", "Log landing", "Pipe yard", "East port", "South bay", "Harbour town", "East port", "Dune camp", "Highway fuel", "East port", "Harbour", "Harbour"]
+pub const TO: [str; 14] = ["Hay farm", "Marsh camp", "Harbour", "Market town", "Drill site", "Lakeside", "Dune camp", "Pump house", "Pine camp", "Canyon mine", "Airstrip", "Sawmill", "Log landing", "Upper cutting"]
+pub const LOAD: [str; 14] = ["ms_digger", "ms_tank", "ms_stone", "ms_trunks", "ms_pipes", "ms_boat", "ms_cont", "ms_trafo", "ms_gen", "ms_digger", "ms_cont", "ms_trafo", "ms_gen", "ms_digger"]
+/// kg; height of its middle over the deck
+pub const MASS: [f32; 14] = [1800.0, 2000.0, 3000.0, 2800.0, 2600.0, 1600.0, 2700.0, 4000.0, 1700.0, 3600.0, 3300.0, 4300.0, 3800.0, 4500.0]
+const RISE: [f32; 14] = [0.75, 0.9, 0.55, 0.65, 0.65, 0.95, 0.85, 0.85, 0.85, 0.75, 0.9, 0.85, 0.8, 0.75]
+/// true: on the low-loader, false: on the flatbed
+pub const LOW: [bool; 14] = [true, true, false, false, false, true, false, true, true, true, false, true, true, true]
+const LEVEL: [i32; 14] = [1, 2, 2, 3, 3, 3, 3, 4, 3, 4, 4, 5, 5, 5]
+const PAY: [f32; 14] = [420.0, 700.0, 980.0, 1100.0, 1050.0, 1000.0, 1250.0, 1500.0, 1100.0, 1500.0, 1450.0, 2100.0, 2300.0, 2800.0]
+pub const CAR: [str; 14] = ["Any big 4x4", "Yamaneko", "Yamaneko", "Yamaneko", "Yamaneko", "Yamaneko", "Yamaneko", "Omoni or Taiju", "Yamaneko", "Omoni or Taiju", "Omoni or Taiju", "Omoni or Taiju", "Omoni or Taiju", "Omoni"]
+pub const ADVICE: [str; 14] = ["4H", "4L in the wet", "4L on climbs", "Low gear downhill", "Low tyre pressure, 4L", "Winter tyres", "Low tyre pressure, 4L", "4L, gentle brakes", "Winter tyres, 4L", "4L, diff locks", "4L on climbs", "Winter tyres, 4L", "Winter tyres, 4L, winch", "Winter tyres, 4L, patience"]
+pub const TEXT: [str; 14] = [
+    "The digger is needed for one hole. Nobody will say what the hole is for.",
+    "They live in a swamp and ran out of water. Please don't laugh until you are back.",
+    "The sea keeps taking the wall away. We keep bringing it back. This is called a budget.",
+    "Nine tree trunks that have waited eighty years to roll downhill. Don't help them.",
+    "The drill site ordered pipes. Then more pipes. We think they have started to collect them.",
+    "The lake is frozen. The buyer knows. He says the boat was a very good price.",
+    "One green box, contents spiky. The camp says it is urgent, as it has been for a year.",
+    "Four tonnes of copper and oil, and one tonne of paperwork. The paperwork went ahead by post.",
+    "Pine camp has had no light for a week. They have started to talk to the trees, and to wait for answers.",
+    "The last digger is still down there. This one is to dig out the last one.",
+    "It says aircraft parts. It rattles like a lot of cutlery. Not our business.",
+    "The old one works fine, but it hums in the wrong key and the saws have complained.",
+    "It can see a storm two hundred kilometres away. The loggers wanted a window.",
+    "Four and a half tonnes, up a mountain, in the snow. The plan fits on one napkin."]
+/// there is a short rough way too
+const SHORT: [bool; 14] = [true, true, true, false, true, false, false, false, false, false, true, false, false, true]
+
+pub struct Missions {
+    /// one bit for every mission done
+    pub done: i64 = 0
+    /// straps: 1 tight, 0 gone; strain: 0 calm, 1 at the limit
+    pub straps: f32 = 1.0, pub strain: f32 = 0.0
+    /// the load is off the trailer and lies here: x, y, z, yaw
+    pub fallen: bool = false, pub lost: [f32; 4] = [0.0; 4]
+    pv: [f32; 3] = [0.0; 3], a: [f32; 3] = [0.0; 3], fresh: bool = false, slide: f32 = 0.0, off: f32 = 0.0, warn: f32 = 0.0, tall: f32 = 1.0
+    /// metres of the good and the short way, worked out when first asked; below 0 not yet
+    len: [[f32; 2]; 14] = [[-1.0; 2]; 14]
+}
+fn site(l: land.Land, n: str) -> i32 { for i in 0..l.sites.len() { if l.sites[i].name == n { return i.to_i32() } }
+    0 }
+pub fn level(i: u64) -> i32 { LEVEL[i] }
+/// "1.8 t"
+pub fn tons(i: u64) -> str { "${shop.one(MASS[i] / 1000.0)} t" }
+pub fn pay(i: u64, hard: bool) -> i32 { std.f32.floor(PAY[i] * (if hard { 1.35 } else { 1.0 }) / 10.0 + 0.5).to_i32() * 10 }
+pub fn Missions.is_done(b: Missions, i: u64) -> bool { (b.done >> i.to_i64()) & 1 != 0 }
+/// How many are done.
+pub fn Missions.count(b: Missions) -> i32 { let n = 0
+    for i in 0..COUNT { if b.is_done(i) { n += 1 } }
+    n }
+/// Two are open at the start and every one done opens the next. With unlimited cash (`free`) all are.
+pub fn Missions.open(b: Missions, i: u64, free: bool) -> bool { free || i.to_i32() < 2 + b.count() || b.is_done(i) }
+/// How many more must be done before a closed one opens ("Finish one more mission to open this one").
+pub fn Missions.need(b: Missions, i: u64) -> i32 { i.to_i32() - 1 - b.count() }
+/// The job for a mission, to be handed to `Jobs.take`.
+pub fn make(mut j: jobs.Jobs, l: land.Land, i: u64, hard: bool) -> jobs.Job {
+    let from = site(l, FROM[i])
+    let dist = way(mut j, l, i, hard)
+    let p = l.sites[from.to_u64()]
+    jobs.Job { kind: jobs.GOODS, mission: i.to_i32(), trailer: true, hard, from, to: site(l, TO[i]), x: p.x, z: p.z, load: LOAD[i].clone(), goods: TITLE[i].clone(), title: TITLE[i].clone(), mass: MASS[i], text: TEXT[i].clone(), dist, pay: pay(i, hard) }
+}
+/// Metres by the long good way or by the short rough one.
+pub fn way(mut j: jobs.Jobs, l: land.Land, i: u64, hard: bool) -> f32 {
+    if j.big.len[i][0] < 0.0 {
+        let a = l.sites[site(l, FROM[i]).to_u64()]
+        let b = l.sites[site(l, TO[i]).to_u64()]
+        let keep = j.route.short
+        j.route.short = false
+        let g = j.route.between_tow(a.x, a.z, b.x, b.z, true)
+        j.route.short = true
+        let s = j.route.between_tow(a.x, a.z, b.x, b.z, true)
+        j.route.short = keep
+        j.big.len[i] = [g, s]
+    }
+    j.big.len[i][if hard { 1 } else { 0 }]
+}
+/// The short way is worth offering only where it saves a good bit, and where a trailer gets through.
+pub fn two(mut j: jobs.Jobs, l: land.Land, i: u64) -> bool { SHORT[i] && way(mut j, l, i, true) < way(mut j, l, i, false) * 0.88 }
+/// The trailer a job comes on.
+pub fn trailer(o: jobs.Job) -> spec.Spec { if o.mission < 0 { spec.trailer() } else { spec.heavy_trailer(LOW[o.mission.to_u64()]) } }
+/// Height of the deck over the middle of a trailer, for the load drawn on it.
+pub fn deck(t: spec.Spec) -> f32 { if t.id == "tr_low" { -0.20 } else if t.id == "tr_tan" { 0.20 } else { 0.02 } }
+/// Puts the load of a mission on its trailer.
+pub fn load(mut b: Missions, mut t: veh.Vehicle, mission: i32) {
+    let h = RISE[mission.to_u64()]
+    t.cargo_y = (if t.s.id == "tr_low" { -0.20 } else { 0.20 }) + h
+    t.cargo_z = 0.16
+    t.cargo_x = 0.0
+    b.tall = 0.75 + h * 0.35
+    b.settle()
+}
+pub fn Missions.clear(mut b: Missions) {
+    b.straps = 1.0
+    b.strain = 0.0
+    b.fallen = false
+    b.settle()
+}
+/// The trailer was put somewhere: that is no jolt. The caller sets its cargo_x to 0.
+pub fn Missions.settle(mut b: Missions) {
+    b.fresh = true
+    b.slide = 0.0
+    b.off = 0.0
+}
+fn mine(j: jobs.Jobs) -> bool { j.has && j.job.mission >= 0 && j.trailer >= 0 && j.stage == 1 }
+@inline fn sgn(a: f32) -> f32 { if a > 0.0 { 1.0 } else if a < 0.0 { -1.0 } else { 0.0 } }
+/// What is felt on the deck: bends and brakes and slopes pull at the straps, loose straps let the load slide, no straps let it go. Called by `Jobs.update`.
+pub fn step(mut j: jobs.Jobs, mut w: world.World, mut s: sim.Sim, dt: f32) {
+    if !mine(j) || dt <= 0.0 { return }
+    j.big.warn -= dt
+    if j.big.fallen { j.big.strain = 0.0
+        return }
+    let i = j.trailer.to_u64()
+    let v = s.cars[i].v
+    let m = s.cars[i].m
+    let pv = j.big.pv
+    let a = j.big.a
+    if j.big.fresh {
+        j.big.fresh = false
+        pv = v
+        a = [0.0, 9.81, 0.0]
+    }
+    let f = std.f32.min(1.0, dt * 3.5)
+    for k in 0..3 { a[k] += ((v[k] - pv[k]) / dt + (if k == 1 { 9.81 } else { 0.0 }) - a[k]) * f }
+    j.big.pv = v
+    j.big.a = a
+    let side = (a[0] * m[0] + a[1] * m[1] + a[2] * m[2]) / 9.81
+    let along = (a[0] * m[6] + a[1] * m[7] + a[2] * m[8]) / 9.81
+    let now = std.f32.max(std.f32.abs(side) / 0.42, std.f32.abs(along) / 0.60) * j.big.tall + std.f32.min(0.5, std.f32.max(0.0, s.cars[i].hit - 2.0) * 0.1)
+    j.big.strain += (now - j.big.strain) * std.f32.min(1.0, dt * 5.0)
+    let over = j.big.strain - 0.62
+    if over > 0.0 { j.big.straps = std.f32.max(0.0, j.big.straps - over * over * 0.55 * dt - over * 0.05 * dt) }
+    // the load creeps to the low side as far as the straps allow, and never quite back
+    let room = 0.42 * (1.0 - j.big.straps) * (1.0 - j.big.straps)
+    if std.f32.abs(side) > 0.10 { j.big.slide += -sgn(side) * (std.f32.abs(side) - 0.10) * 1.2 * dt }
+    j.big.slide = std.f32.max(-room, std.f32.min(room, j.big.slide))
+    s.cars[i].cargo_x = j.big.slide
+    if j.big.straps < 0.5 && over > 0.0 {
+        j.care = std.f32.max(0.3, j.care - over * 0.02 * dt)
+        if j.big.warn <= 0.0 {
+            j.big.warn = 9.0
+            j.tell(if j.big.straps < 0.25 { "The load is sliding. Stop and tighten the straps" } else { "The straps are working loose. Slow down, or stop and tighten them" }, 4.0)
+        }
+    }
+    j.big.off = if j.big.straps < 0.04 && j.big.strain > 0.7 { j.big.off + dt } else { 0.0 }
+    if j.big.off > 0.35 || m[4] < 0.35 { fall(mut j, mut w, mut s) }
+}
+priv fn fall(mut j: jobs.Jobs, mut w: world.World, mut s: sim.Sim) {
+    let i = j.trailer.to_u64()
+    let p = s.cars[i].point(if s.cars[i].m[1] > 0.0 { -2.3 } else { 2.3 }, 0.0, 0.0)
+    j.big.lost = [p[0], w.ground(p[0], p[2]) + 0.02, p[2], s.cars[i].yaw() + 0.35]
+    j.big.fallen = true
+    s.cars[i].cargo = 0.0
+    s.cars[i].cargo_x = 0.0
+    j.route.short = false
+    j.route.target(p[0], p[2])
+    j.tell("The load is off the trailer. Stop beside it, the crane puts it back", 7.0)
+}
+/// Something to do about the load where we stand: jobs.CRANE, jobs.TIGHTEN or jobs.NOTHING.
+pub fn action(j: jobs.Jobs, s: sim.Sim) -> i32 {
+    if !mine(j) || s.cars[0].trailer != j.trailer { return jobs.NOTHING }
+    let t = j.trailer.to_u64()
+    if j.big.fallen { return if land.hyp(s.cars[t].p[0] - j.big.lost[0], s.cars[t].p[2] - j.big.lost[2]) < 16.0 && s.cars[t].m[4] > 0.6 { jobs.CRANE } else { jobs.NOTHING } }
+    if j.big.straps < 0.8 { jobs.TIGHTEN } else { jobs.NOTHING }
+}
+pub fn act(mut j: jobs.Jobs, w: world.World, mut s: sim.Sim, what: i32) -> bool {
+    if what == jobs.TIGHTEN {
+        j.big.straps = 1.0
+        j.big.slide *= 0.5
+        j.tell("Straps tight", 2.0)
+        return true
+    }
+    if what == jobs.CRANE {
+        j.big.fallen = false
+        j.big.straps = 1.0
+        let t = j.trailer.to_u64()
+        s.cars[t].cargo = j.job.mass
+        load(mut j.big, mut s.cars[t], j.job.mission)
+        j.aim(w.land)
+        j.care = std.f32.max(0.3, j.care - 0.15)
+        j.tell("Back on the trailer, with a few new dents", 4.0)
+        return true
+    }
+    false
+}
+pub fn Missions.finished(mut b: Missions, mission: i32) {
+    if mission >= 0 { b.done = b.done | (1i64 << mission.to_u64().to_i64()) }
+    b.straps = 1.0
+    b.strain = 0.0
+    b.fallen = false
+}
+/// Goods left lying count as fetched when the game was closed, at the price of a crane.
+pub fn care(j: jobs.Jobs) -> f32 { if !j.big.fallen { j.care } else { std.f32.max(0.3, j.care - 0.15) } }
