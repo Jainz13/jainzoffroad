@@ -28,6 +28,12 @@ pub const P_GRASS: u64 = 6
 pub const P_DENS: u64 = 7
 pub const P_AO: u64 = 8
 pub const P_SUN: u64 = 9
+/// Road squares: 64 m wide, 128 across.
+pub const SC: f32 = 64.0
+pub const SN: i32 = 128
+pub const DN: i32 = 512
+/// Where two roads meet the lower distance plus bias wins.
+pub const BIAS: [f32; 5] = [0.0, 0.8, 1.6, -4.3, 1.9]
 /// Half widths of the road kinds: sealed, gravel, trail, highway, side track.
 pub const HW: [f32; 5] = [3.7, 2.9, 2.2, 8.0, 1.5]
 
@@ -40,7 +46,17 @@ pub struct Land {
     pub lake_y: f32, pub lake_x: f32, pub lake_z: f32, pub scale: f32
     /// x,z,y per point
     pub roads: Vec<Vec<f32>>, pub road_kind: Vec<i32>
+    /// metres along each road up to each point; metres added to both sides in tight bends
+    pub run: Vec<Vec<f32>>, pub wide: Vec<Vec<f32>>
+    /// bridges per road: from, to (metres along), level of the ground below
+    pub bridge: Vec<Vec<[f32; 3]>>
     pub sites: Vec<Site>
+    /// road pieces by 64 m square, packed road<<16|index: those of square i are segs[seg_at[i]..seg_at[i+1]]
+    pub seg_at: Vec<u32>, pub segs: Vec<u32>
+    /// spans of the power lines: from x, z to x, z and half the width to keep free
+    pub spans: Vec<[f32; 5]>
+    /// small bumps, a repeating 64 m table, DN x DN
+    pub det_noise: Vec<f32>
     /// RH x RH heights of each rock shape
     pub rock_top: Vec<Vec<f32>>
 }
@@ -48,7 +64,7 @@ pub struct Land {
 /// 128 x 128 m of detailed land, ready to be put into the window around the player.
 pub struct Block {
     pub bx: i32, pub bz: i32, pub h: Vec<f32>
-    /// snow mud rock packed ice ao sun thaw sand grass tar, BL x BL each
+    /// snow mud rock packed ice thaw sand grass tar ao sun, BL x BL each (the order of the Java version)
     pub p: Vec<Vec<u8>>
     /// sixteen bytes per metre for the graphics side: four layers of four
     pub g: Vec<u8>
@@ -59,23 +75,1121 @@ pub struct Block {
 /// Trees (x,z,scale,yaw,type,y) and rocks (x,z,size,yaw,shape) of one block, and the rocks' levels.
 pub struct Scatter { pub bx: i32, pub bz: i32, pub n: i32, pub rn: i32, pub t: Vec<f32>, pub r: Vec<f32>, pub ry: Vec<f32> }
 
-/// What the nearest road is, if one is close: how far its middle, its level, its kind, and its direction.
+/// What the nearest road is, if one is close: how far its middle, its level, its kind, its direction (length 1), which piece it is and on which side of it we are (1 or -1).
 @derive(Copy)
-pub struct Near { pub d: f32, pub y: f32, pub kind: i32, pub dx: f32, pub dz: f32, pub road: i32, pub at: i32 }
+pub struct Near { pub d: f32, pub y: f32, pub kind: i32, pub dx: f32, pub dz: f32, pub road: i32, pub at: i32, pub side: f32 }
 
 pub fn paved(kind: i32) -> bool { kind == 0 || kind == 3 }
 pub fn rutted(kind: i32) -> bool { kind == 2 || kind == 4 }
 
-pub fn Land.load(world_bin: [u8], rocks_bin: [u8]) -> Land fails { sys.Stop } { let _ = world_bin.len() + rocks_bin.len()
-    fail sys.Stop { what: "land is not ported yet" } }
+
+// ------------------------------------------------------------------ small sums, as Java does them
+@inline pub fn at(l: [f32], i: u64) -> f32 { l[i] }
+/// Down to a whole number, also below zero.
+@inline pub fn fl(x: f32) -> i32 { std.f32.floor(x).to_i32() }
+pub fn hyp(x: f32, z: f32) -> f32 { let a = x.to_f64()
+    let b = z.to_f64()
+    std.f64.sqrt(a * a + b * b).to_f32() }
+pub fn sinf(x: f32) -> f32 { std.f64.sin(x.to_f64()).to_f32() }
+pub fn cosf(x: f32) -> f32 { std.f64.cos(x.to_f64()).to_f32() }
+pub fn atan2f(y: f32, x: f32) -> f32 { std.f64.atan2(y.to_f64(), x.to_f64()).to_f32() }
+@inline @overflow(wrap) pub fn hash(x: i32, z: i32, s: i32) -> f32 {
+    let v: u32 = (x * 374761393 + z * 668265263 + s * 1274126177).to_u32()
+    let w: u32 = (v ^ (v >> 13)) * 1274126177
+    ((w ^ (w >> 16)) & 0xffffff).to_f32() / 16777215.0
+}
+/// Smooth noise -1..1.
+@overflow(wrap) pub fn vn(x0: f32, z0: f32, wave: f32, s: i32) -> f32 {
+    let x = x0 / wave
+    let z = z0 / wave
+    let ix = fl(x)
+    let iz = fl(z)
+    let fx = x - ix.to_f32()
+    let fz = z - iz.to_f32()
+    let gx = fx * fx * (3.0 - 2.0 * fx)
+    let gz = fz * fz * (3.0 - 2.0 * fz)
+    ((hash(ix, iz, s) * (1.0 - gx) + hash(ix + 1, iz, s) * gx) * (1.0 - gz) + (hash(ix, iz + 1, s) * (1.0 - gx) + hash(ix + 1, iz + 1, s) * gx) * gz) * 2.0 - 1.0
+}
+/// 0 below a, 1 above b, smooth between.
+@inline pub fn ss(a: f32, b: f32, v: f32) -> f32 {
+    let t = (v - a) / (b - a)
+    let u = if t < 0.0 { 0.0 } else if t > 1.0 { 1.0 } else { t }
+    u * u * (3.0 - 2.0 * u)
+}
+@inline pub fn mx(a: f32, b: f32) -> f32 { if a > b { a } else { b } }
+@inline pub fn mn(a: f32, b: f32) -> f32 { if a < b { a } else { b } }
+@inline pub fn ab(a: f32) -> f32 { std.f32.abs(a) }
+@inline fn unit(t: f32) -> f32 { if t < 0.0 { 0.0 } else if t > 1.0 { 1.0 } else { t } }
+@inline pub fn b8(v: f32) -> u8 { if v <= 0.0 { 0 } else if v >= 1.0 { 255 } else { (v * 255.0 + 0.5).to_i32().to_u8() } }
+@inline fn nrm(v: f32) -> u8 { std.num.clamp(fl((v / 1.5 * 0.5 + 0.5) * 255.0 + 0.5), 0, 255).to_u8() }
+
+/// java.util.Random, number for number.
+pub struct Rnd { priv s: u64 }
+@overflow(wrap) pub fn Rnd.new(seed: i64) -> Rnd { Rnd { s: (seed.to_u64() ^ 0x5DEECE66D) & 0xFFFFFFFFFFFF } }
+@inline @overflow(wrap) pub fn Rnd.f(mut r: Rnd) -> f32 {
+    r.s = (r.s * 0x5DEECE66D + 0xB) & 0xFFFFFFFFFFFF
+    (r.s >> 24).to_f32() / 16777216.0
+}
+
+// ------------------------------------------------------------------ reading the file
+priv fn grid16(b: [u8], from: u64, n: u64) -> Vec<u16> {
+    let o: Vec<u16> = Vec.filled(n * n, 0)
+    let hi = from + n * n
+    for z in 0..n {
+        let v: u32 = 0
+        for x in 0..n {
+            let i = z * n + x
+            v = (v + b[from + i].to_u32() + (b[hi + i].to_u32() << 8)) & 0xffff
+            o[i] = v.to_u16()
+        }
+    }
+    o
+}
+
+pub fn Land.load(world_bin: [u8], rocks_bin: [u8]) -> Land fails { sys.Stop } {
+    let b = std.compress.gzip.decompress(world_bin, 67108864) catch { _ => fail sys.Stop { what: "the map is damaged" } }
+    if sys.u32_at(b, 4) != 2048 || sys.f32_at(b, 8) != C { fail sys.Stop { what: "map size" } }
+    let nc: u64 = 2048
+    let np: u64 = 1024
+    let at: u64 = 40
+    let hc = grid16(b, at, nc)
+    at += nc * nc * 2
+    let wc = grid16(b, at, np)
+    at += np * np * 2
+    let cp: Vec<Vec<u8>> = []
+    for _ in 0..10 {
+        cp.push(b[at..at + np * np].to_vec())
+        at += np * np
+    }
+    let nr = sys.u32_at(b, at).to_u64()
+    at += 4
+    let roads: Vec<Vec<f32>> = []
+    let road_kind: Vec<i32> = []
+    let run: Vec<Vec<f32>> = []
+    let wide: Vec<Vec<f32>> = []
+    for _ in 0..nr {
+        let n = sys.u32_at(b, at).to_u64()
+        let kind = sys.u32_at(b, at + 4).to_i32()
+        at += 8
+        let raw: Vec<f32> = Vec.with_capacity(n * 3)
+        for k in 0..n * 3 { raw.push(sys.f32_at(b, at + k * 4)) }
+        at += n * 12
+        let p = unloop(raw)
+        unjog(mut p)
+        grade(mut p, kind)
+        let m = p.len() / 3
+        let a: Vec<f32> = Vec.filled(m, 0.0)
+        for k in 1..m { a[k] = a[k - 1] + hyp(p[k * 3] - p[k * 3 - 3], p[k * 3 + 1] - p[k * 3 - 2]) }
+        run.push(a)
+        wide.push(wider(p, kind))
+        roads.push(p)
+        road_kind.push(kind)
+    }
+    let ns = sys.u32_at(b, at).to_u64()
+    at += 4
+    let sites: Vec<Site> = []
+    for _ in 0..ns {
+        let len: u64 = 0
+        while len < 16 && b[at + len] != 0 { len += 1 }
+        let name = std.text.from_utf8_slice(b[at..at + len]) ?? ""
+        sites.push(Site { name, x: sys.f32_at(b, at + 16), z: sys.f32_at(b, at + 20), y: sys.f32_at(b, at + 24), kind: sys.u32_at(b, at + 28).to_i32() })
+        at += 32
+    }
+    // road pieces by square: first how many, then where
+    let seg_at: Vec<u32> = Vec.filled(16385, 0)
+    let segs: Vec<u32> = []
+    let fill: Vec<u32> = []
+    for pass in 0..2 {
+        for i in 0..nr {
+            let p: [f32] = roads[i]
+            let k: u64 = 0
+            while k + 5 < p.len() {
+                let x0 = std.num.max(0, ((mn(p[k], p[k + 3]) - 18.0) / SC).to_i32())
+                let x1 = std.num.min(SN - 1, ((mx(p[k], p[k + 3]) + 18.0) / SC).to_i32())
+                let z0 = std.num.max(0, ((mn(p[k + 1], p[k + 4]) - 18.0) / SC).to_i32())
+                let z1 = std.num.min(SN - 1, ((mx(p[k + 1], p[k + 4]) + 18.0) / SC).to_i32())
+                for z in z0..z1 + 1 { for x in x0..x1 + 1 {
+                    let c = (z * SN + x).to_u64()
+                    if pass == 0 { seg_at[c + 1] += 1 } else {
+                        segs[fill[c].to_u64()] = i.to_u32() << 16 | (k / 3).to_u32()
+                        fill[c] += 1
+                    }
+                } }
+                k += 3
+            }
+        }
+        if pass == 0 {
+            for c in 0..16384 { seg_at[c + 1] += seg_at[c] }
+            fill = seg_at.clone()
+            segs = Vec.filled(seg_at[16384].to_u64(), 0)
+        }
+    }
+    let rh2: u64 = 2304
+    let rock_top: Vec<Vec<f32>> = []
+    for i in 0..rocks_bin.len() / (rh2 * 4) {
+        let t: Vec<f32> = Vec.with_capacity(rh2)
+        for k in 0..rh2 { t.push(sys.f32_at(rocks_bin, (i * rh2 + k) * 4)) }
+        rock_top.push(t)
+    }
+    let l = Land { hc, h_min: sys.f32_at(b, 12), h_range: sys.f32_at(b, 16), lake_y: sys.f32_at(b, 20), water_max: sys.f32_at(b, 24), lake_x: sys.f32_at(b, 28), lake_z: sys.f32_at(b, 32), scale: sys.f32_at(b, 36)
+        wc, cp, roads, road_kind, run, wide, bridge: [], sites, seg_at, segs, spans: [], det_noise: detail(), rock_top }
+    l.bridge = find_bridges(l)
+    l.spans = side.lines(l)
+    l
+}
+
+// ---- small scale bumps, a repeating 64 m table
+priv fn detail() -> Vec<f32> {
+    let out: Vec<f32> = Vec.filled(262144, 0.0)
+    let rnd = Rnd.new(5)
+    let per: [u64; 3] = [16, 40, 96]
+    let amp: [f32; 3] = [1.0, 0.55, 0.3]
+    let dn: u64 = 512
+    for o in 0..3 {
+        let p = per[o]
+        let g: Vec<f32> = Vec.with_capacity(p * p)
+        for _ in 0..p * p { g.push(rnd.f() * 2.0 - 1.0) }
+        for z in 0..dn { for x in 0..dn {
+            let ax = x.to_f32() * p.to_f32() / 512.0
+            let az = z.to_f32() * p.to_f32() / 512.0
+            let ix = ax.to_u64()
+            let iz = az.to_u64()
+            let bx = ax - ix.to_f32()
+            let bz = az - iz.to_f32()
+            let fx = bx * bx * (3.0 - 2.0 * bx)
+            let fz = bz * bz * (3.0 - 2.0 * bz)
+            let x1 = (ix + 1) % p
+            let z1 = (iz + 1) % p
+            let a = g[iz * p + ix] * (1.0 - fx) + g[iz * p + x1] * fx
+            let c = g[z1 * p + ix] * (1.0 - fx) + g[z1 * p + x1] * fx
+            out[z * dn + x] += amp[o] * (a * (1.0 - fz) + c * fz)
+        } }
+    }
+    out
+}
+
+// ------------------------------------------------------------------ the coarse map
+@inline fn cub(a: f32, b: f32, c: f32, d: f32, t: f32) -> f32 { b + 0.5 * t * (c - a + t * (2.0 * a - 5.0 * b + 4.0 * c - d + t * (3.0 * (b - c) + d - a))) }
+@inline @overflow(wrap) fn row(l: Land, ix: i32, iz: i32, fx: f32) -> f32 {
+    let z = std.num.clamp(iz, 0, NC - 1) * NC
+    let a = (z + std.num.clamp(ix - 1, 0, NC - 1)).to_u64()
+    let b = (z + std.num.clamp(ix, 0, NC - 1)).to_u64()
+    let c = (z + std.num.clamp(ix + 1, 0, NC - 1)).to_u64()
+    let d = (z + std.num.clamp(ix + 2, 0, NC - 1)).to_u64()
+    cub(l.hc[a].to_f32(), l.hc[b].to_f32(), l.hc[c].to_f32(), l.hc[d].to_f32(), fx)
+}
 /// Smooth height of the coarse map.
-pub fn Land.coarse(l: Land, x: f32, z: f32) -> f32 { l.lake_y + 0.0 * (x + z) }
+@overflow(wrap) pub fn Land.coarse(l: Land, x0: f32, z0: f32) -> f32 {
+    let x = x0 / C
+    let z = z0 / C
+    let ix = fl(x)
+    let iz = fl(z)
+    let fx = x - ix.to_f32()
+    let fz = z - iz.to_f32()
+    let v = cub(row(l, ix, iz - 1, fx), row(l, ix, iz, fx), row(l, ix, iz + 1, fx), row(l, ix, iz + 2, fx), fz)
+    l.h_min + v * l.h_range / 65535.0
+}
+/// A plane's value with the place in the map already worked out, 0..1.
+@inline fn at8(a: [u8], i: u64, fx: f32, fz: f32) -> f32 {
+    ((a[i].to_f32() * (1.0 - fx) + a[i + 1].to_f32() * fx) * (1.0 - fz) + (a[i + 1024].to_f32() * (1.0 - fx) + a[i + 1025].to_f32() * fx) * fz) / 255.0
+}
+@inline fn within(v: f32) -> f32 { if v < 0.0 { 0.0 } else if v > 1022.999 { 1022.999 } else { v } }
 /// A ground plane of the coarse map, 0..1.
-pub fn Land.plane(l: Land, p: u64, x: f32, z: f32) -> f32 { l.cp[p][0].to_f32() * 0.0 * (x + z) }
+pub fn Land.plane(l: Land, p: u64, x0: f32, z0: f32) -> f32 {
+    let x = within((x0 - 2.0) / 8.0)
+    let z = within((z0 - 2.0) / 8.0)
+    let ix = x.to_u64()
+    let iz = z.to_u64()
+    at8(l.cp[p], iz * 1024 + ix, x - ix.to_f32(), z - iz.to_f32())
+}
 /// Level of any water here; the ground may well be above it.
-pub fn Land.water_at(l: Land, x: f32, z: f32) -> f32 { l.lake_y + 0.0 * (x + z) }
-/// The ground with its small shapes but without roads.
-pub fn Land.wild(l: Land, x: f32, z: f32) -> f32 { l.coarse(x, z) }
+pub fn Land.water_at(l: Land, x0: f32, z0: f32) -> f32 {
+    let x = within(x0 / 8.0)
+    let z = within(z0 / 8.0)
+    let ix = x.to_u64()
+    let iz = z.to_u64()
+    let fx = x - ix.to_f32()
+    let fz = z - iz.to_f32()
+    let i = iz * 1024 + ix
+    ((l.wc[i].to_f32() * (1.0 - fx) + l.wc[i + 1].to_f32() * fx) * (1.0 - fz) + (l.wc[i + 1024].to_f32() * (1.0 - fx) + l.wc[i + 1025].to_f32() * fx) * fz) * l.water_max / 65535.0
+}
+/// Small shapes the coarse map is too rough for.
+priv fn relief(x: f32, z: f32, rk: f32, sn: f32, sa: f32, we: f32) -> f32 {
+    let a = vn(x, z, 13.0, 1)
+    let b = vn(x, z, 5.2, 2)
+    let v = 0.16 * a + 0.06 * b
+    if rk != 0.0 { v += rk * (1.5 * (1.0 - ab(vn(x, z, 19.0, 3)) * 1.6) + 0.55 * (1.0 - ab(b) * 1.5)) }
+    if sn != 0.0 { v += sn * 0.14 * vn(x, z, 8.5, 4) }
+    if sa != 0.0 { v += sa * (0.16 * sinf((x * 0.5 + z * 0.86) / 1.45 + a * 2.4) + 0.10 * b) }
+    v * (1.0 - we * 0.55)
+}
+/// Height at any place on the island, without roads.
+pub fn Land.wild(l: Land, x: f32, z: f32) -> f32 {
+    let c = l.coarse(x, z)
+    let v = c + relief(x, z, l.plane(P_ROCK, x, z), l.plane(P_SNOW, x, z), l.plane(P_SAND, x, z), l.plane(P_WET, x, z)) * ss(0.0, 1.5, c - l.water_at(x, z) + 0.6)
+    if l.plane(P_ICE, x, z) > 0.02 { mx(v, l.lake_y) } else { v }
+}
+
+// ------------------------------------------------------------------ shaping the roads
+/// Metres added to both sides of a gravel road or trail in tight bends, so there is room to turn.
+priv fn wider(p: [f32], kind: i32) -> Vec<f32> {
+    let n = p.len() / 3
+    let o: Vec<f32> = Vec.filled(n, 0.0)
+    if paved(kind) { return o }
+    let t: Vec<f32> = Vec.filled(n, 0.0)
+    let i: u64 = 2
+    while i + 2 < n {
+        t[i] = 2.6 * ss(0.45, 1.35, ab(turn(p[i * 3 + 6] - p[i * 3], p[i * 3 + 7] - p[i * 3 + 1], p[i * 3] - p[i * 3 - 6], p[i * 3 + 1] - p[i * 3 - 5])))
+        i += 1
+    }
+    for j in 0..n { for k in 0..7 {
+        if j + k < 3 || j + k - 3 >= n { continue }
+        let far = if k > 3 { k - 3 } else { 3 - k }
+        let less = if far > 1 { far - 1 } else { 0 }
+        o[j] = mx(o[j], t[j + k - 3] * (1.0 - less.to_f32() * 0.33))
+    } }
+    o
+}
+/// Angle from direction b to direction a, -pi..pi.
+priv fn turn(ax: f32, az: f32, bx: f32, bz: f32) -> f32 {
+    let a = std.f64.atan2(ax.to_f64(), az.to_f64()) - std.f64.atan2(bx.to_f64(), bz.to_f64())
+    std.f64.atan2(std.f64.sin(a), std.f64.cos(a)).to_f32()
+}
+/// Short zigzags in a road (a sharp bend one way and at once back) are drawn out into a gentle S; real hairpins stay.
+priv fn unjog(mut p: Vec<f32>) {
+    let n = p.len() / 3
+    let t: Vec<f32> = Vec.filled(n, 0.0)
+    for _ in 0..14 {
+        for i in 1..n - 1 { t[i] = turn(p[i * 3 + 3] - p[i * 3], p[i * 3 + 4] - p[i * 3 + 1], p[i * 3] - p[i * 3 - 3], p[i * 3 + 1] - p[i * 3 - 2]) }
+        let i: u64 = 6
+        while i + 6 < n {
+            let net: f32 = 0.0
+            let most: f32 = 0.0
+            for k in i - 5..i + 6 {
+                net += t[k]
+                most = mx(most, ab(t[k]))
+            }
+            if !(most < 0.5 || ab(net) > 0.95) {
+                for c in 0..2 { p[i * 3 + c] += 0.5 * ((p[i * 3 - 3 + c] + p[i * 3 + 3 + c]) / 2.0 - p[i * 3 + c]) }
+            }
+            i += 1
+        }
+    }
+}
+/// Points pushed closer together keep their heights, which makes a ramp of a gentle climb: such a climb is shared out over more of the road. Both ends stay as they are.
+priv fn grade(mut p: Vec<f32>, kind: i32) {
+    let gs: [f32; 5] = [0.11, 0.165, 0.27, 0.10, 0.29]
+    let g = gs[kind.to_u64()]
+    let n = p.len() / 3
+    let l: Vec<f32> = Vec.filled(n, 0.0)
+    let steep = false
+    for i in 1..n {
+        l[i] = mx(0.01, hyp(p[i * 3] - p[i * 3 - 3], p[i * 3 + 1] - p[i * 3 - 2]))
+        if l[i] < 5.0 && ab(p[i * 3 + 2] - p[i * 3 - 1]) > g * 1.28 * l[i] { steep = true }
+    }
+    if !steep { return }
+    let a: Vec<f32> = Vec.with_capacity(n)
+    for i in 0..n { a.push(p[i * 3 + 2]) }
+    let b = a.clone()
+    for i in 1..n {
+        a[i] = mx(a[i], a[i - 1] - g * l[i])
+        b[i] = mn(b[i], b[i - 1] + g * l[i])
+    }
+    for r in 0..n - 1 {
+        let i = n - 2 - r
+        a[i] = mx(a[i], a[i + 1] - g * l[i + 1])
+        b[i] = mn(b[i], b[i + 1] + g * l[i + 1])
+    }
+    let e0 = p[2]
+    let e1 = p[n * 3 - 1]
+    let s: f32 = 0.0
+    for i in 0..n {
+        s += l[i]
+        p[i * 3 + 2] = mx(e0 - g * s, mn(e0 + g * s, (a[i] + b[i]) / 2.0))
+    }
+    s = 0.0
+    for r in 0..n {
+        let i = n - 1 - r
+        p[i * 3 + 2] = mx(e1 - g * s, mn(e1 + g * s, p[i * 3 + 2]))
+        s += l[i]
+    }
+}
+/// Where a road first crosses over itself: the point before and the point after.
+priv fn crossing(p: [f32]) -> Option<(u64, u64)> {
+    let n = p.len() / 3
+    let i: u64 = 2
+    while i + 8 < n {
+        let j = i + 4
+        while j < std.num.min(n - 3, i + 24) {
+            let ax = p[i * 3]
+            let az = p[i * 3 + 1]
+            let ux = p[i * 3 + 3] - ax
+            let uz = p[i * 3 + 4] - az
+            let bx = p[j * 3]
+            let bz = p[j * 3 + 1]
+            let vx = p[j * 3 + 3] - bx
+            let vz = p[j * 3 + 4] - bz
+            let d = ux * vz - uz * vx
+            if ab(d) >= 0.0001 {
+                let s = ((bx - ax) * vz - (bz - az) * vx) / d
+                let t = ((bx - ax) * uz - (bz - az) * ux) / d
+                if s >= 0.0 && s < 1.0 && t >= 0.0 && t < 1.0 { return .Some((i - 1, j + 2)) }
+            }
+            j += 1
+        }
+        i += 1
+    }
+    .None
+}
+/// A road drawn as a loop over itself has two heights in one place. Such a loop becomes a plain hairpin, and the climb is shared out along the way before and after it.
+priv fn unloop(move p: Vec<f32>) -> Vec<f32> {
+    let .Some(ends) = crossing(p) else { return p }
+    let a = ends.0
+    let b = ends.1
+    let n = p.len() / 3
+    let ux = p[a * 3 + 3] - p[a * 3]
+    let uz = p[a * 3 + 4] - p[a * 3 + 1]
+    let l = hyp(ux, uz)
+    let vx = p[b * 3 + 3] - p[b * 3]
+    let vz = p[b * 3 + 4] - p[b * 3 + 1]
+    let m = hyp(vx, vz)
+    let big: f32 = 9.0
+    ux /= l
+    uz /= l
+    vx /= m
+    vz /= m
+    let cr = ux * vz - uz * vx
+    let sd: f32 = if cr > 0.0 { 1.0 } else if cr < 0.0 { -1.0 } else { 0.0 }
+    let th = std.f64.acos(mx(-1.0, mn(1.0, ux * vx + uz * vz)).to_f64()).to_f32()
+    let cx = p[a * 3] - uz * sd * big
+    let cz = p[a * 3 + 1] + ux * sd * big
+    let o: Vec<[f32; 3]> = []
+    for i in 0..a + 1 { o.push([p[i * 3], p[i * 3 + 1], p[i * 3 + 2]]) }
+    let st = (th * big / 6.0).to_i32() + 1
+    let ex: f32 = 0.0
+    let ez: f32 = 0.0
+    for i in 1..st + 1 {
+        let q = th * i.to_f32() / st.to_f32() * sd
+        let c = cosf(q)
+        let s = sinf(q)
+        let rx = uz * sd * big
+        let rz = -ux * sd * big
+        ex = cx + rx * c - rz * s
+        ez = cz + rx * s + rz * c
+        o.push([ex, ez, 0.0])
+    }
+    let off = (ex - p[b * 3]) * (-vz) + (ez - p[b * 3 + 1]) * vx
+    for i in b..n {
+        if (p[i * 3] - ex) * vx + (p[i * 3 + 1] - ez) * vz < 4.0 && i < b + 20 { continue }
+        let f = mx(0.0, 1.0 - (i - b).to_f32() / 16.0)
+        let g = f * f * (3.0 - 2.0 * f) * off
+        o.push([p[i * 3] - vz * g, p[i * 3 + 1] + vx * g, p[i * 3 + 2]])
+    }
+    let i0: u64 = if a > 10 { a - 10 } else { 0 }
+    let i1 = std.num.min(o.len() - 1, o.len() - (n - std.num.min(n - 1, b + 18)))
+    let at: Vec<f32> = Vec.filled(o.len(), 0.0)
+    for i in i0 + 1..i1 + 1 { at[i] = at[i - 1] + hyp(o[i][0] - o[i - 1][0], o[i][1] - o[i - 1][1]) }
+    for i in i0 + 1..i1 { o[i][2] = o[i0][2] + (o[i1][2] - o[i0][2]) * at[i] / at[i1] }
+    let r: Vec<f32> = Vec.with_capacity(o.len() * 3)
+    for q in o { for c in 0..3 { r.push(q[c]) } }
+    r
+}
+/// Roads go over water and gullies on a deck where the ground on both sides lies well below them.
+priv fn find_bridges(l: Land) -> Vec<Vec<[f32; 3]>> {
+    let out: Vec<Vec<[f32; 3]>> = []
+    for i in 0..l.roads.len() {
+        let o: Vec<[f32; 3]> = []
+        let kd = l.road_kind[i]
+        let p: [f32] = l.roads[i]
+        let n = p.len() / 3
+        if !rutted(kd) && n > 6 {
+            let from: i64 = -1
+            let bed: f32 = 0.0
+            for k in 3..n - 3 {
+                let x = p[k * 3]
+                let z = p[k * 3 + 1]
+                let y = p[k * 3 + 2]
+                let ux = p[k * 3 + 3] - p[k * 3 - 3]
+                let uz = p[k * 3 + 4] - p[k * 3 - 2]
+                let m = mx(0.01, hyp(ux, uz))
+                let off = HW[kd.to_u64()] + 14.0
+                let a = l.coarse(x + uz / m * off, z - ux / m * off)
+                let b = l.coarse(x - uz / m * off, z + ux / m * off)
+                let w = l.water_at(x, z)
+                let hi = mx(a, b)
+                let site = false
+                for s in l.sites { if hyp(s.x - x, s.z - z) < 60.0 { site = true } }
+                let on = !site && l.wide[i][k] < 0.1 && l.plane(P_ICE, x, z) < 0.1 && y - hi > 1.5 && (w > hi + 0.3 && w < y - 0.5 || y - hi > 3.4)
+                if on {
+                    if from < 0 {
+                        from = k.to_i64()
+                        bed = 1.0e9
+                    }
+                    bed = mn(bed, mn(mn(a, b), if w > hi { w - 1.2 } else { 1.0e9 }))
+                }
+                if (!on || k == n - 4) && from >= 0 {
+                    let len = k.to_i64() - from
+                    if len >= 2 && len <= 22 { o.push([l.run[i][from.to_u64()] - 5.0, l.run[i][k - 1] + 5.0, bed]) }
+                    from = -1
+                }
+            }
+        }
+        out.push(o)
+    }
+    out
+}
+
+// ------------------------------------------------------------------ where the roads are
+@inline @overflow(wrap) fn square(x: f32, z: f32) -> i32 {
+    let cx = (x / SC).to_i32()
+    let cz = (z / SC).to_i32()
+    if cx < 0 || cz < 0 || cx >= SN || cz >= SN { -1 } else { cz * SN + cx }
+}
+/// The road pieces of one 64 m square.
+pub fn Land.pieces(l: Land, c: u64) -> [u32] { l.segs[l.seg_at[c].to_u64()..l.seg_at[c + 1].to_u64()] }
 /// The road that wins here, if any is within reach.
-pub fn Land.road(l: Land, x: f32, z: f32) -> Option<Near> { let _ = l.lake_y + x + z
-    .None }
+pub fn Land.road(l: Land, x: f32, z: f32) -> Option<Near> {
+    let sq = square(x, z)
+    if sq < 0 { return .None }
+    let best: f32 = 1.0e9
+    let o = Near { d: 0.0, y: 0.0, kind: 0, dx: 0.0, dz: 0.0, road: 0, at: 0, side: 1.0 }
+    for s in l.pieces(sq.to_u64()) {
+        let r = (s >> 16).to_u64()
+        let p: [f32] = l.roads[r]
+        let k = (s & 0xffff).to_u64() * 3
+        let ax = p[k]
+        let az = p[k + 1]
+        let bx = p[k + 3] - ax
+        let bz = p[k + 4] - az
+        let l2 = bx * bx + bz * bz
+        let t = unit(if l2 > 0.0 { ((x - ax) * bx + (z - az) * bz) / l2 } else { 0.0 })
+        let dx = x - ax - bx * t
+        let dz = z - az - bz * t
+        let d = dx * dx + dz * dz
+        if d < best {
+            best = d
+            o = Near { d: 0.0, y: p[k + 2] + (p[k + 5] - p[k + 2]) * t, kind: l.road_kind[r], dx: bx, dz: bz, road: r.to_i32(), at: (k / 3).to_i32(), side: if bx * dz - bz * dx > 0.0 { 1.0 } else { -1.0 } }
+        }
+    }
+    if best >= 400.0 { return .None }
+    o.d = std.f32.sqrt(best)
+    let m = mx(0.0001, std.f32.sqrt(o.dx * o.dx + o.dz * o.dz))
+    o.dx /= m
+    o.dz /= m
+    .Some(o)
+}
+/// Metres this road is wider here, in a bend.
+pub fn Land.extra(l: Land, i: u64, k: u64) -> f32 { l.wide[i][std.num.min(k, l.wide[i].len() - 1)] }
+/// No road, with this much room beside its edge, at this spot.
+pub fn Land.clear(l: Land, x: f32, z: f32, room: f32) -> bool { l.clear_of(x, z, room, -1) }
+/// The same, leaving out road `own` (and then not counting the extra room in bends, as in the Java version).
+pub fn Land.clear_of(l: Land, x: f32, z: f32, room: f32, own: i32) -> bool {
+    let sq = square(x, z)
+    if sq < 0 { return false }
+    for s in l.pieces(sq.to_u64()) {
+        let r = (s >> 16).to_u64()
+        if r.to_i32() == own { continue }
+        let i = (s & 0xffff).to_u64()
+        let k = i * 3
+        let p: [f32] = l.roads[r]
+        let ax = p[k]
+        let az = p[k + 1]
+        let bx = p[k + 3] - ax
+        let bz = p[k + 4] - az
+        let l2 = bx * bx + bz * bz
+        let t = unit(if l2 > 0.0 { ((x - ax) * bx + (z - az) * bz) / l2 } else { 0.0 })
+        let dx = x - ax - bx * t
+        let dz = z - az - bz * t
+        let m = HW[l.road_kind[r].to_u64()] + (if own < 0 { l.wide[r][i] } else { 0.0 }) + room
+        if dx * dx + dz * dz < m * m { return false }
+    }
+    true
+}
+/// Trees keep this far from the edge of a road: well off sealed ones, close to a trail.
+priv fn strip(kind: i32, least: f32) -> f32 { match kind { 3 => 7.0, 0 => 6.4, 1 => mx(3.4, least), _ => least } }
+/// Height of the finished land beside a road, near enough to stand things on.
+pub fn Land.stand(l: Land, x: f32, z: f32) -> f32 {
+    let y = l.wild(x, z)
+    let .Some(q) = l.road(x, z) else { return y }
+    let hw = HW[q.kind.to_u64()]
+    let c = if q.kind == 3 { 1.0 - ss(hw + 1.6, hw + 7.0, q.d) } else { 1.0 - ss(hw + 0.5, hw + 5.0, q.d) }
+    y * (1.0 - c) + q.y * c
+}
+/// Nothing tall may grow here: a power line runs over it.
+pub fn Land.wired(l: Land, x: f32, z: f32) -> bool {
+    for c in l.spans {
+        let lx = c[2] - c[0]
+        let lz = c[3] - c[1]
+        let dx = x - c[0]
+        let dz = z - c[1]
+        let t = (dx * lx + dz * lz) / mx(1.0, lx * lx + lz * lz)
+        if t < -0.05 || t > 1.05 { continue }
+        dx -= lx * t
+        dz -= lz * t
+        if dx * dx + dz * dz < c[4] * c[4] { return true }
+    }
+    false
+}
+
+// ------------------------------------------------------------------ making one block of 1 m land
+/// 130 on a side: the block and one metre around it.
+const M: i32 = 130
+const MM: u64 = 16900
+
+/// Roads around one block: nearest one per metre with its lowest biased distance, kind and place along it, and the blended level.
+struct Paint { d: Vec<f32>, ph: Vec<f32>, wp: Vec<f32>, sd: Vec<f32>, al: Vec<f32>, k: Vec<u8>, rd: Vec<u32>, any: bool }
+
+@overflow(wrap) fn paint(l: Land, ox: f32, oz: f32) -> Paint {
+    let any = false
+    let d_: Vec<f32> = Vec.filled(MM, 1.0e6)
+    let ph: Vec<f32> = Vec.filled(MM, 0.0)
+    let wp: Vec<f32> = Vec.filled(MM, 0.0)
+    let sd: Vec<f32> = Vec.filled(MM, 0.0)
+    let al: Vec<f32> = Vec.filled(MM, 0.0)
+    let k_: Vec<u8> = Vec.filled(MM, 0)
+    let rd: Vec<u32> = Vec.filled(MM, 0)
+    let c0 = std.num.max(0, fl(ox / SC))
+    let c1 = std.num.min(SN - 1, fl((ox + 130.0) / SC))
+    let d0 = std.num.max(0, fl(oz / SC))
+    let d1 = std.num.min(SN - 1, fl((oz + 130.0) / SC))
+    for cz in d0..d1 + 1 { for cx in c0..c1 + 1 { for s in l.pieces((cz * SN + cx).to_u64()) {
+        let r = (s >> 16).to_u64()
+        let j = (s & 0xffff).to_u64()
+        let q = j * 3
+        let kd = l.road_kind[r]
+        let reach: f32 = if kd == 3 { 16.0 } else { 10.5 }
+        let p: [f32] = l.roads[r]
+        let along = l.run[r][j]
+        let sl = l.run[r][j + 1] - along
+        let ax = p[q]
+        let az = p[q + 1]
+        let ay = p[q + 2]
+        let uy = p[q + 5] - ay
+        let ux = p[q + 3] - ax
+        let uz = p[q + 4] - az
+        let l2 = mx(0.01, ux * ux + uz * uz)
+        let x0 = std.num.max(0, (mn(ax, ax + ux) - reach - ox).to_i32())
+        let x1 = std.num.min(M - 1, (mx(ax, ax + ux) + reach - ox).to_i32() + 1)
+        let z0 = std.num.max(0, (mn(az, az + uz) - reach - oz).to_i32())
+        let z1 = std.num.min(M - 1, (mx(az, az + uz) + reach - oz).to_i32() + 1)
+        let bias = BIAS[kd.to_u64()] - l.wide[r][j]
+        for z in z0..z1 + 1 { for x in x0..x1 + 1 {
+            let px = ox + x.to_f32() - ax
+            let pz = oz + z.to_f32() - az
+            let t = unit((px * ux + pz * uz) / l2)
+            let dx = px - ux * t
+            let dz = pz - uz * t
+            let d2 = dx * dx + dz * dz
+            let d = std.f32.sqrt(d2) + bias
+            let i = (z * M + x).to_u64()
+            let g = 1.0 / ((d2 + 0.6) * (d2 + 0.6))
+            ph[i] += (ay + uy * t) * g
+            wp[i] += g
+            if d < d_[i] {
+                d_[i] = d
+                k_[i] = kd.to_u8()
+                rd[i] = r.to_u32()
+                al[i] = along + sl * t
+                sd[i] = if ux * dz - uz * dx > 0.0 { d - bias } else { bias - d }
+                any = true
+            }
+        } }
+    } } }
+    Paint { d: d_, ph, wp, sd, al, k: k_, rd, any }
+}
+
+fn plain() -> Vec<u8> { Vec.filled(16384, 0) }
+
+/// One block, the same every time it is made.
+@overflow(wrap) pub fn Land.make(l: Land, bx: i32, bz: i32) -> Block {
+    let ox = bx.to_f32() * 128.0 - 1.0
+    let oz = bz.to_f32() * 128.0 - 1.0
+    let r = paint(l, ox, oz)
+    let hh: Vec<f32> = Vec.filled(MM, 0.0)
+    let vh: Vec<f32> = []
+    let h: Vec<f32> = Vec.filled(16384, 0.0)
+    let p0 = plain()
+    let p1 = plain()
+    let p2 = plain()
+    let p3 = plain()
+    let p4 = plain()
+    let p5 = plain()
+    let p6 = plain()
+    let p7 = plain()
+    let p8 = plain()
+    let p9 = plain()
+    let p10 = plain()
+    let gr_: Vec<u8> = Vec.filled(262144, 0)
+    let near = false
+    let nx: f32 = 0.0
+    let nz: f32 = 0.0
+    let ny: f32 = 0.0
+    for s in l.sites { if ab(s.x - ox - 64.0) < 120.0 && ab(s.z - oz - 64.0) < 120.0 {
+        near = true
+        nx = s.x
+        nz = s.z
+        ny = s.y
+    } }
+    for z in 0..M { for x in 0..M {
+        let i = (z * M + x).to_u64()
+        let wx = ox + x.to_f32()
+        let wz = oz + z.to_f32()
+        let px = mn(1022.999, mx(0.0, (wx - 2.0) / 8.0))
+        let pz = mn(1022.999, mx(0.0, (wz - 2.0) / 8.0))
+        let ix = px.to_u64()
+        let iz = pz.to_u64()
+        let pi = iz * 1024 + ix
+        px -= ix.to_f32()
+        pz -= iz.to_f32()
+        let rk = at8(l.cp[P_ROCK], pi, px, pz)
+        let sn = at8(l.cp[P_SNOW], pi, px, pz)
+        let sa = at8(l.cp[P_SAND], pi, px, pz)
+        let we = at8(l.cp[P_WET], pi, px, pz)
+        let mu = at8(l.cp[P_MUD], pi, px, pz)
+        let gr = at8(l.cp[P_GRASS], pi, px, pz)
+        let ic = at8(l.cp[P_ICE], pi, px, pz)
+        let pk: f32 = 0.0
+        let ta: f32 = 0.0
+        let cy = l.coarse(wx, wz)
+        let wl = l.water_at(wx, wz)
+        let dry = ss(0.0, 1.5, cy - wl + 0.6)
+        let n1 = vn(wx, wz, 23.0, 11)
+        let n2 = vn(wx, wz, 7.0, 12)
+        let y = cy + relief(wx, wz, rk, sn, sa, we) * dry
+        if near {
+            let d = hyp(wx - nx, wz - nz)
+            let w = 1.0 - ss(24.0, 40.0, d)
+            y = y * (1.0 - w) + ny * w
+            pk = (1.0 - ss(19.0, 25.0, d + n2 * 2.0)) * 0.85
+        }
+        let by = r.any && r.d[i] < 1.0e5
+        if by {
+            let kd = r.k[i].to_i32()
+            let hw = HW[kd.to_u64()]
+            let d = r.d[i] - BIAS[kd.to_u64()]
+            let core = if kd == 3 { 1.0 - ss(hw + 1.6, hw + 7.0, d) } else { 1.0 - ss(hw + 0.5, hw + 5.0, d) }
+            let tm = paved(kd)
+            let rut = rutted(kd)
+            let ph = r.ph[i] / r.wp[i]
+            if tm { ph += if kd == 3 { 0.09 - 0.012 * d } else { 0.05 - 0.015 * d } } else {
+                let a = ab(d - 0.82)
+                ph += (1.0 - ss(0.15, 0.75, a)) * (if rut { -0.03 } else { -0.01 }) + (if rut { 0.05 * n2 + 0.05 * vn(wx, wz, 3.1, 13) } else { 0.02 * n2 })
+            }
+            let on_bridge = false
+            let br: [f32; 3] = [0.0, 0.0, 0.0]
+            for c in l.bridge[r.rd[i].to_u64()] { if r.al[i] > c[0] && r.al[i] < c[1] {
+                on_bridge = true
+                br = [c[0], c[1], c[2]]
+            } }
+            if on_bridge {
+                let e = ss(0.0, 5.0, r.al[i] - br[0]) * ss(0.0, 5.0, br[1] - r.al[i])
+                let bed = br[2] + 0.35 * n1 + mx(0.0, d - hw - 7.0) * 0.7
+                let yl = y + (mn(y, bed) - y) * e
+                y = y * (1.0 - core) + ph * core
+                let ow = y + (mn(y, yl) - y) * e
+                if e > 0.02 {
+                    if vh.len() == 0 { vh = Vec.filled(MM, 1.0e9) }
+                    vh[i] = ow
+                    if d > hw + 1.1 { y = ow }
+                }
+            } else { y = y * (1.0 - core) + ph * core }
+            let on = 1.0 - ss(hw - 0.3, hw + 0.5, d + (if tm { 0.0 } else { n2 * 0.4 }))
+            if tm {
+                ta = on
+                sn *= 1.0 - 0.90 * on
+                mu *= 1.0 - 0.95 * on
+                sa *= 1.0 - 0.93 * on
+                pk = mx(pk * (1.0 - on), (1.0 - ss(hw + 0.2, hw + (if kd == 3 { 2.4 } else { 1.5 }), d)) * (1.0 - on) * 0.8)
+            } else if kd == 1 {
+                pk = mx(pk, on)
+                sn *= 1.0 - 0.84 * on
+                mu *= 1.0 - (if we > 0.4 { 0.5 } else { 0.75 }) * on
+                sa *= 1.0 - 0.88 * on
+                mu = mx(mu, on * (1.0 - sn * 3.0) * (1.0 - sa) * ss(0.35, 0.9, n1) * 0.65)
+            } else {
+                pk = mx(pk, on * 0.35)
+                sn *= 1.0 - 0.62 * on
+                sa *= 1.0 - 0.30 * on
+                mu = mx(mu, on * (1.0 - mn(1.0, sn * 3.0)) * (1.0 - sa) * (0.35 + 0.65 * ss(-0.35, 0.5, n1)))
+            }
+            rk *= 1.0 - on * (if rut { 0.6 } else { 1.0 })
+            gr *= 1.0 - on * (if rut { 0.75 } else { 1.0 })
+        }
+        if near {
+            sn *= 1.0 - 0.75 * pk
+            gr *= 1.0 - pk
+            mu *= 1.0 - 0.6 * pk
+            rk *= 1.0 - pk
+            sa *= 1.0 - 0.6 * pk
+        }
+        if ic > 0.02 && y < l.lake_y + 0.02 {
+            y = l.lake_y
+            ic = 1.0
+            pk = 0.0
+            mu = 0.0
+            sn = mx(0.0, 0.012 + 0.16 * ss(0.1, 0.9, n1) + 0.03 * n2)
+        } else { ic = 0.0 }
+        hh[i] = y
+        if x == 0 || z == 0 || x == M - 1 || z == M - 1 { continue }
+        let o = ((z - 1) * BL + x - 1).to_u64()
+        h[o] = y
+        p0[o] = b8(sn)
+        p1[o] = b8(mu)
+        p2[o] = b8(rk)
+        p3[o] = b8(pk)
+        p4[o] = b8(ic)
+        p5[o] = b8(we)
+        p6[o] = b8(sa)
+        p7[o] = b8(gr)
+        p8[o] = b8(ta)
+        p9[o] = b8(at8(l.cp[P_AO], pi, px, pz))
+        p10[o] = b8(at8(l.cp[P_SUN], pi, px, pz))
+        let g = o * 16
+        gr_[g + 2] = p9[o]
+        gr_[g + 3] = p10[o]
+        gr_[g + 4] = p0[o]
+        gr_[g + 5] = p1[o]
+        gr_[g + 6] = p2[o]
+        gr_[g + 7] = p3[o]
+        gr_[g + 8] = p4[o]
+        gr_[g + 9] = p5[o]
+        gr_[g + 10] = p6[o]
+        gr_[g + 11] = p7[o]
+        gr_[g + 12] = p8[o]
+        if by {
+            let kd = r.k[i].to_i32()
+            let hw = HW[kd.to_u64()]
+            let d = ab(r.sd[i])
+            let t = r.al[i] / 12.0
+            t -= std.f32.floor(t)
+            gr_[g + 13] = b8(if kd == 3 { d / 10.0 } else { r.sd[i] / 9.0 + 0.5 })
+            gr_[g + 14] = if d < hw + 1.5 { b8(ab(t * 2.0 - 1.0)) } else { 0 }
+            gr_[g + 15] = if kd == 3 && d < 12.0 || rutted(kd) && d < hw + 1.5 { 0 } else { 255 }
+        } else {
+            gr_[g + 13] = 255
+            gr_[g + 14] = 0
+            gr_[g + 15] = 255
+        }
+        if vh.len() > 0 && vh[i] < 1.0e8 {
+            gr_[g + 5] = b8(0.55)
+            gr_[g + 7] = 0
+            gr_[g + 12] = 0
+            gr_[g + 13] = 255
+            gr_[g + 15] = 255
+            gr_[g + 11] = b8(0.3)
+        }
+    } }
+    let low: Vec<f32> = []
+    if vh.len() > 0 {
+        for i in 0..MM { if vh[i] < 1.0e8 { hh[i] = vh[i] } }
+        low = Vec.with_capacity(16384)
+        for z in 1..BL + 1 { for x in 1..BL + 1 { low.push(hh[(z * M + x).to_u64()]) } }
+    }
+    for z in 1..BL + 1 { for x in 1..BL + 1 {
+        let i = (z * M + x).to_u64()
+        let g = ((z - 1) * BL + x - 1).to_u64() * 16
+        gr_[g] = nrm((hh[i - 1] - hh[i + 1]) / 2.0)
+        gr_[g + 1] = nrm((hh[i - 130] - hh[i + 130]) / 2.0)
+    } }
+    Block { bx, bz, h, p: [p0, p1, p2, p3, p4, p5, p6, p7, p8, p9, p10], g: gr_, low }
+}
+
+/// One of the listed kinds: pairs of kind and share.
+priv fn pick(v0: f32, k: [i32]) -> i32 {
+    let sum: i32 = 0
+    let i: u64 = 1
+    while i < k.len() {
+        sum += k[i]
+        i += 2
+    }
+    let v = v0 * sum.to_f32()
+    i = 0
+    while i < k.len() {
+        v -= k[i + 1].to_f32()
+        if v < 0.0 { return k[i] }
+        i += 2
+    }
+    k[k.len() - 2]
+}
+/// What grows here. Neighbours are mostly of one kind: g and h are slow noise that says whose stand this is, v is chance.
+priv fn species(g: f32, h: f32, v: f32, sn: f32, we: f32, sa: f32, y: f32, above: f32) -> i32 {
+    if sa > 0.45 { return if above < 7.0 && y < 30.0 { pick(v, [8, 3, 18, 3, 19, 3, 21, 2]) } else if g > 0.35 { 20 } else { pick(v, [21, 6, 20, 1, 7, 2]) } }
+    if above < 1.1 && sn < 0.10 && we < 0.4 { return pick(v, [14, 4, 15, 4, 24, 3, 6, 1]) }   // along the water
+    if we > 0.4 { return if g > 0.30 { pick(v, [14, 6, 6, 2, 7, 1]) } else if g < -0.35 { pick(v, [3, 4, 24, 4, 7, 1]) } else if h > 0.1 { pick(v, [15, 3, 14, 2, 24, 3]) } else { pick(v, [6, 3, 3, 1, 24, 2, 7, 1]) } }
+    if sn > 0.10 { return if y > 235.0 { pick(v, [10, 4, 4, 4, 1, 2]) } else if g > 0.38 { pick(v, [13, 6, 0, 2, 10, 1]) } else if g < -0.42 { pick(v, [2, 6, 10, 1, 4, 1]) } else if h > 0.42 { pick(v, [12, 5, 1, 2]) } else { pick(v, [0, 5, 1, 4, 13, 1, 10, 1, 3, 1]) } }
+    if sn > 0.02 { return if g > 0.25 { pick(v, [11, 6, 5, 1]) } else if g < -0.3 { pick(v, [9, 3, 5, 4]) } else { pick(v, [5, 3, 12, 3, 0, 1, 11, 1]) } }
+    if sa > 0.12 { return pick(v, [20, 3, 7, 3, 21, 3, 25, 2]) }
+    if y > 95.0 { return if g > 0.1 { pick(v, [12, 5, 11, 2, 25, 1]) } else { pick(v, [9, 2, 5, 4, 11, 1]) } }
+    if g > 0.40 { pick(v, [16, 5, 17, 2, 6, 1]) } else if g > 0.05 { pick(v, [6, 5, 17, 2, 25, 1]) } else if g > -0.35 { pick(v, [5, 5, 9, 2, 6, 1]) } else { pick(v, [12, 5, 9, 1, 25, 1]) }
+}
+priv fn Scatter.tree(mut s: Scatter, x: f32, z: f32, sz: f32, yaw: f32, t: i32, y: f32) {
+    if s.n >= TCAP { return }
+    s.n += 1
+    s.t.push(x)
+    s.t.push(z)
+    s.t.push(sz)
+    s.t.push(yaw)
+    s.t.push(t.to_f32())
+    s.t.push(y)
+}
+/// Is a road's edge nearer than `strip(kind, least)`?
+priv fn beside(l: Land, x: f32, z: f32, least: f32) -> bool {
+    let .Some(q) = l.road(x, z) else { return false }
+    q.d < HW[q.kind.to_u64()] + strip(q.kind, least)
+}
+/// Is a road's edge nearer than this?
+priv fn within_road(l: Land, x: f32, z: f32, room: f32) -> bool {
+    let .Some(q) = l.road(x, z) else { return false }
+    q.d < HW[q.kind.to_u64()] + room
+}
+
+/// Trees and boulders of one block; the same every time it is visited.
+pub fn Land.grow(l: Land, bx: i32, bz: i32) -> Scatter {
+    let s = Scatter { bx, bz, n: 0, rn: 0, t: [], r: [], ry: [] }
+    if bx < 0 || bz < 0 || bx >= 64 || bz >= 64 { return s }
+    s.t.reserve(4200)
+    let r = Rnd.new(bx.to_i64() * 7919 + bz.to_i64() * 104729 + 5)
+    let ox = bx.to_f32() * 128.0
+    let oz = bz.to_f32() * 128.0
+    let gs: f32 = 128.0 / 26.0
+    for a in 0..26 { for b in 0..26 {
+        let fb: f32 = b.to_f32()
+        let fa: f32 = a.to_f32()
+        let x = ox + (fb + 0.1 + 0.8 * r.f()) * gs
+        let z = oz + (fa + 0.1 + 0.8 * r.f()) * gs
+        let pr = r.f()
+        let sz = 0.75 + 0.6 * r.f()
+        let yaw = r.f() * 6.2832
+        let kd = r.f()
+        let kd2 = r.f()
+        let d = l.plane(P_DENS, x, z)
+        let sa = l.plane(P_SAND, x, z)
+        let g = vn(x, z, 88.0, 21)
+        let h = vn(x, z, 41.0, 22)
+        let open = vn(x, z, 60.0, 23)
+        d *= if open > 0.50 { 0.12 } else if open < -0.2 { 1.25 } else { 1.0 }
+        // copses in open country
+        if sa > 0.45 { d = mx(d, ss(0.15, 0.6, h) * 0.11) } else if d < 0.12 && l.plane(P_ROCK, x, z) < 0.5 && l.coarse(x, z) < 300.0 { d = mx(d, ss(0.12, 0.65, h) * 0.13) }
+        if pr > d * 0.48 || s.n >= TCAP - 150 { continue }
+        if beside(l, x, z, 2.4) || l.wired(x, z) { continue }   // clearings, and thicker stands between them
+        let sn = l.plane(P_SNOW, x, z)
+        let we = l.plane(P_WET, x, z)
+        let y = l.wild(x, z)
+        let wa = l.water_at(x, z)
+        if y < wa + 0.1 { continue }
+        let t = species(g, h, kd, sn, we, sa, y, if wa > 0.5 { y - wa } else if sa > 0.45 && y < 7.0 { 1.0 } else { 99.0 })
+        if y > 190.0 { sz *= 0.8 }
+        if t == 7 || t == 21 { sz *= 0.8 + kd2 }
+        if (t == 16 || t == 9 || t == 20) && within_road(l, x, z, 4.6) { sz *= 0.7 }
+        s.tree(x, z, sz, yaw, t, y)
+    } }
+    // young trees and bushes between them, thickest inside the woods and along their edges
+    let u = Rnd.new(bx.to_i64() * 6151 + bz.to_i64() * 86243 + 17)
+    for _ in 0..1500 {
+        if s.n >= TCAP - 70 { break }
+        let x = ox + u.f() * 128.0
+        let z = oz + u.f() * 128.0
+        let pr = u.f()
+        let k = u.f()
+        let s1 = u.f()
+        let sz = 0.24 + 0.36 * s1 * u.f()
+        let yaw = u.f() * 6.2832
+        let d = l.plane(P_DENS, x, z)
+        if pr > 0.34 * d * (1.35 - 0.5 * d) { continue }
+        let tall = d > 0.30 && u.f() < 0.34
+        if tall { sz = 0.72 + 0.62 * u.f() }
+        if l.road(x, z) is .Some(q) { if q.d < HW[q.kind.to_u64()] + (if tall { strip(q.kind, 3.4) } else if paved(q.kind) { 3.2 } else { 2.0 }) { continue } }
+        if tall && l.wired(x, z) { continue }
+        let sn = l.plane(P_SNOW, x, z)
+        let sa = l.plane(P_SAND, x, z)
+        let we = l.plane(P_WET, x, z)
+        let y = l.wild(x, z)
+        if sa > 0.3 || y < l.water_at(x, z) + 0.1 { continue }
+        let g = vn(x, z, 88.0, 21)
+        let t: i32 = if we > 0.4 { if k < 0.4 { 24 } else if k < 0.6 { 14 } else if k < 0.75 { 3 } else { 7 } } else if sn > 0.10 { if k < 0.45 { 0 } else if k < 0.70 { 10 } else if k < 0.85 { 1 } else { 4 } } else if g > 0.2 { if k < 0.3 { 6 } else if k < 0.5 { 17 } else if k < 0.75 { 25 } else { 7 } } else if k < 0.42 { 5 } else if k < 0.55 { 12 } else if k < 0.72 { 25 } else { 7 }
+        if t == 7 || t == 25 || t == 24 { sz = mn(1.15, sz * 1.9) } else if t == 10 && !tall { sz += 0.25 }
+        s.tree(x, z, sz, yaw, t, y)
+    }
+    // reeds along the water, broom in the desert, fallen trunks and stumps in the woods
+    for _ in 0..420 {
+        if s.n >= TCAP { break }
+        let x = ox + u.f() * 128.0
+        let z = oz + u.f() * 128.0
+        let k = u.f()
+        let k2 = u.f()
+        let yaw = u.f() * 6.2832
+        let sn = l.plane(P_SNOW, x, z)
+        let sa = l.plane(P_SAND, x, z)
+        let g = vn(x, z, 19.0, 24)
+        if within_road(l, x, z, 2.2) { continue }
+        let y = l.wild(x, z)
+        let wa = l.water_at(x, z)
+        let above = y - wa
+        if above > -0.45 && above < 0.5 && sn < 0.08 && l.plane(P_ICE, x, z) < 0.01 && wa > 0.5 {
+            if g > 0.0 && k < 0.55 { s.tree(x, z, 0.55 + 0.5 * k2, yaw, 24, y) }
+        } else if above < 0.1 { continue } else if sa > 0.45 && y > 3.0 {
+            if g > 0.25 && k < 0.16 { s.tree(x, z, 0.35 + 0.7 * k2, yaw, if k2 > 0.8 { 7 } else { 21 }, y) }
+        } else if k < 0.05 && l.plane(P_DENS, x, z) > 0.28 {
+            let ok = true
+            if l.road(x, z) is .Some(q) { ok = q.d > HW[q.kind.to_u64()] + strip(q.kind, 3.6) }
+            if ok && !l.wired(x, z) { s.tree(x, z, 0.8 + 0.4 * k2, yaw, if k < 0.022 { 22 } else { 23 }, y) }
+        }
+    }
+    for i in 0..150 {
+        if s.rn >= RCAP { break }
+        let x = ox + r.f() * 128.0
+        let z = oz + r.f() * 128.0
+        let pr = r.f()
+        let sz = r.f()
+        let yaw = r.f() * 6.2832
+        let k = r.f()
+        let rk = l.plane(P_ROCK, x, z)
+        let sa = l.plane(P_SAND, x, z)
+        let g = vn(x, z, 27.0, 25)
+        if i >= 60 && rk < 0.06 && pr > 0.02 { continue }
+        let gx = l.coarse(x + 5.0, z) - l.coarse(x - 5.0, z)
+        let gz = l.coarse(x, z + 5.0) - l.coarse(x, z - 5.0)
+        let sl = std.f32.sqrt(gx * gx + gz * gz) / 10.0
+        let ux = if sl > 0.01 { gx / 10.0 / sl } else { 0.0 }
+        let uz = if sl > 0.01 { gz / 10.0 / sl } else { 0.0 }
+        let up = if sl > 0.1 { (l.coarse(x + ux * 22.0, z + uz * 22.0) - l.coarse(x + ux * 8.0, z + uz * 8.0)) / 14.0 } else { 0.0 }
+        let scree = up > 0.55 && sl < 0.75 && sl > 0.15
+        let want = if scree { 0.75 } else { 0.035 + rk * (if g > 0.0 { 0.9 } else { 0.35 }) }
+        if pr > want { continue }
+        let size = if scree { 0.22 + 0.75 * sz * sz } else { 0.45 + 1.7 * sz * sz * sz + rk * 0.5 * sz }
+        if rk > 0.3 && sl > 0.45 && sz > 0.72 { size *= 1.5 }   // blocks that came down from the cliff
+        let v = if sa > 0.3 { pick(k, [6, 5, 5, 1, 4, 1]) } else if size > 1.6 && rk > 0.25 { pick(k, [4, 4, 0, 1, 2, 1]) } else if scree { pick(k, [0, 1, 1, 1, 3, 1, 5, 2]) } else if rk > 0.25 { pick(k, [0, 2, 1, 2, 2, 2, 4, 3, 5, 2]) } else { pick(k, [7, 4, 0, 1, 1, 1, 3, 1]) }
+        let rd = false
+        let q0: f32 = 0.0
+        let q1: f32 = 0.0
+        if l.road(x, z) is .Some(q) {
+            rd = true
+            q0 = q.d
+            q1 = q.y
+            if q0 < HW[q.kind.to_u64()] + size + 0.4 {
+                if q.kind != 2 || rk < 0.15 { continue }
+                size = 0.28 + 0.22 * sz
+            }
+        }
+        let y = l.wild(x, z)
+        if l.plane(P_ICE, x, z) > 0.01 || y < l.water_at(x, z) - 0.5 { continue }
+        if rd && q0 < 5.0 { y = q1 }
+        s.rn += 1
+        s.r.push(x)
+        s.r.push(z)
+        s.r.push(size)
+        s.r.push(yaw)
+        s.r.push(v.to_f32())
+        s.ry.push(y - (if v == 5 { 0.12 } else { 0.26 }) * size)
+    }
+    // places stay clear
+    for t in l.sites { if ab(t.x - ox - 64.0) < 110.0 && ab(t.z - oz - 64.0) < 110.0 {
+        let i: u64 = 0
+        while i < s.ry.len() {
+            if hyp(s.r[i * 5] - t.x, s.r[i * 5 + 1] - t.z) < 34.0 {
+                let e = s.ry.len() - 1
+                for c in 0..5 { s.r[i * 5 + c] = s.r[e * 5 + c] }
+                s.ry[i] = s.ry[e]
+                s.r.truncate(e * 5)
+                s.ry.truncate(e)
+                s.rn -= 1
+            } else { i += 1 }
+        }
+    } }
+    for t in l.sites { if ab(t.x - ox - 64.0) < 100.0 && ab(t.z - oz - 64.0) < 100.0 {
+        let i: u64 = 0
+        while i * 6 < s.t.len() {
+            if hyp(s.t[i * 6] - t.x, s.t[i * 6 + 1] - t.z) < 27.0 {
+                let e = s.t.len() - 6
+                for c in 0..6 { s.t[i * 6 + c] = s.t[e + c] }
+                s.t.truncate(e)
+                s.n -= 1
+            } else { i += 1 }
+        }
+    } }
+    s
+}
+
+// ------------------------------------------------------------------ what the fine layer asks of the roads
+/// Road pieces that cross one 16 m tile; none when all of them are tarred.
+@overflow(wrap) pub fn Land.near_tile(l: Land, tx: i32, tz: i32, mut o: [u32; 64]) -> u64 {
+    let n: u64 = 0
+    let mix = tx.to_f32() * 16.0 + 8.0
+    let miz = tz.to_f32() * 16.0 + 8.0
+    let c0 = std.num.max(0, ((mix - 13.0) / SC).to_i32())
+    let c1 = std.num.min(SN - 1, ((mix + 13.0) / SC).to_i32())
+    let d0 = std.num.max(0, ((miz - 13.0) / SC).to_i32())
+    let d1 = std.num.min(SN - 1, ((miz + 13.0) / SC).to_i32())
+    let soft = false
+    for cz in d0..d1 + 1 { for cx in c0..c1 + 1 { for s in l.pieces((cz * SN + cx).to_u64()) {
+        let r = (s >> 16).to_u64()
+        let p: [f32] = l.roads[r]
+        let k = (s & 0xffff).to_u64() * 3
+        if mn(p[k], p[k + 3]) > mix + 13.0 || mx(p[k], p[k + 3]) < mix - 13.0 || mn(p[k + 1], p[k + 4]) > miz + 13.0 || mx(p[k + 1], p[k + 4]) < miz - 13.0 { continue }
+        let dup = false
+        for i in 0..n { if o[i] == s { dup = true } }
+        if dup || n >= 64 { continue }
+        o[n] = s
+        n += 1
+        if !paved(l.road_kind[r]) { soft = true }
+    } } }
+    if soft { n } else { 0 }
+}
+/// Ruts, washboard and holes of gravel roads and tracks, metres up or down.
+pub fn Land.worn(l: Land, list: [u32], x: f32, z: f32, rock: f32) -> f32 {
+    let best: f32 = 1.0e9
+    let d: f32 = 0.0
+    let al: f32 = 0.0
+    let sd: f32 = 0.0
+    let wd: f32 = 0.0
+    let kd: i32 = 0
+    let rd: i32 = 0
+    for s in list {
+        let i = (s >> 16).to_u64()
+        let k = (s & 0xffff).to_u64()
+        let p: [f32] = l.roads[i]
+        let ax = p[k * 3]
+        let az = p[k * 3 + 1]
+        let ux = p[k * 3 + 3] - ax
+        let uz = p[k * 3 + 4] - az
+        let l2 = mx(0.01, ux * ux + uz * uz)
+        let t = unit(((x - ax) * ux + (z - az) * uz) / l2)
+        let dx = x - ax - ux * t
+        let dz = z - az - uz * t
+        let q = std.f32.sqrt(dx * dx + dz * dz)
+        let w = l.wide[i][k]
+        let e = q + BIAS[l.road_kind[i].to_u64()] - w
+        if e < best {
+            best = e
+            d = q
+            kd = l.road_kind[i]
+            rd = i.to_i32()
+            wd = w
+            al = l.run[i][k] + std.f32.sqrt(l2) * t
+            sd = if ux * dz - uz * dx > 0.0 { q } else { -q }
+        }
+    }
+    if paved(kd) { return 0.0 }
+    let hw = HW[kd.to_u64()]
+    let on = 1.0 - ss(hw + wd - 0.7, hw + wd, d)
+    if on <= 0.0 { return 0.0 }
+    let a = ab(d - 0.82)
+    let n = vn(al, rd.to_f32() * 9.7 + (if sd > 0.0 { 40.0 } else { 0.0 }), 7.0, 21)
+    let v: f32 = 0.0
+    if kd == 1 {
+        let wb = ss(0.05, 0.5, vn(al, rd.to_f32() * 3.1, 46.0, 22))
+        v = -(1.0 - ss(0.12, 0.42, a)) * (0.030 + 0.015 * n) + 0.010 * wb * (1.0 - ss(0.35, 0.8, a)) * sinf(al * 8.4 + sd * 0.5)
+        let c = (al / 4.5).to_i32()
+        if hash(c, rd, 23) < 0.24 {
+            let ha = (c.to_f32() + 0.3 + 0.4 * hash(c, rd, 24)) * 4.5
+            let hs = (hash(c, rd, 25) - 0.5) * 2.9
+            let hr = 0.32 + 0.34 * hash(c, rd, 26)
+            let h = hyp(al - ha, sd - hs) / hr
+            if h < 1.4 { v += -(0.05 + 0.05 * hash(c, rd, 27)) * (1.0 - ss(0.35, 1.0, h)) + 0.012 * (1.0 - ss(0.1, 0.35, ab(h - 1.08))) }
+        }
+    } else {
+        let dp: f32 = if kd == 4 { 0.16 } else { 0.125 }
+        v = -(1.0 - ss(0.10, 0.30, a)) * dp * (0.85 + 0.35 * n) * (1.0 - 0.6 * rock) + 0.035 * (1.0 - ss(0.05, 0.20, ab(a - 0.36))) + 0.02 * (1.0 - ss(0.2, 0.5, d))
+    }
+    v * on
+}
