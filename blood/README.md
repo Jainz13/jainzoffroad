@@ -10,3 +10,6 @@ The game is being rewritten in [Blood](https://github.com/anomalyco/blood) (0.0.
 - `tools/emulator.sh`: the test on an Android emulator.
 
 It uses the shaders and data in `../assets`, the same as the Java version.
+
+## Hands and ears
+`hands.blood` holds the calls, `Native.java` their Java side. Pad, tilt and fingers wait in `Post` and are handed over just before each picture. A trigger's effect is one number (`padreport`), so what the hands feel crosses as three numbers a picture; the 78 bytes for the pad are packed and signed in Blood and read by the shell from a pipe. The sound is reckoned in Blood on the shell's sound thread, 10 ms at a time, and goes through a pipe too: the thread that writes it reads it straight back, so it adds no waiting, and Blood needs no way into Java's memory. 30 to 50 ms wait in Android's player. `check/hands.sh` compares all this with the Java version, `check/pad.py` plays the game with a made-up pad.
