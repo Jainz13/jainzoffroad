@@ -292,7 +292,7 @@ fn World.fine(mut w: World, ix: i32, iz: i32) -> f32 {
     (a0 * (1.0 - fx) + a1 * fx) * (1.0 - fz) + (b0 * (1.0 - fx) + b1 * fx) * fz
 }
 /// Ground with ruts and small bumps. Makes the fine piece if it is not there yet.
-pub fn World.ground(mut w: World, x: f32, z: f32) -> f32 {
+@overflow(wrap) pub fn World.ground(mut w: World, x: f32, z: f32) -> f32 {
     let ax = x * land.FINE
     let az = z * land.FINE
     let ix = land.fl(ax)
@@ -320,7 +320,7 @@ pub fn World.pressed(mut w: World, x: f32, z: f32) -> f32 {
     w.tiles[t.to_u64()].comp[((iz & 127) * 128 + (ix & 127)).to_u64()].to_f32() * land.Q
 }
 /// Presses (or with a negative amount, raises) the ground around a point.
-pub fn World.press(mut w: World, x: f32, z: f32, amount: f32, churn: f32) {
+@overflow(wrap) pub fn World.press(mut w: World, x: f32, z: f32, amount: f32, churn: f32) {
     let ax = x * land.FINE
     let az = z * land.FINE
     let ix = land.fl(ax)
@@ -346,7 +346,7 @@ pub fn World.press(mut w: World, x: f32, z: f32, amount: f32, churn: f32) {
     w.cell(ix, iz + 1, amount * (1.0 - fx) * fz, churn)
     w.cell(ix + 1, iz + 1, amount * fx * fz, churn)
 }
-@inline fn rnd(mut seed: u32) -> f32 {
+@inline(always) @overflow(wrap) fn rnd(mut seed: u32) -> f32 {
     let s = seed
     s = s ^ (s << 13)
     s = s ^ (s >> 17)
@@ -359,11 +359,11 @@ fn World.cell(mut w: World, ix: i32, iz: i32, a: f32, churn: f32) {
     if t < 0 { return }
     w.dent(t.to_u64(), ((iz & 127) * 128 + (ix & 127)).to_u64(), ix, iz, a, churn)
 }
-fn World.dent(mut w: World, i: u64, k: u64, ix: i32, iz: i32, a: f32, churn: f32) {
+@inline(always) @overflow(wrap) fn World.dent(mut w: World, i: u64, k: u64, ix: i32, iz: i32, a: f32, churn: f32) {
     if push(mut w.tiles[i], mut w.seed, k, a, churn) && w.drawn { w.touch((iz >> 5).to_u32() << 16 | (ix >> 5).to_u32()) }
 }
 /// Changes one cell of a piece; true when it is another one now.
-@inline fn push(mut t: Tile, mut seed: u32, k: u64, a: f32, churn: f32) -> bool {
+@inline(always) @overflow(wrap) fn push(mut t: Tile, mut seed: u32, k: u64, a: f32, churn: f32) -> bool {
     let iv = land.fl(a / land.Q + rnd(mut seed))   // dither, so slow sinking isn't lost to rounding
     let was = t.comp[k].to_i32()
     let c = was.saturating_add(iv)
@@ -378,7 +378,7 @@ fn World.dent(mut w: World, i: u64, k: u64, ix: i32, iz: i32, a: f32, churn: f32
     true
 }
 /// Notes a changed 32 x 32 piece, once if it was among the last few.
-fn World.touch(mut w: World, v: u32) {
+@inline(never) fn World.touch(mut w: World, v: u32) {
     let n = w.changed.len()
     let i = if n > 24 { n - 24 } else { 0 }
     while i < n {
