@@ -39,9 +39,6 @@ pub struct Vehicle {
     /// rubbing along a rail: metres a second, where, and true for wood or concrete, which give dust and no sparks
     pub rub: f32 = 0.0, pub rub_x: f32 = 0.0, pub rub_y: f32 = 0.0, pub rub_z: f32 = 0.0, pub dusty: bool = false
     pub tug: f32 = 0.0, pub chocks: bool = false, pub rest: i32 = 0, pub join: f32 = 0.0
-    /// Roadside things within reach, kept by whoever has the list (ask when `near_stale`): round posts x, z, radius; rails.
-    /// Rails struck hard go to `struck` as number and new kind, to be written back.
-    pub posts: Vec<[f32; 3]> = [], pub walls: Vec<Wall> = [], pub near_x: f32 = -1000000000.0, pub near_z: f32 = 0.0, pub struck: Vec<(i32, i32)> = []
     f: [f32; 3] = [0.0; 3], mo: [f32; 3] = [0.0; 3], zx: [f32; 4] = [0.0; 4], zy: [f32; 4] = [0.0; 4]
     shift_t: f32 = 0.0, shift_hold: f32 = 0.0, bog_t: f32 = 0.0, tumbled: bool = false
     ease: f32 = 1.0, hold: [f32; 4] = [0.0; 4], side_f: [f32; 4] = [0.0; 4]
@@ -55,16 +52,6 @@ pub struct Body {
     pub p: [f32; 3] = [0.0; 3], pub v: [f32; 3] = [0.0; 3], pub om: [f32; 3] = [0.0; 3], pub m: [f32; 9] = [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0]
     pub mass: f32 = 0.0, pub cargo: f32 = 0.0, pub push: f32 = 0.0, pub z_back: f32 = 0.0, pub length: f32 = 0.0, pub width: f32 = 0.0, pub belly: f32 = 0.0, pub height: f32 = 0.0, pub tr: bool = false
 }
-/// A rail is a smooth wall between two points: x, z, direction, length, height, slope, number, half thickness, and its kind in the Java Roadside's numbers.
-@derive(Copy)
-pub struct Wall { pub x: f32, pub z: f32, pub dx: f32, pub dz: f32, pub l: f32, pub y: f32, pub slope: f32, pub half: f32, pub id: i32, pub kind: i32 }
-const RAIL: i32 = 8
-const WOOD: i32 = 20
-const BLOCK: i32 = 21
-const RAILB: i32 = 25
-const WOODB: i32 = 26
-const BLOCKB: i32 = 27
-const GONE: i32 = 28
 /// how high the ball and the coupling are
 pub const HY: f32 = -0.24
 const N: f32 = 8192.0
@@ -112,9 +99,6 @@ pub fn Vehicle.tongue_z(v: Vehicle) -> f32 { v.s.z_back + v.s.length }
 pub fn Vehicle.hitch_z(v: Vehicle) -> f32 { v.s.z_back - 0.14 }
 pub fn Vehicle.rope_z(v: Vehicle) -> f32 { if v.winch_rear { v.s.z_back } else { v.s.z_back + v.s.length } }
 pub fn Vehicle.passive_trailer(v: Vehicle) -> bool { v.passive && v.s.id.starts_with("tr") }
-/// The list of posts and rails was made for a place more than 4 m away.
-pub fn Vehicle.near_stale(v: Vehicle) -> bool { (v.p[0] - v.near_x) * (v.p[0] - v.near_x) + (v.p[2] - v.near_z) * (v.p[2] - v.near_z) >= 16.0 }
-
 /// ground, or the top of a rock that lies there
 priv fn solid(mut w: world.World, x: f32, z: f32) -> f32 {
     let g = w.ground(x, z)
@@ -122,10 +106,9 @@ priv fn solid(mut w: world.World, x: f32, z: f32) -> f32 {
     g
 }
 
-/// Puts it down on its wheels at a place, facing `yaw`. Rails in the way must be taken out first by whoever keeps the roadside
-/// (Java: side.open(x, z, fragile && !passive ? 3 + length / 2 : 16)).
+/// Puts it down on its wheels at a place, facing `yaw`.
 pub fn Vehicle.place(mut v: Vehicle, mut w: world.World, x: f32, z: f32, yaw: f32) {
-    v.near_x = -1000000000.0
+    w.side.open(x, z, if v.fragile && !v.passive { 3.0 + v.s.length / 2.0 } else { 16.0 })     // no rail may stand in it, and one that waits to be pulled out needs a way
     v.q = [0.0, std.f64.sin((yaw / 2.0).to_f64()).to_f32(), 0.0, std.f64.cos((yaw / 2.0).to_f64()).to_f32()]
     v.mat()
     // rest on the highest of the wheels, tilted to the slope
@@ -276,7 +259,7 @@ pub fn Vehicle.step(mut v: Vehicle, mut w: world.World) {
     }
     v.tug -= dt
     v.hull(mut w, dt)
-    v.trees(w, dt)
+    v.trees(mut w, dt)
     v.winch(dt)
     v.hitch(dt)
     v.water(w, dt)
@@ -869,7 +852,7 @@ pub fn Vehicle.bang(mut v: Vehicle, sp: f32, at: [f32; 3]) {
 priv fn hurt(sp: f32) -> f32 { let s = mx(0.0, sp - 1.6)
     s * s * 0.0036 }
 
-priv fn Vehicle.trees(mut v: Vehicle, w: world.World, dt: f32) {
+priv fn Vehicle.trees(mut v: Vehicle, mut w: world.World, dt: f32) {
     let gx = (v.p[0] / 8.0).to_i32_sat()
     let gz = (v.p[2] / 8.0).to_i32_sat()
     let hw = v.s.width / 2.0
@@ -896,10 +879,11 @@ priv fn Vehicle.trees(mut v: Vehicle, w: world.World, dt: f32) {
         v.pillar(w, tx, tz, r, hw, zf, zb)
     } } }
     for c in w.solids { if v.close_to(c) { v.pillar(w, c[0], c[1], c[2], hw, zf, zb) } }
-    for i in 0..v.posts.len() { let c = v.posts[i]
-        if v.close_to(c) { v.pillar(w, c[0], c[1], c[2], hw, zf, zb) } }
+    let b = w.side.near(v.p[0], v.p[2])
+    for c in w.side.posts[b] { if v.close_to(c) { v.pillar(w, c[0], c[1], c[2], hw, zf, zb) } }
     v.rub *= 0.9
-    for i in 0..v.walls.len() { v.wall(i, hw, zf, zb, dt) }
+    for i in 0..w.side.walls[b].len() { let c = w.side.walls[b][i]
+        v.wall(mut w.side, c, hw, zf, zb, dt) }
 }
 @inline(always)
 priv fn Vehicle.close_to(v: Vehicle, c: [f32; 3]) -> bool {
@@ -908,33 +892,19 @@ priv fn Vehicle.close_to(v: Vehicle, c: [f32; 3]) -> bool {
     let rr = c[2] + 4.0
     dx * dx + dz * dz < rr * rr
 }
-/// A car struck rail `i` of our list at this many metres a second: it bends, and wood may give way. True when the rail no longer holds.
-priv fn Vehicle.strike(mut v: Vehicle, i: u64, sp: f32, mass: f32) -> bool {
-    let k = v.walls[i].kind
-    if k == WOOD && sp * sq(mass / 2200.0) > 10.0 { v.bend(i, WOODB)
-        return true }
-    if sp > 2.2 { v.bend(i, if k == RAIL { RAILB } else if k == BLOCK { BLOCKB } else { k }) }
-    k == WOODB || k == GONE
-}
-priv fn Vehicle.bend(mut v: Vehicle, i: u64, kind: i32) {
-    if v.walls[i].kind == kind { return }
-    let id = v.walls[i].id
-    v.walls[i].kind = kind
-    v.struck.push((id, kind))
-}
-/// The side the middle of the car is on is the side it is held on, so it slides along and never catches on a joint.
-priv fn Vehicle.wall(mut v: Vehicle, i: u64, hw: f32, zf: f32, zb: f32, dt: f32) {
-    let c = v.walls[i]
-    let dx = v.p[0] - c.x
-    let dz = v.p[2] - c.z
-    let along = dx * c.dx + dz * c.dz
+/// A rail is a smooth wall between two points. The side the middle of the car is on is the side it is held on, so it slides along and never catches on a joint.
+priv fn Vehicle.wall(mut v: Vehicle, mut rails: side.Side, c: [f32; 9], hw: f32, zf: f32, zb: f32, dt: f32) {
+    let id = c[7].to_u64()
+    let dx = v.p[0] - c[0]
+    let dz = v.p[2] - c[1]
+    let along = dx * c[2] + dz * c[3]
     let reach = 4.5 + v.s.length * 0.5
-    if along < -reach || along > c.l + reach { return }
-    let d0 = dx * c.dz - dz * c.dx
+    if along < -reach || along > c[4] + reach { return }
+    let d0 = dx * c[3] - dz * c[2]
     if d0 > reach || d0 < -reach { return }
     let sd: f32 = if d0 > 0.0 { 1.0 } else { -1.0 }
-    let nx = c.dz * sd
-    let nz = -c.dx * sd
+    let nx = c[3] * sd
+    let nz = -c[2] * sd
     let bent = false
     let steps: [f32; 4] = [0.0, 0.33, 0.67, 1.0]
     let mass = v.s.mass
@@ -943,21 +913,21 @@ priv fn Vehicle.wall(mut v: Vehicle, i: u64, hw: f32, zf: f32, zb: f32, dt: f32)
         let lz = zb + (zf - zb) * steps[n >> 1]
         let x = v.p[0] + lx * v.m[0] + lz * v.m[6]
         let z = v.p[2] + lx * v.m[2] + lz * v.m[8]
-        let t = (x - c.x) * c.dx + (z - c.z) * c.dz
-        if t < -0.02 || t > c.l + 0.02 { continue }
-        let d = ((x - c.x) * c.dz - (z - c.z) * c.dx) * sd
-        let pen = c.half - d
+        let t = (x - c[0]) * c[2] + (z - c[1]) * c[3]
+        if t < -0.02 || t > c[4] + 0.02 { continue }
+        let d = ((x - c[0]) * c[3] - (z - c[1]) * c[2]) * sd
+        let pen = c[8] - d
         if pen <= 0.0 || pen > 1.1 { continue }
-        let ry = c.y + c.slope * t + 0.55
+        let ry = c[5] + c[6] * t + 0.55
         let yb = v.p[1] + lx * v.m[1] + lz * v.m[7]
         if yb + v.s.belly > ry + 0.3 || yb + v.s.height < ry - 0.4 { continue }
-        if v.strike(i, 0.0, 1.0) { return }
+        if rails.strike(id, 0.0, 1.0) { return }
         let at: [f32; 3] = [x, mx(yb - 0.35, mn(yb, ry)), z]
         let pv = v.vel_at(at)
         let vn = pv[0] * nx + pv[2] * nz
         if vn < -2.2 && !bent {
             bent = true
-            if v.strike(i, -vn, mass) {
+            if rails.strike(id, -vn, mass) {
                 let k = mass * 1.6 / dt
                 v.force(nx * k, 0.0, nz * k, at)
                 v.bang(-vn * 0.7, at)
@@ -968,14 +938,14 @@ priv fn Vehicle.wall(mut v: Vehicle, i: u64, hw: f32, zf: f32, zb: f32, dt: f32)
         let tx = pv[0] - vn * nx
         let tz = pv[2] - vn * nz
         let tv = sq(tx * tx + tz * tz + pv[1] * pv[1])
-        let k: f32 = if tv > 0.001 { mn((if c.half > 0.2 { 0.26 } else { 0.17 }) * f, tv * mass) / tv } else { 0.0 }
+        let k: f32 = if tv > 0.001 { mn((if c[8] > 0.2 { 0.26 } else { 0.17 }) * f, tv * mass) / tv } else { 0.0 }
         v.force(nx * f - tx * k, -pv[1] * k, nz * f - tz * k, at)
         if tv > 1.5 {
             if tv > v.rub { v.rub = tv
                 v.rub_x = at[0]
                 v.rub_y = at[1]
                 v.rub_z = at[2]
-                v.dusty = c.half > 0.2 || v.walls[i].kind == WOOD }
+                v.dusty = c[8] > 0.2 || rails.kind[id] == side.WOOD }
             v.scrape = mx(v.scrape, mn(1.0, tv * 0.09))
             if v.fragile { v.damage = mn(1.0, v.damage + tv * v.s.tough * 0.00035 * dt) }
         }
@@ -1027,9 +997,6 @@ priv fn Vehicle.pillar(mut v: Vehicle, w: world.World, tx: f32, tz: f32, r: f32,
     if vn < -1.0 { v.bang(-vn, at) }
 }
 
-/// strong enough for the winch rope?
-pub fn holds(w: world.World, t: u64) -> bool { let k = w.trees[t + 4].to_i32()
-    k != 4 && k != 7 && k != 10 && k < 21 && w.trees[t + 2] >= 0.61 }
 /// Hook the rope to the best tree or rock within reach. Returns false when there is nothing to pull on.
 pub fn Vehicle.hook(mut v: Vehicle, w: world.World, want_rear: bool) -> bool {
     let best: f32 = 1000000000.0
@@ -1049,7 +1016,7 @@ pub fn Vehicle.hook(mut v: Vehicle, w: world.World, want_rear: bool) -> bool {
         let n = (rope / 8.0).to_i32() + 1
         for c in gz - n..gz + n + 1 { for a in gx - n..gx + n + 1 { for t0 in w.trees_in(a, c) {
             let t = t0.to_u64()
-            if !holds(w, t) { continue }
+            if !w.holds(t) { continue }
             let dx = w.trees[t] - o[0]
             let dz = w.trees[t + 1] - o[2]
             let d = sq(dx * dx + dz * dz)
