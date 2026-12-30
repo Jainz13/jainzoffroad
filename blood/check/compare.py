@@ -9,7 +9,7 @@ for i, (x, y) in enumerate(zip(a, b)):
     x, y = x.split(), y.split(); t = x[0]
     if t != y[0] or len(x) != len(y): print('line', i + 1, 'differs in kind:', x[:4], y[:4]); break
     n[t] += 1
-    if t in ('roads', 'road', 'trees', 'rocks', 'words', 'plane', 'heights', 'picture', 'side') and (len(x) == 7 or t != 'road'):
+    if t in ('roads', 'road', 'trees', 'rocks', 'words', 'pieces', 'plane', 'heights', 'picture', 'side') and (len(x) == 7 or t != 'road'):
         if x != y:
             bad[t] += 1
             if bad[t] < 4: print(i + 1, x, y)

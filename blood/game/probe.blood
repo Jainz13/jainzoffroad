@@ -145,6 +145,21 @@ pub fn main() fails { std.sys.IoError, sys.Stop } {
                 line(mut o, "pressed", [w.pressed(x, z), w.ground(x + 0.03, z), w.water_depth(x, z)])
             }
         }
+        // many fine pieces: the oldest go, ruts last
+        let qx = w.cx
+        let qz = w.cz
+        w.press(qx, qz, 0.05, 0.5)
+        let tx = (qx / 16.0).to_i32() - 30
+        let tz = (qz / 16.0).to_i32() - 30
+        for round in 0..2 { for z in 0..60 { for x in 0..60 {
+            let t = w.tile(tx + x.to_i32(), tz + z.to_i32())
+            let n: i32 = 0
+            if t is .Some(p) { n = p.det[77].to_i32() + p.comp[5].to_i32() }
+            if x == 0 { o.push_str("pieces $round $z $n ${w.pieces()} ${w.has_tile(tx + 30, tz + 30)}\n") }
+        } } }
+        line(mut o, "pressed", [w.pressed(qx, qz), w.ground(qx, qz), 0.0])
+        w.wipe()
+        line(mut o, "pressed", [w.pressed(qx, qz), w.ground(qx, qz), w.pieces().to_f32()])
         std.sys.Fs.write(a[2], o.into_vec())?
         let px = w.land.sites[30].x
         let pz = w.land.sites[30].z

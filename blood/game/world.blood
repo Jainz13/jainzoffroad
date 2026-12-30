@@ -267,6 +267,8 @@ pub fn World.tile(mut w: World, tx: i32, tz: i32) -> Option<view Tile> {
     if t < 0 { return .None }
     w.tiles.get_view(t.to_u64())
 }
+/// How many fine pieces there are now.
+pub fn World.pieces(w: World) -> u64 { w.tiles.len() - w.tile_free.len() }
 /// Is the fine piece made already? (For drawing, which can wait for it.)
 pub fn World.has_tile(w: World, tx: i32, tz: i32) -> bool { tx >= 0 && tz >= 0 && tx < 512 && tz < 512 && w.tile_at[(tz * 512 + tx).to_u64()] >= 0 }
 /// Forgets all ruts.
@@ -330,6 +332,7 @@ pub fn World.press(mut w: World, x: f32, z: f32, amount: f32, churn: f32) {
     if lx < 127 && lz < 127 {
         let t = w.piece(ix >> 7, iz >> 7)
         if t < 0 { return }
+        w.clock += 3   // as if asked four times
         let i = t.to_u64()
         let k = (lz * 128 + lx).to_u64()
         w.dent(i, k, ix, iz, amount * (1.0 - fx) * (1.0 - fz), churn)
@@ -343,12 +346,12 @@ pub fn World.press(mut w: World, x: f32, z: f32, amount: f32, churn: f32) {
     w.cell(ix, iz + 1, amount * (1.0 - fx) * fz, churn)
     w.cell(ix + 1, iz + 1, amount * fx * fz, churn)
 }
-@inline fn World.rnd(mut w: World) -> f32 {
-    let s = w.seed
+@inline fn rnd(mut seed: u32) -> f32 {
+    let s = seed
     s = s ^ (s << 13)
     s = s ^ (s >> 17)
     s = s ^ (s << 5)
-    w.seed = s
+    seed = s
     (s >> 8).to_f32() * (1.0 / 16777216.0)
 }
 fn World.cell(mut w: World, ix: i32, iz: i32, a: f32, churn: f32) {
@@ -357,18 +360,22 @@ fn World.cell(mut w: World, ix: i32, iz: i32, a: f32, churn: f32) {
     w.dent(t.to_u64(), ((iz & 127) * 128 + (ix & 127)).to_u64(), ix, iz, a, churn)
 }
 fn World.dent(mut w: World, i: u64, k: u64, ix: i32, iz: i32, a: f32, churn: f32) {
-    let iv = land.fl(a / land.Q + w.rnd())   // dither, so slow sinking isn't lost to rounding
-    let was = w.tiles[i].comp[k].to_i32()
+    if push(mut w.tiles[i], mut w.seed, k, a, churn) && w.drawn { w.touch((iz >> 5).to_u32() << 16 | (ix >> 5).to_u32()) }
+}
+/// Changes one cell of a piece; true when it is another one now.
+@inline fn push(mut t: Tile, mut seed: u32, k: u64, a: f32, churn: f32) -> bool {
+    let iv = land.fl(a / land.Q + rnd(mut seed))   // dither, so slow sinking isn't lost to rounding
+    let was = t.comp[k].to_i32()
     let c = was.saturating_add(iv)
     if c < -2000 { c = std.num.min(-2000, was) }
     if c > 9000 { c = 9000 }
-    let old = w.tiles[i].churn[k].to_i32()
-    let ch = std.num.min(255, old + (churn * 255.0 + w.rnd()).to_i32())
-    if c == was && ch == old { return }
-    w.tiles[i].comp[k] = c.to_i16()
-    w.tiles[i].churn[k] = ch.to_u8()
-    w.tiles[i].used = true
-    if w.drawn { w.touch((iz >> 5).to_u32() << 16 | (ix >> 5).to_u32()) }
+    let old = t.churn[k].to_i32()
+    let ch = std.num.min(255, old + (churn * 255.0 + rnd(mut seed)).to_i32())
+    if c == was && ch == old { return false }
+    t.comp[k] = c.to_i16()
+    t.churn[k] = ch.to_u8()
+    t.used = true
+    true
 }
 /// Notes a changed 32 x 32 piece, once if it was among the last few.
 fn World.touch(mut w: World, v: u32) {
