@@ -1,0 +1,38 @@
+/// Checks of the places against the Java version: `check/PlaceDump.java` writes the same lines.
+namespace placeprobe
+
+fn line(mut o: std.bytes.Bytes, t: str, v: [f32]) {
+    o.push_str(t)
+    for f in v {
+        o.push_byte(' ')
+        o.push_i64(f.to_bits().to_i32().to_i64())
+    }
+    o.push_byte('\n')
+}
+pub fn main() fails { std.sys.IoError, sys.Stop } {
+    provide { std.sys.Host } {
+        let a = std.os.args()
+        let w = world.World.new(land.Land.load(std.sys.Fs.read(a[0])?, std.sys.Fs.read(a[1])?)?)
+        let o = std.bytes.Bytes.new()
+        let before = w.side.texts.len()
+        let t0 = std.perf.now_ns()
+        let all = places.Places.new(mut w)
+        std.sys.Stdio.write_out("places ${(std.perf.now_ns() - t0) / 1000} us\n")?
+        for p in all.all {
+            o.push_str("words ${p.name} ${p.items.len()} ${p.walls.len()} ${p.pump}\n")
+            line(mut o, "place", [p.bx, p.bz, p.yaw, p.px, p.pz])
+            for i in p.items {
+                o.push_str("words ${i.model} ${i.snow}\n")
+                line(mut o, "item", [i.x, i.y, i.z, i.yaw, i.hw, i.hl, places.far(i)])
+            }
+            for s in p.walls { line(mut o, "wall", s) }
+            let at = all.near(mut w, p.bx + 1.0, p.bz)
+            o.push_str("words near $at ${w.solids.len()}\n")
+        }
+        for i in before..w.side.texts.len() {
+            line(mut o, "sign", [w.side.texts[i].x, w.side.texts[i].y, w.side.texts[i].z, w.side.texts[i].yaw, w.side.texts[i].size])
+            o.push_str("words ${w.side.texts[i].line[0]}\n")
+        }
+        std.sys.Fs.write(a[2], std.bytes.Bytes.into_vec(move o))?
+    }
+}

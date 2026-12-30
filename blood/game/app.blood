@@ -80,7 +80,10 @@ priv fn begin(mut g: Game, w: i32, h: i32) needs { gl.Gl, sys.C } fails { sys.St
         sys.log(g.log, "island read")
     }
     if g.step == 4 { for p in mut g.play {
-        g.view.push(view.View.new(g.pack, p.w, p.quality(), g.log)?)
+        let v = view.View.new(g.pack, p.w, p.quality(), g.log)?
+        v.put_places(p.places)
+        for u in g.ui { v.letters(u) }
+        g.view.push(move v)
         p.changed = false
         sys.log(g.log, "graphics ready, error ${gl.Gl.get_error()}")
     } }
@@ -102,7 +105,7 @@ priv fn one(mut g: Game, w: i32, h: i32, dt: f32) -> i32 needs { gl.Gl, sys.C } 
             u.begin(w, h)
             p.waiting(mut u, g.left)
             u.end()
-            return p.rate
+            return p.rate()
         }
         let t1 = std.perf.now_ns()
         p.pace.begin()
@@ -121,7 +124,7 @@ priv fn one(mut g: Game, w: i32, h: i32, dt: f32) -> i32 needs { gl.Gl, sys.C } 
                 sys.log(g.log, "fps ${(p.pace.fps + 0.5).to_i32()}, calc ${hundredths(p.pace.calc)} ms, draw ${hundredths(p.pace.draw)} ms, chip ${hundredths(p.pace.gpu)} ms, ${v.draws} draws, ${v.tris / 1000}k, at ${c.p[0].to_i32()},${c.p[2].to_i32()}, ${(c.speed() * 3.6).to_i32()} km/h, ${(all - g.asked) / g.shown} askings for memory a picture, error ${gl.Gl.get_error()}") }
             g.asked = std.perf.heap_allocs()
             g.shown = 0 }
-        return p.rate
+        return p.rate()
     } } }
     0
 }

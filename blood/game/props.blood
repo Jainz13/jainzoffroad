@@ -1,113 +1,211 @@
-/// Buildings and other fixed things, and the many small ones that stand in rows: posts, rails, wires, fences, crops.
-/// What stands where is told by others; here it is only drawn. The Java Renderer's sites(), yards() and roadside().
+/// Buildings and other fixed things, the many small ones in yards, and all that stands along the roads. What stands where
+/// is told by `places` and `side`; here it is only drawn. The Java Renderer's sites(), yards() and roadside(), and Yards.
 namespace props
 
 /// One fixed thing. `far`: metres up to which it is drawn; `snow`: whether snow lies on it.
 pub struct Prop { pub model: str, pub at: [f32; 3], pub yaw: f32, pub far: f32, pub snow: bool }
 priv struct Thing { geo: i32, lo: i32, at: [f32; 3], m: m4.Mat, far: f32, snow: bool }
 
-/// Many of one kind, drawn in one go. `at`: x, y, z, stretch along, turn, slope for each.
-/// `r`, `down`, `up`: room around one for asking whether it is in view. `tall`: how deep it sinks into the ground by the time it is far, 0 stays. `wire`: kept as thick as a line on the screen, and throws no shadow.
-pub struct Row { pub model: str, pub at: Vec<[f32; 6]>, pub far: f32, pub tall: f32 = 0.0, pub r: f32 = 4.0, pub down: f32 = 5.0, pub up: f32 = 11.0, pub wire: bool = false, pub shadow: bool = true, pub shadow_far: f32 = 105.0 }
-/// the same, sorted by squares of 128 m
-priv struct Kind { geo: i32, at: Vec<[f32; 6]>, first: Vec<u32>, far: f32, tall: f32, r: f32, down: f32, up: f32, wire: bool, shadow: bool, shadow_far: f32 }
+/// Many of one kind, drawn in one go. `at`: x, y, z, stretch along, turn, slope for each. `r`, `down`, `up`: room around one for asking whether it is in view.
+pub struct Row { pub model: str, pub at: Vec<[f32; 6]>, pub far: f32, pub r: f32 = 3.4, pub down: f32 = 1.0, pub up: f32 = 3.0 }
+priv struct Kind { geo: i32, at: Vec<[f32; 6]>, far: f32, r: f32, down: f32, up: f32 }
 
-const MOST: u64 = 6400
+/// The most small things and things by the road in one picture.
+const YARD: u64 = 1200
+const ROAD: u64 = 5200
+const F: u64 = 6
 
-pub struct Props { inst: glx.Prog, dep: glx.Prog, things: Vec<Thing>, kinds: Vec<Kind>, vbo: u32, up: Vec<f32>, first: Vec<u32>, pub n: [i32; 2] }
+pub struct Props {
+    inst: glx.Prog, dep: glx.Prog, things: Vec<Thing>, loose: Vec<Thing>, kinds: Vec<Kind>, vbo: u32, up: Vec<f32>, first: Vec<u32>
+    /// shapes of the things by the road, by kind; which of them are in view
+    road: [i32; 29], pick: Vec<u32>, flag: i32, flags: Vec<[f32; 3]>
+    /// draw calls and triangles since the frame began; and those along the roads in the scene
+    pub n: [i32; 2], pub by_road: [i32; 2]
+}
 
-pub fn Props.new(pack: sys.Pack) -> Props needs { gl.Gl, sys.C } fails { sys.Stop } {
-    Props { inst: glx.Prog.new(pack, "road", "model.vert", "model.frag", true, ["INST", "ROAD"])?, dep: glx.Prog.new(pack, "depthR", "model.vert", "depth.frag", false, ["INST", "ROAD"])?, things: [], kinds: [], vbo: glx.gen_buffer(), up: Vec.with_capacity(MOST * 6), first: [], n: [0, 0] }
+pub fn Props.new(pack: sys.Pack, m: models.Models) -> Props needs { gl.Gl, sys.C } fails { sys.Stop } {
+    let road: [i32; 29] = [-1; 29]
+    for k in 0..side.KINDS { road[k] = m.find(side.MODEL[k]) }
+    Props { inst: glx.Prog.new(pack, "road", "model.vert", "model.frag", true, ["INST", "ROAD"])?, dep: glx.Prog.new(pack, "depthR", "model.vert", "depth.frag", false, ["INST", "ROAD"])?, things: [], loose: [], kinds: [], vbo: glx.gen_buffer(), up: Vec.filled((YARD + ROAD) * F, 0.0), first: []
+        road, pick: Vec.filled(ROAD, 0), flag: m.find("flag"), flags: [], n: [0, 0], by_road: [0, 0] }
 }
 pub fn Props.check(mut p: Props) needs { gl.Gl } fails { sys.Stop } { p.inst.check()?
     p.dep.check()? }
 
 pub fn Props.clear(mut p: Props) { p.things.clear()
+    p.loose.clear()
+    p.flags.clear()
     p.kinds.clear() }
-/// Puts one thing down. Town houses have a plain version for afar, called the same with ".lo".
+priv fn thing(m: models.Models, t: Prop) -> Thing { Thing { geo: m.find(t.model), lo: m.find("${t.model}.lo"), at: t.at, m: m4.mul(m4.trans(t.at[0], t.at[1], t.at[2]), m4.ry(t.yaw)), far: t.far, snow: t.snow } }
+/// Puts one thing down. Town houses have a plain version for afar, called the same with ".lo". Small ones go with others of their kind.
 pub fn Props.add(mut p: Props, m: models.Models, t: Prop) {
     let g = m.find(t.model)
     if g < 0 { return }
-    p.things.push(Thing { geo: g, lo: m.find("${t.model}.lo"), at: t.at, m: m4.mul(m4.trans(t.at[0], t.at[1], t.at[2]), m4.ry(t.yaw)), far: t.far, snow: t.snow })
+    if !places.small(t.model) { p.things.push(thing(m, t))
+        return }
+    let one: [f32; 6] = [t.at[0], t.at[1], t.at[2], 1.0, t.yaw, 0.0]
+    for k in mut p.kinds { if k.geo == g { k.at.push(one)
+        return } }
+    p.kinds.push(Kind { geo: g, at: [one], far: t.far, r: if t.model == "crop" || t.model == "corn" { 12.0 } else { 3.4 }, down: 1.0, up: 3.0 })
 }
-priv fn cell(v: f32) -> i32 { std.num.clamp((v / 128.0).to_i32(), 0, 63) }
+/// The few things that come and go, like a load that fell off: this one or none.
+pub fn Props.lay(mut p: Props, m: models.Models, t: Option<Prop>) { p.loose.clear()
+    if t is .Some(q) { if m.find(q.model) >= 0 { p.loose.push(thing(m, q)) } } }
 pub fn Props.row(mut p: Props, m: models.Models, t: Row) {
     let g = m.find(t.model)
     if g < 0 || t.at.len() == 0 { return }
-    let first: Vec<u32> = Vec.filled(4097, 0)
-    for a in t.at { let c = (cell(a[2]) * 64 + cell(a[0])).to_u64() + 1
-        first[c] += 1 }
-    for i in 0..4096 { first[i + 1] += first[i] }
-    let fill = first.clone()
-    let at: Vec<[f32; 6]> = Vec.filled(t.at.len(), [0.0; 6])
-    for a in t.at { let c = (cell(a[2]) * 64 + cell(a[0])).to_u64()
-        at[fill[c].to_u64()] = a
-        fill[c] += 1 }
-    p.kinds.push(Kind { geo: g, at, first, far: t.far, tall: t.tall, r: t.r, down: t.down, up: t.up, wire: t.wire, shadow: t.shadow, shadow_far: t.shadow_far })
+    p.kinds.push(Kind { geo: g, at: t.at.clone(), far: t.far, r: t.r, down: t.down, up: t.up })
 }
 
+priv fn Props.shape(mut p: Props, m: models.Models, i: i32) needs { gl.Gl } {
+    let g = m.geos[i.to_u64()]
+    gl.Gl.bind_vertex_array(g.vao)
+    gl.Gl.draw_elements(gl.TRIANGLES, g.count, gl.UNSIGNED_INT, 0)
+    p.n[0] = p.n[0] + 1
+    p.n[1] = p.n[1] + g.count / 3
+}
 /// Fixed things, with a program that is already set up. `light` is set for a shadow map.
 pub fn Props.fixed(mut p: Props, m: models.Models, to: glx.Prog, f: frame.Frame, light: Option<m4.Mat>) needs { gl.Gl } {
     let shadow = light.is_some()
     let see = if light is .Some(l) { m4.planes(l) } else { f.planes }
     let near: f32 = if shadow { 38.0 } else if f.q.scale < 800.0 { 60.0 } else { 90.0 }
-    for t in p.things {
+    let bare = to.loc("uNoSnow")
+    let place = to.loc("uM")
+    let was: f32 = -1.0
+    for i in 0..p.things.len() + p.loose.len() {
+        let t = if i < p.things.len() { p.things[i] } else { p.loose[i - p.things.len()] }
         let dx = t.at[0] - f.cam.at[0]
         let dz = t.at[2] - f.cam.at[2]
         let dd = dx * dx + dz * dz
         if dd > t.far * t.far || !m4.sees(see, [t.at[0] - 11.0, t.at[1] - 1.0, t.at[2] - 11.0], [t.at[0] + 11.0, t.at[1] + 30.0, t.at[2] + 11.0]) { continue }
-        to.f("uNoSnow", if t.snow { 0.0 } else { 1.0 })
+        let snow: f32 = if t.snow { 0.0 } else { 1.0 }
+        if snow != was && bare >= 0 { gl.Gl.uniform_1f(bare, snow) }
+        was = snow
         let up = (1.0 - std.f32.sqrt(dd) / t.far) / 0.22
-        let at = t.m
         // far off it rises out of the ground, so that nothing appears all at once
-        if up < 1.0 && !shadow { let k = up * up * (3.0 - 2.0 * up)
-            for i in 4..7 { at.m[i] = at.m[i] * k } }
-        to.m("uM", at)
-        let g = m.geos[(if t.lo >= 0 && dd > near * near { t.lo } else { t.geo }).to_u64()]
-        gl.Gl.bind_vertex_array(g.vao)
-        gl.Gl.draw_elements(gl.TRIANGLES, g.count, gl.UNSIGNED_INT, 0)
-        p.n[0] = p.n[0] + 1
-        p.n[1] = p.n[1] + g.count / 3
+        if up < 1.0 && !shadow {
+            let at = t.m
+            let k = up * up * (3.0 - 2.0 * up)
+            for c in 4..7 { at.m[c] = at.m[c] * k }
+            gl.Gl.uniform_matrix_4fv(place, 1, false, at.m)
+        } else { gl.Gl.uniform_matrix_4fv(place, 1, false, t.m.m) }
+        p.shape(m, if t.lo >= 0 && dd > near * near { t.lo } else { t.geo })
+    }
+    if shadow || p.flag < 0 { return }
+    for i in 0..p.flags.len() {
+        let a = p.flags[i]
+        let dx = a[0] - f.cam.at[0]
+        let dz = a[2] - f.cam.at[2]
+        if dx * dx + dz * dz > 160000.0 { continue }
+        to.f("uNoSnow", 1.0)
+        to.m("uM", m4.mul(m4.trans(a[0], a[1], a[2]), m4.ry(std.f32.sin(f.time * 1.3) * 0.15)))
+        let g = p.flag
+        p.shape(m, g)
     }
 }
 
-/// Everything that stands in rows, into the scene or, with `light`, into a shadow map up to `reach` metres.
-pub fn Props.rows(mut p: Props, m: models.Models, f: frame.Frame, light: Option<m4.Mat>, reach: f32) needs { gl.Gl } {
-    if p.kinds.is_empty() { return }
-    let shadow = light.is_some()
-    let see = if light is .Some(l) { m4.planes(l) } else { f.planes }
-    let less: f32 = if f.q.scale < 800.0 { 0.7 } else { 1.0 }
-    let c = f.cam.at
-    p.up.clear()
-    p.first.clear()
+/// The small things of the yards that are in view and near enough.
+priv fn Props.yards(mut p: Props, see: [f32; 24], c: [f32; 3], less: f32, reach: f32, shadow: bool) -> u64 {
     let n: u64 = 0
     for k in p.kinds {
         p.first.push(n.to_u32())
-        if shadow && (k.wire || !k.shadow) { continue }
-        let far = if shadow { std.f32.min(reach, k.shadow_far) } else { k.far * less }
-        for z in cell(c[2] - far)..cell(c[2] + far) + 1 {
-            let row = (z * 64).to_u64()
-            for x in cell(c[0] - far)..cell(c[0] + far) + 1 {
-                let i = row + x.to_u64()
-                for a in k.at.view_of()[k.first[i].to_u64()..k.first[i + 1].to_u64()] {
-                    let dx = a[0] - c[0]
-                    let dz = a[2] - c[2]
-                    let dd = dx * dx + dz * dz
-                    if dd > far * far || n >= MOST || !m4.sees(see, [a[0] - k.r, a[1] - k.down, a[2] - k.r], [a[0] + k.r, a[1] + k.up, a[2] + k.r]) { continue }
-                    let e = (std.f32.sqrt(dd) / far - 0.72) / 0.28
-                    let y = if !shadow && e > 0.0 && k.tall > 0.0 { a[1] - k.tall * e * e * (3.0 - 2.0 * e) } else { a[1] }
-                    p.up.push(a[0])
-                    p.up.push(y)
-                    for q in 2..6 { p.up.push(a[q]) }
-                    n += 1
-                }
-            }
+        let far = if shadow { reach } else { k.far * less }
+        let ff = far * far
+        for a in k.at {
+            let dx = a[0] - c[0]
+            let dz = a[2] - c[2]
+            if dx * dx + dz * dz > ff || n >= YARD || !m4.sees(see, [a[0] - k.r, a[1] - k.down, a[2] - k.r], [a[0] + k.r, a[1] + k.up, a[2] + k.r]) { continue }
+            let o = p.up.items.slice_mut(n * F, n * F + F)
+            for q in 0..F { o[q] = a[q] }
+            n += 1
         }
     }
     p.first.push(n.to_u32())
-    if n == 0 { return }
+    n
+}
+/// What stands along the roads, by squares and then sorted by kind. `rn` gets where each kind begins, counted from `base`. Gives how many.
+priv fn Props.beside(mut p: Props, s: side.Side, see: [f32; 24], c: [f32; 3], less: f32, reach: f32, shadow: bool, base: u64, mut rn: [u32; 30]) -> u64 {
+    let far: f32 = if shadow { reach } else { 1500.0 }
+    let n: u64 = 0
+    for cz in std.num.max(0, ((c[2] - far) / side.CELL).to_i32())..std.num.min(side.CN - 1, ((c[2] + far) / side.CELL).to_i32()) + 1 {
+        for cx in std.num.max(0, ((c[0] - far) / side.CELL).to_i32())..std.num.min(side.CN - 1, ((c[0] + far) / side.CELL).to_i32()) + 1 {
+            let q = (cz * side.CN + cx).to_u64()
+            let from = s.first[q].to_u64()
+            let to = s.first[q + 1].to_u64()
+            let x0 = cx.to_f32() * side.CELL
+            let z0 = cz.to_f32() * side.CELL
+            if from == to || !m4.sees(see, [x0 - 6.0, s.lo[q], z0 - 6.0], [x0 + 134.0, s.hi[q], z0 + 134.0]) { continue }
+            let ex = std.f32.max(0.0, (x0 + 64.0 - c[0]).abs() - 64.0)
+            let ez = std.f32.max(0.0, (z0 + 64.0 - c[2]).abs() - 64.0)
+            let cd = ex * ex + ez * ez
+            for i in from..to {
+                if n >= ROAD { break }
+                let k = s.kind[i]
+                let f = std.f32.min(far, side.FAR[k.to_u64()] * less)
+                let ff = f * f
+                if cd > ff || shadow && (k == side.WIRE || k == side.WIREH || k == side.DELIN) { continue }
+                let x = s.at[i * F]
+                let y = s.at[i * F + 1]
+                let z = s.at[i * F + 2]
+                let dx = x - c[0]
+                let dz = z - c[2]
+                if dx * dx + dz * dz > ff { continue }
+                let r: f32 = if k == side.WIRE { 50.0 } else if k == side.WIREH { 175.0 } else if k == side.PYLON { 6.0 } else if k >= side.DECK { 11.0 } else { 4.0 }
+                if !m4.sees(see, [x - r, y - (if k == side.PIER { 14.0 } else { 5.0 }), z - r], [x + r, y + (if k == side.PYLON || k == side.WIREH { 45.0 } else { 11.0 }), z + r]) { continue }
+                p.pick[n] = i.to_u32()
+                n += 1
+                rn[k.to_u64() + 1] += 1
+            }
+        }
+    }
+    for k in 0..side.KINDS { rn[k + 1] += rn[k] }
+    let fill = rn
+    for j in 0..n {
+        let i = p.pick[j].to_u64()
+        let k = s.kind[i].to_u64()
+        let at = (base + fill[k].to_u64()) * F
+        fill[k] += 1
+        let a = s.at.view_of()[i * F..i * F + F]
+        let o = p.up.items.slice_mut(at, at + F)
+        for q in 0..F { o[q] = a[q] }
+        // sinks into the ground by the time it is far
+        if !shadow && side.TALL[k] > 0.0 {
+            let dx = a[0] - c[0]
+            let dz = a[2] - c[2]
+            let e = (std.f32.sqrt(dx * dx + dz * dz) / (side.FAR[k] * less) - 0.72) / 0.28
+            if e > 0.0 { o[1] = a[1] - side.TALL[k] * e * e * (3.0 - 2.0 * e) }
+        }
+    }
+    n
+}
+priv fn Props.many(mut p: Props, m: models.Models, geo: i32, from: u64, count: u64) needs { gl.Gl } {
+    if count == 0 || geo < 0 { return }
+    let g = m.geos[geo.to_u64()]
+    gl.Gl.bind_vertex_array(g.vao)
     gl.Gl.bind_buffer(gl.ARRAY_BUFFER, p.vbo)
-    gl.Gl.buffer_data_f32(gl.ARRAY_BUFFER, n.to_i64() * 24, p.up, gl.DYNAMIC_DRAW)
+    gl.Gl.enable_vertex_attrib_array(4)
+    gl.Gl.vertex_attrib_pointer(4, 4, gl.FLOAT, false, 24, from * 24)
+    gl.Gl.vertex_attrib_divisor(4, 1)
+    gl.Gl.enable_vertex_attrib_array(5)
+    gl.Gl.vertex_attrib_pointer(5, 2, gl.FLOAT, false, 24, from * 24 + 16)
+    gl.Gl.vertex_attrib_divisor(5, 1)
+    gl.Gl.draw_elements_instanced(gl.TRIANGLES, g.count, gl.UNSIGNED_INT, 0, count.to_i32())
+    p.n[0] = p.n[0] + 1
+    p.n[1] = p.n[1] + g.count / 3 * count.to_i32()
+}
+/// Small things of the yards and all that stands along the roads, into the scene or, with `light`, into a shadow map up to `reach` metres.
+pub fn Props.rows(mut p: Props, m: models.Models, s: side.Side, f: frame.Frame, light: Option<m4.Mat>, reach: f32) needs { gl.Gl } {
+    let shadow = light.is_some()
+    let see = if light is .Some(l) { m4.planes(l) } else { f.planes }
+    let half = f.q.scale < 800.0
+    let c = f.cam.at
+    p.first.clear()
+    let n = p.yards(see, c, if half { 0.65 } else { 1.0 }, std.f32.min(reach, 60.0), shadow)
+    let rn: [u32; 30] = [0; 30]
+    let all = n + p.beside(s, see, c, if half { 0.7 } else { 1.0 }, reach, shadow, n, mut rn)
+    if all == 0 { return }
+    gl.Gl.bind_buffer(gl.ARRAY_BUFFER, p.vbo)
+    gl.Gl.buffer_data_f32(gl.ARRAY_BUFFER, all.to_i64() * 24, p.up, gl.DYNAMIC_DRAW)
     gl.Gl.disable(gl.CULL_FACE)
     if light is .Some(l) { p.dep.use()
         p.dep.m("uVP", l) }
@@ -115,23 +213,22 @@ pub fn Props.rows(mut p: Props, m: models.Models, f: frame.Frame, light: Option<
         p.inst.f("uNoSnow", 1.0)
         p.inst.f("uInMap", 0.5)
         p.inst.f4("uDirt", 0.12, 0.0, 0.0, 0.0) }
-    for i in 0..p.kinds.len() {
+    let fat = if shadow { p.dep.loc("uFat") } else { p.inst.loc("uFat") }
+    gl.Gl.uniform_4f(fat, c[0], c[1], c[2], 1.0)
+    for i in 0..p.kinds.len() { let g = p.kinds[i].geo
         let from = p.first[i].to_u64()
-        let many = (p.first[i + 1] - p.first[i]).to_i32()
-        if many == 0 { continue }
-        let g = m.geos[p.kinds[i].geo.to_u64()]
-        let fat: f32 = if p.kinds[i].wire { -0.38 * 2.0 * f.half_fov / f.h.to_f32() } else { 1.0 }
-        if shadow { p.dep.f4("uFat", c[0], c[1], c[2], fat) } else { p.inst.f4("uFat", c[0], c[1], c[2], fat) }
-        gl.Gl.bind_vertex_array(g.vao)
-        gl.Gl.bind_buffer(gl.ARRAY_BUFFER, p.vbo)
-        gl.Gl.enable_vertex_attrib_array(4)
-        gl.Gl.vertex_attrib_pointer(4, 4, gl.FLOAT, false, 24, from * 24)
-        gl.Gl.vertex_attrib_divisor(4, 1)
-        gl.Gl.enable_vertex_attrib_array(5)
-        gl.Gl.vertex_attrib_pointer(5, 2, gl.FLOAT, false, 24, from * 24 + 16)
-        gl.Gl.vertex_attrib_divisor(5, 1)
-        gl.Gl.draw_elements_instanced(gl.TRIANGLES, g.count, gl.UNSIGNED_INT, 0, many)
-        p.n[0] = p.n[0] + 1
-        p.n[1] = p.n[1] + g.count / 3 * many
+        let to = p.first[i + 1].to_u64()
+        p.many(m, g, from, to - from) }
+    let had = p.n
+    for k in 0..side.KINDS {
+        let count = (rn[k + 1] - rn[k]).to_u64()
+        if count == 0 { continue }
+        // wires are kept as thick as a line on the screen
+        let wire = k == side.WIRE.to_u64() || k == side.WIREH.to_u64()
+        if wire { gl.Gl.uniform_4f(fat, c[0], c[1], c[2], -0.38 * 2.0 * f.half_fov / f.h.to_f32()) }
+        let g = p.road[k]
+        p.many(m, g, n + rn[k].to_u64(), count)
+        if wire { gl.Gl.uniform_4f(fat, c[0], c[1], c[2], 1.0) }
     }
+    if !shadow { p.by_road = [p.n[0] - had[0], p.n[1] - had[1]] }
 }

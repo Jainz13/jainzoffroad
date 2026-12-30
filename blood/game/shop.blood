@@ -1,0 +1,128 @@
+/// What the garage and the workshop sell, and the two invented car makers in words. The money is only the pay from jobs in the game.
+/// A page calls: `owned`, `price_of`, `buy_car` for vehicles; for part u (0..N) of vehicle `car`: `name`, `what`, `price`, `steps`, `level[car][u]`,
+/// `full`, `built_in`, `number(shop.fit(car), u)` for what it is now and `number(shop.next(car, u), u)` for what it would be, then `buy`.
+/// After buying a part put the vehicle together afresh with `fit`.
+namespace shop
+
+/// vehicles in the garage, parts, and levels of parts
+pub const N: u64 = 7
+pub const TYRES: u64 = 0
+pub const LIFT: u64 = 1
+pub const WINCH: u64 = 2
+pub const SNORKEL: u64 = 3
+pub const ENGINE: u64 = 4
+pub const TANK: u64 = 5
+pub const GUARD: u64 = 6
+const ID: [str; 7] = ["tyres", "lift", "winch", "snorkel", "engine", "tank", "guard"]
+const NAME: [str; 7] = ["Tyres", "Suspension", "Winch", "Snorkel", "Engine", "Fuel tank", "Underbody guard"]
+/// one name and one plain line for each level that can be bought; "" where there is no second one
+const KIND: [str; 14] = ["All-terrain tyres", "Mud tyres", "Raised suspension", "High suspension", "Strong winch", "Heavy winch", "Snorkel", "", "Tuned engine", "Turbo engine", "Long-range tank", "", "Underbody guard", ""]
+const WHAT: [str; 14] = ["More grip in mud, snow and sand", "Deep tread for the worst mud. Rolls a little heavier", "Longer springs lift the belly over ruts and rocks", "Even more room below. Leans more in fast bends", "Winds the rope faster, pulls harder and reaches further", "Winds twice as fast as the standard one, longest rope", "The engine breathes at roof height, for deep water", "",
+    "More pull at all engine speeds", "Much more pull for hills and trailers", "Half again as much fuel on board", "", "Steel plates halve the harm from rocks and hard landings", ""]
+const COST: [f32; 14] = [450.0, 1100.0, 500.0, 1000.0, 400.0, 900.0, 350.0, 0.0, 800.0, 1600.0, 300.0, 0.0, 400.0, 0.0]
+
+/// `base`: the vehicles as they leave the factory (spec.all()); `level[car][part]`: what is fitted.
+pub struct Shop { pub base: Vec<spec.Spec>, pub level: Vec<[i32; 7]>, own: Vec<bool> }
+pub fn Shop.new() -> Shop {
+    let all = spec.all()
+    let own = [first(s) for s in all]
+    let level: Vec<[i32; 7]> = Vec.filled(all.len(), [0; 7])
+    Shop { base: all, level, own }
+}
+/// the three vehicles everyone starts with, whatever a later version asks for them
+fn first(s: spec.Spec) -> bool { s.price <= 0 || s.id == "suv" || s.id == "pickup" || s.id == "mini" }
+pub fn steps(u: u64) -> i32 { if u == SNORKEL || u == TANK || u == GUARD { 1 } else { 2 } }
+/// Some vehicles have the part from the start.
+pub fn built_in(s: spec.Spec, u: u64) -> bool { u == SNORKEL && s.intake_y > 0.9 }
+pub fn Shop.owned(p: Shop, car: u64) -> bool { p.own[car] }
+pub fn Shop.price_of(p: Shop, car: u64) -> i32 { p.base[car].price }
+pub fn Shop.full(p: Shop, car: u64, u: u64) -> bool { built_in(p.base[car], u) || p.level[car][u] >= steps(u) }
+fn Shop.at(p: Shop, car: u64, u: u64) -> u64 { u * 2 + std.num.min(p.level[car][u], steps(u) - 1).to_u64() }
+/// Name of what is offered next, or of what is on the vehicle when there is nothing more to buy.
+pub fn Shop.name(p: Shop, car: u64, u: u64) -> str { if built_in(p.base[car], u) { NAME[u].clone() } else { KIND[p.at(car, u)].clone() } }
+pub fn Shop.what(p: Shop, car: u64, u: u64) -> str { if built_in(p.base[car], u) { "This vehicle came with one" } else { WHAT[p.at(car, u)].clone() } }
+/// Parts for a small car cost less than for a big one.
+pub fn Shop.price(p: Shop, car: u64, u: u64) -> i32 { std.f32.floor(COST[p.at(car, u)] * std.f32.max(0.7, std.f32.min(1.4, p.base[car].mass / 2200.0)) / 10.0 + 0.5).to_i32() * 10 }
+/// "4 of 11 parts": how many are fitted, how many there are.
+pub fn Shop.fitted(p: Shop, car: u64) -> i32 { let n = 0
+    for l in p.level[car] { n += l }
+    n }
+pub fn Shop.most(p: Shop, car: u64) -> i32 { let n = 0
+    for u in 0..N { if !built_in(p.base[car], u) { n += steps(u) } }
+    n }
+/// Takes the money and gives the part; false when there isn't enough (or it isn't the player's vehicle, or nothing is left to buy).
+pub fn Shop.buy(mut p: Shop, car: u64, u: u64, mut j: jobs.Jobs) -> bool {
+    if !p.own[car] || p.full(car, u) || !j.can(p.price(car, u)) { return false }
+    j.spend(p.price(car, u))
+    p.level[car][u] += 1
+    true
+}
+pub fn Shop.buy_car(mut p: Shop, car: u64, mut j: jobs.Jobs) -> bool {
+    if p.own[car] || !j.can(p.base[car].price) { return false }
+    j.spend(p.base[car].price)
+    p.own[car] = true
+    true
+}
+/// The vehicle as it stands now, and with one more step of a part. Fresh numbers; the shared ones stay as they were.
+pub fn Shop.fit(p: Shop, car: u64) -> spec.Spec { spec.fit(p.base[car].id, p.level[car]) }
+pub fn Shop.next(p: Shop, car: u64, u: u64) -> spec.Spec { let l = p.level[car]
+    if !p.full(car, u) { l[u] += 1 }
+    spec.fit(p.base[car].id, l) }
+pub fn pull(s: spec.Spec) -> f32 { let p: f32 = 0.0
+    for t in s.curve { p = std.f32.max(p, t) }
+    p }
+fn round(v: f32) -> i32 { std.f32.floor(v + 0.5).to_i32() }
+/// A number with one digit after the point.
+pub fn one(v: f32) -> str { let n = std.f64.floor(std.f64.abs(v.to_f64()) * 10.0 + 0.5).to_i64()
+    let sign = if v < 0.0 && n > 0 { "-" } else { "" }
+    "$sign${n / 10}.${n % 10}" }
+/// The number a part changes, in words.
+pub fn number(s: spec.Spec, u: u64) -> str {
+    match u {
+        0 => "Mud grip +${round(s.grip_mud * 100.0)}%"
+        1 => "Clearance ${round((s.r - s.hub_y + s.belly) * 100.0)} cm"
+        2 => "Rope ${round(s.rope)} m, winds ${one(s.winch_v)} m/s"
+        3 => "Air intake ${one(s.r - s.hub_y + s.intake_y)} m up"
+        4 => "${round(pull(s))} Nm"
+        5 => "${round(s.fuel_l)} litres"
+        _ => "Harm from below ${round(s.guard * 100.0)}%"
+    }
+}
+/// A save from an older version has none of these names: the first three vehicles, nothing fitted.
+pub fn Shop.load(mut p: Shop, l: Vec<str>) {
+    for i in 0..p.base.len() {
+        let id = p.base[i].id.clone()
+        p.own[i] = first(p.base[i]) || pairs.flag(l, "own.$id", false)
+        for u in 0..N { p.level[i][u] = std.num.max(0, std.num.min(steps(u), pairs.int(l, "part.$id.${ID[u]}", 0))) }
+    }
+}
+pub fn Shop.save(p: Shop, mut l: Vec<str>) {
+    for i in 0..p.base.len() {
+        let id = p.base[i].id.clone()
+        if p.own[i] { pairs.put(mut l, "own.$id", "true") }
+        for u in 0..N { if p.level[i][u] > 0 { pairs.put(mut l, "part.$id.${ID[u]}", "${p.level[i][u]}") } }
+    }
+}
+
+// ------------------------------------------------------------------ the makers in words
+/// 0 Joyota, calm, tough, a bit dull and proud of it; 1 Jitsubishi, eager, sporty, slightly too confident. spec.maker(id) says who made what.
+pub const MAKER: [str; 2] = ["Joyota", "Jitsubishi"]
+pub const SLOGAN: [str; 2] = ["Dull for decades. Still running.", "Confidence fitted as standard."]
+pub const HISTORY: [str; 2] = ["Joyota began with rice cookers. The first one still works, and nobody knows how to switch it off.", "Jitsubishi once came ninth in a rally with nine cars. The trophy cabinet is still being extended."]
+pub const COLOUR: [[f32; 4]; 2] = [[0.16, 0.33, 0.62, 1.0], [0.36, 0.62, 0.20, 1.0]]
+const BROKEN: [str; 6] = ["Head office says this can't happen", "It has only ever done this once", "The driver is still in shock", "The driver blames the finish line", "It was winning until then", "The driver calls it a pit stop"]
+const STUCK: [str; 6] = ["It could wait there for years", "The engine is fine. The mud won", "The driver has made tea", "The driver saw a short cut", "It looked much faster on the map", "The driver says it was on purpose"]
+/// Maker and vehicle, or the plain name of something nobody signs for.
+pub fn full(s: spec.Spec) -> str { let m = spec.maker(s.id)
+    if m < 0 { s.name.clone() } else { "${MAKER[m.to_u64()]} ${s.name}" } }
+/// A remark about a broken-down or stuck vehicle; the same number gives the same one, and now and then there is none.
+pub fn remark(id: str, broken: bool, n0: i32) -> str {
+    let m = spec.maker(id)
+    let n = (if n0 < 0 { -n0 } else { n0 }) % 4
+    if m < 0 || n == 3 { return "" }
+    let k = (m * 3 + n).to_u64()
+    if broken { ". ${BROKEN[k]}" } else { ". ${STUCK[k]}" }
+}
+const THANKS: [str; 6] = ["", "The driver asks you to tell nobody.", "", "The driver would like to blame the road.", "", "You are thanked with a warm boiled egg."]
+/// What the driver says when it is over.
+pub fn thanks(n: i32) -> str { THANKS[((if n < 0 { -n } else { n }) % 6).to_u64()].clone() }

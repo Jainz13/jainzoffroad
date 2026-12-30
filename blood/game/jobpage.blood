@@ -1,0 +1,155 @@
+/// The jobs page with its two tabs, everyday jobs and heavy missions, and how the straps hold.
+namespace jobpage
+
+/// Which tab is shown is part of the state; a job that runs has the page for itself.
+pub fn open(mut p: play.Play) {
+    let at = p.sim.cars[0].p
+    p.jobs.open_list(p.w.land, at[0], at[2])
+    p.state = if p.page.heavy && !p.jobs.has { pages.MISSIONS } else { pages.JOBS }
+    p.calm() }
+fn left(u: ui.Ui) -> f32 { u.w / 2.0 - 520.0 }
+
+pub fn draw(mut p: play.Play, mut u: ui.Ui) needs { gl.Gl } {
+    let x = left(u)
+    let wd: f32 = 1040.0
+    let has = p.jobs.has
+    u.cover(ui.INK, 0.66)
+    u.text("Jobs", x, 26.0, 60.0, -1, ui.WHITE, 1.0)
+    let mn = "${p.jobs.money()}   ${p.jobs.done} done"
+    u.text(mn, x + 142.0, 50.0, pages.fit(u, mn, 28.0, if has { 500.0 } else { 256.0 }), -1, ui.ICE, 1.0)
+    u.panel(x + wd - 190.0, 24.0, 190.0, 66.0, 22.0, if has { ui.AMBER } else { ui.INK }, 0.95)
+    u.text("Back", x + wd - 95.0, 36.0, 38.0, 0, if has { ui.INK } else { ui.WHITE }, 1.0)
+    if has { let j = p.jobs.job
+        u.panel(x, 116.0, wd, 190.0, 24.0, ui.INK, 0.82)
+        u.text(j.title, x + 30.0, 134.0, pages.fit(u, j.title, 46.0, wd - 220.0), -1, ui.WHITE, 1.0)
+        u.text(p.jobs.head(p.w.land), x + 30.0, 192.0, 30.0, -1, ui.ICE, 1.0)
+        u.text("${pages.dist(p.jobs.left)} to go", x + 30.0, 240.0, 30.0, -1, ui.AMBER, 1.0)
+        u.text("$$${j.pay}", x + wd - 30.0, 134.0, 46.0, 1, ui.AMBER, 1.0)
+        u.panel(x, 326.0, 240.0, 70.0, 22.0, ui.INK, 0.82)
+        u.text("Give up", x + 120.0, 340.0, 36.0, 0, ui.WHITE, 1.0)
+        return }
+    let heavy = p.state == pages.MISSIONS
+    tab(mut u, "Jobs", x + 410.0, 140.0, !heavy)
+    tab(mut u, "Heavy missions", x + 556.0, 270.0, heavy)
+    if heavy { missions_ui(mut p, mut u, x)
+        return }
+    for i in 0..p.jobs.offers.len() { let j = p.jobs.offers[i]
+        let y = 112.0 + i.to_f32() * 116.0
+        u.panel(x, y, wd, 104.0, 22.0, ui.INK, 0.82)
+        u.panel(x + 18.0, y + 26.0, 124.0, 52.0, 16.0, if j.kind == jobs.GOODS { ui.ICE } else { ui.AMBER }, 0.95)
+        u.text(match j.kind { 0 => "HAUL", 1 => "RESCUE", 2 => "TOW", _ => "FIND" }, x + 80.0, y + 36.0, 32.0, 0, ui.INK, 1.0)
+        u.text(j.title, x + 166.0, y + 16.0, pages.fit(u, j.title, 38.0, wd - 330.0), -1, ui.WHITE, 1.0)
+        u.text(j.text, x + 166.0, y + 62.0, pages.fit(u, j.text, 26.0, wd - 300.0), -1, ui.ICE, 0.95)
+        u.text("$$${j.pay}", x + wd - 28.0, y + 16.0, 40.0, 1, ui.AMBER, 1.0)
+        u.text(pages.dist(j.dist), x + wd - 28.0, y + 62.0, 26.0, 1, ui.WHITE, 0.85) }
+}
+fn tab(mut u: ui.Ui, s: str, x: f32, w: f32, sel: bool) needs { gl.Gl } { u.panel(x, 24.0, w, 66.0, 22.0, if sel { ui.AMBER } else { ui.INK }, 0.95)
+    u.text(s, x + w / 2.0, 40.0, 32.0, 0, if sel { ui.INK } else { ui.WHITE }, 1.0) }
+fn cx(i: u64) -> f32 { (i % 2).to_f32() * 262.0 }
+fn cy(i: u64) -> f32 { 112.0 + (i / 2).to_f32() * 85.0 }
+fn dots(mut u: ui.Ui, x: f32, y: f32, n: i32, c: [f32; 4], c0: [f32; 4], a: f32) needs { gl.Gl } {
+    for k in 0..5 { let on = k.to_i32() < n
+        u.icon("dot", x + k.to_f32() * 21.0, y, 16.0, 16.0, if on { c } else { c0 }, if on { a } else { 0.22 * a }) } }
+fn missions_ui(mut p: play.Play, mut u: ui.Ui, x: f32) needs { gl.Gl } {
+    let pick = p.page.pick
+    let k = pick.to_u64()
+    let free = p.jobs.free
+    let two = missions.two(mut p.jobs, p.w.land, k)
+    let ways: [f32; 2] = [missions.way(mut p.jobs, p.w.land, k, false), missions.way(mut p.jobs, p.w.land, k, true)]
+    let b = p.jobs.big
+    for i in 0..missions.COUNT { let open = b.open(i, free)
+        let sel = i == k
+        let done = b.is_done(i)
+        let (a0, y) = (x + cx(i), cy(i))
+        u.panel(a0, y, 254.0, 77.0, 18.0, ui.INK, 0.82)
+        if sel { u.panel(a0, y, 254.0, 77.0, 18.0, ui.AMBER, 0.95) }
+        let c = if sel { ui.INK } else { ui.WHITE }
+        let a: f32 = if open { 1.0 } else { 0.45 }
+        let t = missions.TITLE[i]
+        u.text(t, a0 + 16.0, y + 9.0, pages.fit(u, t, 26.0, 222.0), -1, c, a)
+        u.text(missions.tons(i), a0 + 16.0, y + 42.0, 24.0, -1, if sel { ui.INK } else { ui.ICE }, a)
+        dots(mut u, a0 + 104.0, y + 47.0, missions.level(i), if sel { ui.INK } else { ui.AMBER }, if sel { ui.INK } else { ui.WHITE }, a)
+        if done { u.text("Done", a0 + 238.0, y + 42.0, 24.0, 1, if sel { ui.INK } else { ui.GREEN }, 1.0) } else if !open { u.text("Locked", a0 + 238.0, y + 42.0, 24.0, 1, c, 0.7) } }
+    let rx = x + 532.0
+    let rw: f32 = 508.0
+    let title = missions.TITLE[k]
+    u.panel(rx, 112.0, rw, 587.0, 24.0, ui.INK, 0.86)
+    u.text(title, rx + 26.0, 126.0, pages.fit(u, title, 40.0, rw - 52.0), -1, ui.WHITE, 1.0)
+    u.text("${missions.FROM[k]} to ${missions.TO[k]}", rx + 26.0, 176.0, 27.0, -1, ui.ICE, 1.0)
+    let _ = pages.wrap(mut u, missions.TEXT[k], rx + 26.0, 220.0, 24.0, rw - 52.0, 31.0, ui.WHITE, 0.95)
+    for i in 0..4 { let y = 340.0 + i.to_f32() * 43.0
+        u.text(match i { 0 => "Load", 1 => "Difficulty", 2 => "Best with", _ => "Good to know" }, rx + 26.0, y, 25.0, -1, ui.WHITE, 0.7)
+        if i == 1 { dots(mut u, rx + 196.0, y + 6.0, missions.level(k), ui.AMBER, ui.WHITE, 1.0)
+            continue }
+        let t = match i { 0 => "${missions.tons(k)}${if missions.LOW[k] { " on a low-loader" } else { " on a heavy trailer" }}", 2 => missions.CAR[k].clone(), _ => missions.ADVICE[k].clone() }
+        u.text(t, rx + 196.0, y, pages.fit(u, t, 25.0, rw - 222.0), -1, ui.WHITE, 1.0) }
+    if !b.open(k, free) { let n = b.need(k)
+        u.text("Finish ${if n <= 1 { "one more mission" } else { "$n more missions" }} to open this one", rx + rw / 2.0, 590.0, 26.0, 0, ui.AMBER, 1.0)
+        return }
+    for i in 0..(if two { 2u64 } else { 1u64 }) { let bw = if two { 222.0 } else { rw - 52.0 }
+        let bx = rx + 26.0 + i.to_f32() * 234.0
+        let by: f32 = 540.0
+        u.panel(bx, by, bw, 140.0, 22.0, if i == 0 { ui.AMBER } else { ui.ICE }, 1.0)
+        u.text(if !two { "Take it" } else if i == 0 { "Long and good" } else { "Short and rough" }, bx + bw / 2.0, by + 14.0, if two { 28.0 } else { 38.0 }, 0, ui.INK, 1.0)
+        u.text("${shop.one(ways[i] / 1000.0)} km", bx + bw / 2.0, by + (if two { 50.0 } else { 62.0 }), 26.0, 0, ui.INK, 1.0)
+        u.text("$$${missions.pay(k, i == 1)}", bx + bw / 2.0, by + (if two { 86.0 } else { 94.0 }), 36.0, 0, ui.INK, 1.0) }
+}
+
+pub fn tap(mut p: play.Play, u: ui.Ui, x: f32, y: f32) {
+    let x0 = left(u)
+    if p.hands.focus.hit(x, y, x0 + 840.0, 14.0, 210.0, 86.0) { p.state = play.DRIVE
+        p.calm()
+        return }
+    if p.jobs.has { if p.hands.focus.hit(x, y, x0, 316.0, 250.0, 90.0) { p.jobs.drop(mut p.sim)
+            pages.save(mut p)
+            open(mut p) }
+        return }
+    if p.hands.focus.hit(x, y, x0 + 410.0, 18.0, 140.0, 78.0) { p.page.heavy = false
+        p.state = pages.JOBS
+        return }
+    if p.hands.focus.hit(x, y, x0 + 556.0, 18.0, 270.0, 78.0) { p.page.heavy = true
+        p.state = pages.MISSIONS
+        return }
+    if p.state == pages.MISSIONS { mission_tap(mut p, x, y, x0)
+        return }
+    for i in 0..p.jobs.offers.len() { if p.hands.focus.hit(x, y, x0, 112.0 + i.to_f32() * 116.0, 1040.0, 108.0) {
+        p.jobs.take_offer(mut p.sim, p.w.land, i)
+        begun(mut p)
+        return } }
+}
+/// The job is on: straight to the road, what to do is said there.
+fn begun(mut p: play.Play) { p.tell_job()
+    p.page.head_key = -1
+    p.state = play.DRIVE
+    p.calm()
+    pages.save(mut p) }
+fn mission_tap(mut p: play.Play, x: f32, y: f32, x0: f32) {
+    for i in 0..missions.COUNT { if p.hands.focus.hit(x, y, x0 + cx(i), cy(i), 254.0, 80.0) { p.page.pick = i.to_i32()
+        return } }
+    let k = p.page.pick.to_u64()
+    if !p.jobs.big.open(k, p.jobs.free) { return }
+    let two = missions.two(mut p.jobs, p.w.land, k)
+    for i in 0..(if two { 2u64 } else { 1u64 }) { if p.hands.focus.hit(x, y, x0 + 558.0 + i.to_f32() * 234.0, 536.0, if two { 222.0 } else { 456.0 }, 148.0) {
+        let j = missions.make(mut p.jobs, p.w.land, k, i == 1)
+        p.jobs.take(mut p.sim, p.w.land, move j)
+        // no question, no detour: the way is on the small map at once
+        if p.map.waypoint() { p.map.clear() }
+        begun(mut p)
+        return } }
+}
+/// How the straps are holding, at the right under the buttons.
+pub fn hud(p: play.Play, mut u: ui.Ui) needs { gl.Gl } {
+    let j = p.jobs
+    if !j.has || j.job.mission < 0 || j.stage != 1 || j.trailer < 0 { return }
+    let (x, y) = (p.r - 236.0, 96.0f32)
+    let off = j.big.fallen
+    let c = if off || j.big.straps < 0.35 { ui.RED } else if j.big.straps < 0.7 { ui.AMBER } else { ui.GREEN }
+    u.panel(x, y, 236.0, 74.0, 18.0, ui.INK, 0.5)
+    u.text(if off { "Load is off" } else { "Straps" }, x + 16.0, y + 8.0, 23.0, -1, if off { ui.RED } else { ui.WHITE }, 1.0)
+    u.text("Load ${std.f32.floor(missions.care(j) * 100.0 + 0.5).to_i32()}%", x + 220.0, y + 8.0, 23.0, 1, ui.WHITE, 0.9)
+    u.rect(x + 16.0, y + 40.0, 204.0, 7.0, ui.WHITE, 0.18)
+    u.rect(x + 16.0, y + 40.0, if off { 0.0 } else { 204.0 * j.big.straps }, 7.0, c, 1.0)
+    let s = std.f32.min(1.0, j.big.strain)
+    u.rect(x + 16.0, y + 55.0, 204.0, 5.0, ui.WHITE, 0.18)
+    u.rect(x + 16.0, y + 55.0, 204.0 * s, 5.0, if s > 0.9 { ui.RED } else if s > 0.62 { ui.AMBER } else { ui.ICE }, 1.0)
+}

@@ -1,0 +1,23 @@
+/// Lines of `name=value`, as saves are kept. The names are those of the Java version's preferences.
+namespace pairs
+
+/// Adds a value, or changes the one there is.
+pub fn put(mut l: Vec<str>, name: str, value: str) {
+    let head = "$name="
+    for i in 0..l.len() { if l[i].starts_with(head) { l[i] = "$name=$value"
+            return } }
+    l.push("$name=$value")
+}
+/// The value, or what `other` says when there is none.
+pub fn get(l: Vec<str>, name: str, other: str) -> str {
+    for s in l { if s.len() > name.len() && s.starts_with(name) && s.byte(name.len()) == '=' { return s[name.len() + 1..s.len()].clone() } }
+    other.clone()
+}
+pub fn whole(l: Vec<str>, name: str, other: i64) -> i64 { let t = get(l, name, "")
+    std.num.parse_i64(t) ?? other }
+pub fn int(l: Vec<str>, name: str, other: i32) -> i32 { std.num.clamp(whole(l, name, other.to_i64()), -2147483648, 2147483647).to_i32() }
+pub fn num(l: Vec<str>, name: str, other: f32) -> f32 { let t = get(l, name, "")
+    if t.len() == 0 { return other }
+    (std.num.parse_f64(t) ?? other.to_f64()).to_f32() }
+pub fn flag(l: Vec<str>, name: str, other: bool) -> bool { let t = get(l, name, "")
+    if t == "true" { true } else if t == "false" { false } else { other } }

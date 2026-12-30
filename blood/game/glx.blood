@@ -24,7 +24,8 @@ pub fn calm() needs { gl.Gl } {
 // ---------------------------------------------------------------- programs
 
 /// A program and where its inputs are. Ask with a name; a name the shader never reads is skipped.
-pub struct Prog { pub id: u32, pub name: str, vs: u32, fs: u32, at: Map<str, i32>, ready: bool }
+/// `cells` holds the places of all rows one after the other; `rows` says where a row begins and how long it is.
+pub struct Prog { pub id: u32, pub name: str, vs: u32, fs: u32, at: Map<str, i32>, rows: Map<str, [u64; 2]>, cells: Vec<i32>, ready: bool }
 
 /// Textures of different kinds may never share a slot, even ones a program declares and does not
 /// read: phones refuse to draw then. Every picture the shaders know has its place here.
@@ -62,7 +63,7 @@ pub fn Prog.new(pack: sys.Pack, name: str, vert: str, frag: str, common: bool, d
     gl.Gl.attach_shader(id, vs)
     gl.Gl.attach_shader(id, fs)
     gl.Gl.link_program(id)
-    Prog { id, name: name.clone(), vs, fs, at: Map.new(), ready: false }
+    Prog { id, name: name.clone(), vs, fs, at: Map.new(), rows: Map.new(), cells: [], ready: false }
 }
 
 priv fn words(b: [u8], n: i32) -> str { std.text.from_utf8_slice(b[0..std.num.min(std.num.max(n, 0).to_u64(), b.len())]) ?? "?" }
@@ -96,10 +97,14 @@ pub fn Prog.check(mut p: Prog) needs { gl.Gl } fails { sys.Stop } {
         let name = words(text, n)
         if name.ends_with("[0]") {
             let stem = name[0..name.len() - 3].clone()
-            p.at.insert(stem.clone(), find(p.id, name))
+            let from = p.cells.len()
             for k in 0..size { let one = "$stem[$k]"
                 let l = find(p.id, one)
+                p.cells.push(l)
                 p.at.insert(move one, l) }
+            p.rows.insert(stem.clone(), [from, p.cells.len() - from])
+            let l = find(p.id, name)
+            p.at.insert(move stem, l)
         } else { let l = find(p.id, name)
             p.at.insert(move name, l) }
     }
@@ -152,10 +157,12 @@ pub fn Prog.m(p: Prog, name: str, a: m4.Mat) needs { gl.Gl } { let l = p.loc(nam
 /// A row of values, one at a time: a phone may drop the ones a shader never reads, and then
 /// refuses the whole row.
 pub fn Prog.row3(p: Prog, name: str, a: [f32]) needs { gl.Gl } {
-    for i in 0..a.len() / 3 { p.f3("$name[$i]", a[i * 3], a[i * 3 + 1], a[i * 3 + 2]) }
+    if p.rows.get_view_str(name) is .Some(r) { for i in 0..std.num.min(r[1], a.len() / 3) { let l = p.cells[r[0] + i]
+        if l >= 0 { gl.Gl.uniform_3f(l, a[i * 3], a[i * 3 + 1], a[i * 3 + 2]) } } }
 }
 pub fn Prog.row4(p: Prog, name: str, a: [f32]) needs { gl.Gl } {
-    for i in 0..a.len() / 4 { p.f4("$name[$i]", a[i * 4], a[i * 4 + 1], a[i * 4 + 2], a[i * 4 + 3]) }
+    if p.rows.get_view_str(name) is .Some(r) { for i in 0..std.num.min(r[1], a.len() / 4) { let l = p.cells[r[0] + i]
+        if l >= 0 { gl.Gl.uniform_4f(l, a[i * 4], a[i * 4 + 1], a[i * 4 + 2], a[i * 4 + 3]) } } }
 }
 pub fn Prog.tex_of(p: Prog, name: str, unit: u32, target: u32, id: u32) needs { gl.Gl } {
     let l = p.loc(name)

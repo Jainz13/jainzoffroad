@@ -131,6 +131,18 @@ pub struct Rnd { priv s: u64 }
     (r.s >> 24).to_f32() / 16777216.0
 }
 
+/// nextInt(n)
+@overflow(wrap) pub fn Rnd.int(mut r: Rnd, n: u64) -> u64 {
+    while true {
+        r.s = (r.s * 0x5DEECE66D + 0xB) & 0xFFFFFFFFFFFF
+        let u = r.s >> 17
+        if n & (n - 1) == 0 { return (n * u) >> 31 }
+        let v = u % n
+        if u - v + (n - 1) < 2147483648 { return v }
+    }
+    0
+}
+
 // ------------------------------------------------------------------ reading the file
 priv fn grid16(b: [u8], from: u64, n: u64) -> Vec<u16> {
     let o: Vec<u16> = Vec.filled(n * n, 0)
