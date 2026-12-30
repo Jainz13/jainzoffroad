@@ -51,6 +51,8 @@ pub struct Scene {
 pub struct View {
     /// milliseconds of the last picture spent choosing what to draw
     pub choose: f32
+    /// milliseconds of the last picture by part: 0 new land, 1 fine ground and tread, 2 choosing plants, 3 shadows, 4 mirror, 5 scene, 6 rest
+    pub parts: [f32; 8]
     pub q: Quality, pub draws: i32, pub tris: i32
     /// less than 1 when the graphics can't keep up
     pub dyn_scale: f32
@@ -123,7 +125,7 @@ pub fn View.new(pack: sys.Pack, w: world.World, q: Quality, log: i32) -> View ne
     let props = props.Props.new(pack, cars.shapes)?
     props.check()?
     let signs = signs.Signs.new(pack, log)?
-    let v = View { q, choose: 0.0, draws: 0, tris: 0, dyn_scale: 1.0, hdr, small, sky, cube, dep, flake, flake_ok, ground, cars, flora, post: move after, air, props, signs, noise, branch, cube_tex: 0, vao: glx.gen_vao(), quad, flake_vao, env: [], sh: [0.0; 27]
+    let v = View { q, choose: 0.0, parts: [0.0; 8], draws: 0, tris: 0, dyn_scale: 1.0, hdr, small, sky, cube, dep, flake, flake_ok, ground, cars, flora, post: move after, air, props, signs, noise, branch, cube_tex: 0, vao: glx.gen_vao(), quad, flake_vao, env: [], sh: [0.0; 27]
         sh0: shade(q.shadow), sh1: shade(q.shadow), spare: shade(q.shadow), refl: glx.Target.none(), f: empty(q), made: 0, out: [0, 0], pvp: m4.id(), has_pvp: false
         far_step: 0, far_now: true, far_x: 0.0, far_z: 0.0, s1x: 1000000000.0, s1z: 0.0, s1age: 0, svp_b: m4.id() }
     trouble(log, "set-up")
@@ -296,27 +298,32 @@ pub fn View.draw(mut v: View, mut w: world.World, cars: [veh.Vehicle], sc: Scene
     v.look(w, cars, sc)
     v.choose = (std.perf.now_ns() - t0).to_f32() / 1000000.0
     // land and ruts that are new
+    let lap = std.perf.now_ns()
     for b in w.fresh { v.ground.block(b)
         v.s1age = 1000 }
     w.fresh.clear()
     for c in w.changed { v.ground.changed((c & 0xffff).to_i32(), (c >> 16).to_i32()) }
     w.changed.clear()
+    v.lap(0, mut lap)
     let fx = if v.f.own { v.f.body.m[12] } else { sc.cam.at[0] }
     let fz = if v.f.own { v.f.body.m[14] } else { sc.cam.at[2] }
     v.ground.fine_centre(fx, fz)
-    v.ground.flush_fine(mut w, if v.made < 3 { 1024 } else { 64 }, if v.made < 3 { 1024 } else { 1 })
+    v.ground.flush_fine(mut w, if v.made < 3 { 1024 } else { 64 }, v.made < 3)
     v.ground.lug_centre(fx, fz)
     if sc.own >= 0 { v.ground.tread(cars[sc.own.to_u64()]) }
     v.ground.flush_lug()
     v.f.fine_p = [v.ground.fine_x(), v.ground.fine_z(), 58.0, 1.0 / 1024.0]
     for i in 0..std.num.min(16, cars.len()) { v.f.sizes[i] = [cars[i].s.z_back, cars[i].s.length, cars[i].s.width] }
-    let t1 = std.perf.now_ns()
+    v.lap(1, mut lap)
     v.flora.gather(mut w, v.f)
-    v.choose += (std.perf.now_ns() - t1).to_f32() / 1000000.0
+    v.lap(2, mut lap)
+    v.choose += v.parts[2]
     v.shadows(w, cars, sc)
+    v.lap(3, mut lap)
     gl.Gl.disable(gl.BLEND)
     gl.Gl.enable(gl.DEPTH_TEST)
     let refl: u32 = if v.mirror(w, cars, sc) { v.refl.color } else { 0 }
+    v.lap(4, mut lap)
     // the scene
     v.post.scene().bind()
     gl.Gl.depth_mask(true)
@@ -339,15 +346,21 @@ pub fn View.draw(mut v: View, mut w: world.World, cars: [veh.Vehicle], sc: Scene
     gl.Gl.disable(gl.BLEND)
     gl.Gl.disable(gl.CULL_FACE)
     gl.Gl.bind_vertex_array(v.vao)
+    v.lap(5, mut lap)
     v.post.finish(v.f, w, sc, if v.has_pvp { .Some(v.pvp) } else { .None }, out_w, out_h)
     v.pvp = v.f.vp
     v.has_pvp = true
     gl.Gl.depth_mask(true)
     gl.Gl.bind_vertex_array(0)
     gl.Gl.active_texture(gl.TEXTURE0)
+    v.lap(6, mut lap)
     v.draws = v.ground.n[0] + v.cars.n[0] + v.flora.draws + v.air.draws + v.props.n[0] + words[0]
     v.tris = v.ground.n[1] + v.cars.n[1] + v.flora.tris + v.props.n[1] + words[1]
 }
+
+priv fn View.lap(mut v: View, i: u64, mut from: u64) { let t = std.perf.now_ns()
+    v.parts[i] = (t - from).to_f32() / 1000000.0
+    from = t }
 
 /// Where the camera is and what it sees, lamps, fog: fills the frame.
 priv fn View.look(mut v: View, w: world.World, cars: [veh.Vehicle], sc: Scene) {

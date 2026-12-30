@@ -1,0 +1,69 @@
+/// For ../check/smooth.py and ../check/looks.py: puts the car where it is wanted, as the Java version's Shot does, and moves it along a road at a steady speed.
+namespace rideprobe
+
+/// A setting: 0 picture 0..2, 1 hour, 2 weather, 3 camera, 4 car, 5 frames 0..2, 6 the camera turned aside (degrees), 7 a load on the bed, 8 contact shadows, 9 gas
+@export("Java_com_jainz_blood_Native_testSet")
+pub fn set(env: u64, cls: u64, game: u64, what: i32, v: i32) { let _ = env ^ cls
+    let _ = std.hot.try_with_box_mut<app.Game, bool>(game) { mut g => for p in mut g.play {
+            match what {
+                0 => { p.set.qual = v
+                    p.changed = true }
+                1 => { p.set.tod = v
+                    p.sky(true) }
+                2 => { p.set.weather = v
+                    p.sky(true) }
+                3 => { p.set.cam = v }
+                4 => { p.set.car = v
+                    let s = spec.all()
+                    p.sim.cars[0] = veh.Vehicle.new(s[v.to_u64()].clone()) }
+                5 => { p.set.pick = v
+                    p.changed = true }
+                6 => { p.off_yaw = v.to_f32() / 57.29578
+                    p.off_idle = 0.0 }
+                7 => { p.jobs.load_on = if v == 0 { "" } else { "crates" } }
+                8 => { p.set.contact = v != 0 }
+                _ => { p.gas_t = v.to_f32() / 100.0 }
+            } }
+        true } }
+/// Off to a place; the land is made first. Then `testPut` puts the car down there.
+@export("Java_com_jainz_blood_Native_testGo")
+pub fn go(env: u64, cls: u64, game: u64, x: f32, z: f32) { let _ = env ^ cls
+    let _ = std.hot.try_with_box_mut<app.Game, bool>(game) { mut g => for p in mut g.play { pages.travel(mut p, x, z, 0.0, "", pages.DROP, 0) }
+        true } }
+@export("Java_com_jainz_blood_Native_testPut")
+pub fn put(env: u64, cls: u64, game: u64, x: f32, z: f32, yaw: f32) { let _ = env ^ cls
+    let _ = std.hot.try_with_box_mut<app.Game, bool>(game) { mut g => for p in mut g.play { down(mut p, x, z, yaw)
+            p.cam_init = false
+            p.msg_t = 0.0 }
+        true } }
+fn down(mut p: play.Play, x: f32, z: f32, yaw: f32) { p.sim.cars[0].place(mut p.w, x, z, yaw) }
+/// The car so many metres along a road, at this speed (m/s). Gives how long the road is, or -1.
+@export("Java_com_jainz_blood_Native_testRide")
+pub fn ride(env: u64, cls: u64, game: u64, road: i32, along: f32, speed: f32) -> f32 { let _ = env ^ cls
+    std.hot.try_with_box_mut<app.Game, f32>(game) { mut g => let all: f32 = -1.0
+        for p in mut g.play { let r = road.to_u64()
+            let n = p.w.land.run[r].len()
+            all = p.w.land.run[r][n - 1]
+            let k: u64 = 0
+            while k + 2 < n && p.w.land.run[r][k + 1] < along { k += 1 }
+            let (ax, az) = (p.w.land.roads[r][k * 3], p.w.land.roads[r][k * 3 + 1])
+            let (bx, bz) = (p.w.land.roads[r][k * 3 + 3], p.w.land.roads[r][k * 3 + 4])
+            let t = (along - p.w.land.run[r][k]) / std.f32.max(0.01, p.w.land.run[r][k + 1] - p.w.land.run[r][k])
+            down(mut p, ax + (bx - ax) * t, az + (bz - az) * t, std.f32.atan2(bx - ax, bz - az))
+            for i in 0u64..3 { p.sim.cars[0].v[i] = p.sim.cars[0].m[6 + i] * speed }
+            let w = speed / p.sim.cars[0].s.r
+            for i in 0u64..4 { p.sim.cars[0].spin[i] = w } }
+        all } ?? -1.0 }
+/// Milliseconds of the last picture by part, see `view.View.parts`; pieces of memory asked for so far (8).
+@export("Java_com_jainz_blood_Native_testPart")
+pub fn part(env: u64, cls: u64, game: u64, i: i32) -> f64 { let _ = env ^ cls
+    if i == 8 { return std.perf.heap_allocs().to_f64() }
+    std.hot.try_with_box<app.Game, f64>(game) { g => if g.view.len() == 0 { 0.0 } else { g.view[0].parts[i.to_u64()].to_f64() } } ?? 0.0 }
+/// What a road is: 0 its kind, 1 x and 2 z of its middle.
+@export("Java_com_jainz_blood_Native_testRoad")
+pub fn road(env: u64, cls: u64, game: u64, r: i32, what: i32) -> f32 { let _ = env ^ cls
+    std.hot.try_with_box<app.Game, f32>(game) { g => for p in g.play { let i = r.to_u64()
+            if i >= p.w.land.roads.len() { return -1.0 }
+            let m = p.w.land.run[i].len() / 2 * 3
+            return if what == 0 { p.w.land.road_kind[i].to_f32() } else { p.w.land.roads[i][m + what.to_u64() - 1] } }
+        -1.0 } ?? -1.0 }

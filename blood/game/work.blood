@@ -6,42 +6,58 @@ namespace work
 pub struct Mail {
     /// (bx, bz, kind), nearest first, as `World.wanted` gives them; kind 0 ground, 1 plants and rocks
     jobs: Vec<(i32, i32, i32)>
+    /// what a thread is making just now
+    busy: Vec<(i32, i32, i32)>
     blocks: Vec<land.Block>, scatters: Vec<land.Scatter>
-    /// the second thread has its copy of the island
-    ready: bool
+    /// fine pieces to be made, and made
+    tiles: Vec<world.TileJob>, tiled: Vec<world.TileJob>
 }
-pub fn mail() -> u64 { match std.hot.try_box_new_shared(Mail { jobs: [], blocks: [], scatters: [], ready: false }) { .Ok(h) => h, .Err(_) => 0 } }
+pub fn mail() -> u64 { match std.hot.try_box_new_shared(Mail { jobs: [], busy: [], blocks: [], scatters: [], tiles: [], tiled: [] }) { .Ok(h) => h, .Err(_) => 0 } }
 
-/// What the second thread keeps for itself.
-pub struct Worker { log: i32, mail: u64, land: land.Land, block: Vec<land.Block>, scatter: Vec<land.Scatter> }
+/// What a thread that makes land keeps for itself. There may be several, each with its copy of the island.
+pub struct Worker { log: i32, mail: u64, land: land.Land, block: Vec<land.Block>, scatter: Vec<land.Scatter>, tile: Vec<world.TileJob> }
 
 pub fn island(pack: sys.Pack) -> land.Land needs { sys.C } fails { sys.Stop } { land.Land.load(pack.read("world.bin")?, pack.read("rocks.bin")?)? }
 
-pub fn Worker.new(pack: sys.Pack, mail: u64, log: i32) -> Worker needs { sys.C } fails { sys.Stop } { Worker { log, mail, land: island(pack)?, block: [], scatter: [] } }
+pub fn Worker.new(pack: sys.Pack, mail: u64, log: i32) -> Worker needs { sys.C } fails { sys.Stop } { Worker { log, mail, land: island(pack)?, block: [], scatter: [], tile: [] } }
 
 /// One piece of land. 1 there was something to do, 0 nothing or the mail was in use.
 pub fn Worker.step(mut k: Worker) -> i32 {
     // hand over what was made before; with it still here nothing new is begun
-    if k.block.len() + k.scatter.len() == 0 {
-        let job: Option<(i32, i32, i32)> = std.hot.try_with_box_mut<Mail, Option<(i32, i32, i32)>>(k.mail) { mut m => m.ready = true
-            if m.jobs.len() > 0 { .Some(m.jobs[0]) } else { .None } } ?? .None
-        let .Some(j) = job else { return 0 }
-        if j.2 == 0 { k.block.push(k.land.make(j.0, j.1)) } else { k.scatter.push(k.land.grow(j.0, j.1)) }
+    if k.block.len() + k.scatter.len() + k.tile.len() == 0 {
+        let j: (i32, i32, i32) = (0, 0, -1)
+        match std.hot.try_box_claim<Mail>(k.mail) {
+            .Claimed(m) => {
+                // fine pieces first: they are close to the car and quickly made
+                if m.tiles.len() > 0 { match try m.tiles.remove(0) { .Ok(t) => k.tile.push(t), .Err(_) => {} } }
+                else if m.jobs.len() > 0 { j = m.jobs[0]
+                    let _ = try m.jobs.remove(0)
+                    m.busy.push(j) }
+                std.hot.box_put(k.mail, m)
+            }
+            _ => { return 0 }
+        }
+        if k.tile.len() > 0 { let at = k.tile[0].k
+            let det = std.mem.take(mut k.tile[0].det)
+            world.bumps(k.land, k.tile[0].soil, at & 511, at >> 9, mut det)
+            k.tile[0].det = det }
+        else if j.2 == 0 { k.block.push(k.land.make(j.0, j.1)) }
+        else if j.2 == 1 { k.scatter.push(k.land.grow(j.0, j.1)) }
+        else { return 0 }
     }
-    let b = std.mem.take(mut k.block)
-    let s = std.mem.take(mut k.scatter)
     match std.hot.try_box_claim<Mail>(k.mail) {
         .Claimed(m) => {
-            for x in move b { done(mut m.jobs, 0, x.bx, x.bz)
+            let b = std.mem.take(mut k.block)
+            let s = std.mem.take(mut k.scatter)
+            for x in move b { done(mut m.busy, 0, x.bx, x.bz)
                 m.blocks.push(x) }
-            for x in move s { done(mut m.jobs, 1, x.bx, x.bz)
+            for x in move s { done(mut m.busy, 1, x.bx, x.bz)
                 m.scatters.push(x) }
+            match try k.tile.pop() { .Ok(t) => m.tiled.push(t), .Err(_) => {} }
             std.hot.box_put(k.mail, m)
             1
         }
-        _ => { k.block = b
-            k.scatter = s
-            0 }
+        _ => 0
     }
 }
 priv fn done(mut jobs: Vec<(i32, i32, i32)>, kind: i32, x: i32, z: i32) {
@@ -54,21 +70,23 @@ priv fn done(mut jobs: Vec<(i32, i32, i32)>, kind: i32, x: i32, z: i32) {
 pub fn trade(mail: u64, mut w: world.World, max: u64) -> i32 {
     match std.hot.try_box_claim<Mail>(mail) {
         .Claimed(m) => {
-            let blocks = std.mem.take(mut m.blocks)
-            let scatters = std.mem.take(mut m.scatters)
             let n: u64 = 0
-            for b in move blocks { if n < max { n += 1
-                w.put_block(b) } else { m.blocks.push(b) } }
-            for s in move scatters { if n < max * 3 { n += 1
-                w.put_scatter(s) } else { m.scatters.push(s) } }
+            while n < max && m.blocks.len() > 0 { n += 1
+                match try m.blocks.remove(0) { .Ok(b) => w.put_block(b), .Err(_) => {} } }
+            while n < max && m.scatters.len() > 0 { n += 1
+                match try m.scatters.remove(0) { .Ok(s) => w.put_scatter(s), .Err(_) => {} } }
+            while m.tiled.len() > 0 { match try m.tiled.pop() { .Ok(t) => w.put_tile(t), .Err(_) => {} } }
+            while w.tile_jobs.len() > 0 { match try w.tile_jobs.pop() { .Ok(t) => m.tiles.push(t), .Err(_) => {} } }
             m.jobs = w.wanted()
-            // what is made but not taken yet needn't be made again
+            // what is being made, or made but not taken yet, needn't be made again
             let (more, extra) = (m.blocks.len(), m.scatters.len())
             for i in 0..more { let (x, z) = (m.blocks[i].bx, m.blocks[i].bz)
                 done(mut m.jobs, 0, x, z) }
             for i in 0..extra { let (x, z) = (m.scatters[i].bx, m.scatters[i].bz)
                 done(mut m.jobs, 1, x, z) }
-            let left = (m.jobs.len() + more + extra).to_i32()
+            for i in 0..m.busy.len() { let b = m.busy[i]
+                done(mut m.jobs, b.2, b.0, b.1) }
+            let left = (m.jobs.len() + m.busy.len() + more + extra).to_i32()
             std.hot.box_put(mail, m)
             left
         }
