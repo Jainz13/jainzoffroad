@@ -9,6 +9,7 @@ aapt package -f -m -M android/AndroidManifest.xml -S android/res -I "$CJAR" -F "
 javac -nowarn -source 8 -target 8 -bootclasspath "$CJAR:$PLAT" -d "$OUT/cls" $(find android/src -name '*.java') > "$OUT/javac.txt" 2>&1 || { grep -A3 "error:" "$OUT/javac.txt"; echo "STOP: the shell does not compile"; exit 1; }
 /usr/bin/dalvik-exchange --dex --min-sdk-version=26 --output="$OUT/apk/classes.dex" "$OUT/cls"
 if dexdump -d "$OUT/apk/classes.dex" 2>/dev/null | grep -q invoke-custom; then echo "STOP: the shell holds code Android can't run"; exit 1; fi
+check/names.sh "$OUT/apk/classes.dex" "$OUT/apk/lib/arm64-v8a/liboffroad.so" || exit 1
 (cd "$OUT/apk" && zip -q -r ../u.apk classes.dex lib)
 # kept as it is, not squeezed: the game reads it straight out of the APK
 python3 tools/pack.py ../assets "$OUT/apk/assets/data.pack"; (cd "$OUT/apk" && zip -q -0 ../u.apk assets/data.pack)

@@ -45,7 +45,7 @@ pub extern service In {
 pub fn why(what: str) needs { In, sys.C } {
     if In.broke() == 0 { return }
     let text = In.reason()
-    let _ = sys.C.write(2, std.bytes.of_str("STOP: in $what, "), 10 + what.len())
+    let _ = sys.C.write(2, std.bytes.of_str("STOP: in $what, "), 11 + what.len())
     if text != 0 { let _ = In.put(2, text, In.length(text)) }
     let _ = sys.C.write(2, std.bytes.of_str("\n"), 1)
 }
