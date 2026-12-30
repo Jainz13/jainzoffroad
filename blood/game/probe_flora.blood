@@ -1,5 +1,5 @@
 /// Checks of single parts from outside, for tests on a computer. Nothing in the game calls these.
-namespace probe
+namespace probe_flora
 
 /// A world written down by the Java version, and what it made of it.
 struct Flo { log: i32, w: world.World, fr: frame.Frame, f: flora.Flora, sheet: u32, shadow: glx.Target, looks: Vec<view.Look>, at: [f32; 3] }
@@ -67,29 +67,9 @@ priv fn flo(pack: sys.Pack, tape: sys.Pack, log: i32) -> Flo needs { gl.Gl, sys.
     let l = land.Land.load(pack.read("world.bin")?, pack.read("rocks.bin")?)?
     let w = world.World.new(move l)
     let head = t.f()
-    w.cx = head[0]
-    w.cz = head[1]
-    w.h = t.f()
-    w.snow = t.u()
-    w.mud = t.u()
-    w.rock = t.u()
-    w.packed = t.u()
-    w.ice = t.u()
-    w.ao = t.u()
-    w.sun = t.u()
-    w.thaw = t.u()
-    w.sand = t.u()
-    w.grass = t.u()
-    w.tar = t.u()
-    w.have = t.i()
-    w.trees = t.f()
-    w.tree_n = t.i()
-    w.t_have = t.i()
-    w.t_lo = t.f()
-    w.t_hi = t.f()
-    w.rocks = t.f()
-    w.rock_n = t.i()
-    w.rock_y = t.f()
+    // the land as Java had it lies on the tape; here it is made anew
+    for _i in 0..20 { let _ = t.skip() }
+    w.centre(head[2], head[4], true)
     let near = t.f()
     let near_at = t.i()
     let grass = t.f()
@@ -110,7 +90,7 @@ priv fn flo(pack: sys.Pack, tape: sys.Pack, log: i32) -> Flo needs { gl.Gl, sys.
         light[3 + i] = 0.5 }
     let body = m4.id()
     let at: [f32; 3] = [head[2], head[3], head[4]]
-    let fr = frame.Frame { q: view.high(), env: e, cam: view.Camera { at, dir: [0.0, 0.0, 1.0], up: [0.0, 1.0, 0.0], fov: 60.0 }, tex, w: 1280, h: 576, n: 1, time: 3.0, dt: 0.016, vp: m4.id(), ivp: m4.id(), planes: [0.0; 24], sm0: m4.id(), sm1: m4.id(), sh: light, clip: [0.0; 4], mirror: false, wcx: w.cx, wcz: w.cz, win_r: 400.0, fog_y: at[1], mist_y: at[1], rain: 0.0, wet: 0.0, flash: 0.0, mist: 0.0, snow_here: 0.0, own: true, body, own_len: head[6], lamp_pos: [0.0; 6], lamp_dir: [0.0, 0.0, 1.0], lamp: 0.0, tail: [0.0; 4], lit_on: 0.0, lit: [0.0; 24] }
+    let fr = frame.Frame { q: view.high(), env: e, cam: view.Camera { at, dir: [0.0, 0.0, 1.0], up: [0.0, 1.0, 0.0], fov: 60.0 }, tex, w: 1280, h: 576, n: 1, time: 3.0, dt: 0.016, vp: m4.id(), ivp: m4.id(), planes: [0.0; 24], sm0: m4.id(), sm1: m4.id(), sh: light, clip: [0.0; 4], mirror: false, wcx: w.cx, wcz: w.cz, win_r: 400.0, fog_y: at[1], mist_y: at[1], rain: 0.0, wet: 0.0, flash: 0.0, mist: 0.0, snow_here: 0.0, own: true, body, own_len: head[6], own_wide: 1.9, half_fov: 0.577, fine_x: 1000000.0, fine_z: 1000000.0, lamp_pos: [0.0; 6], lamp_dir: [0.0, 0.0, 1.0], lamp: 0.0, tail: [0.0; 4], lit_on: 0.0, lit: [0.0; 24] }
     aim(mut fr, 0.7, 1280, 576)
     fr.body.m[12] = at[0] + 5.0 * fr.cam.dir[0]
     fr.body.m[13] = at[1] - 2.0
