@@ -181,7 +181,8 @@ pub fn close(env: u64, cls: u64, game: u64) { let _ = env ^ cls
 /// After a 0: writes down what broke. On the same thread, before anything else is called.
 @export("Java_com_jainz_blood_Native_why")
 pub fn why(env: u64, cls: u64, log: i32) { let _ = env ^ cls
-    provide { sys.C, Rt } { if Rt.trap_text() is .Some(t) { sys.log(log, "STOP: ${t.to_str() ?? "?"}") } } }
+    provide { sys.C, Rt } { if Rt.trap_text() is .Some(t) { let s = t.to_str() ?? "?"
+        if s.len() > 0 { sys.log(log, "STOP: $s") } } } }
 
 // ---------------------------------------------------------------- the thread that makes land
 

@@ -10,7 +10,7 @@ emulator -avd t -no-window -no-audio -no-boot-anim -no-snapshot -gpu host -memor
 timeout 420 adb wait-for-device shell 'while [ "$(getprop sys.boot_completed)" != 1 ]; do sleep 2; done' || { echo "no boot"; tail -20 result/emulator.txt; exit 1; }
 echo "machine code it can run: $(adb shell getprop ro.product.cpu.abilist)"; adb shell wm size 400x720; adb shell wm density 160; adb logcat -G 8M; adb logcat -c
 adb install -r "$2"/*.apk || exit 1
-adb shell am start -W -n $APP/.Main; N=0; ok=1; SECS=${RUN_SECS:-60}
+adb shell am start -W -n $APP/.Main --ez demo true; N=0; ok=1; SECS=${RUN_SECS:-60}
 for i in $(seq 1 $((SECS / 5))); do sleep 5; timeout 20 adb logcat -d -s blood:* > result/now.txt; N=$(grep -c "frames [1-9]" result/now.txt); [ -z "$(timeout 20 adb shell pidof $APP)" ] && { echo "the game is gone"; N=0; break; }; grep -q "STOP\|stopped" result/now.txt && { N=0; break; }
   if [ $((i % 3)) = 0 ]; then timeout 20 adb exec-out screencap > result/now.raw; python3 tools/look.py result/now.raw 2>&1 | tee -a result/look.txt; timeout 20 adb exec-out screencap -p > result/shot-$i.png; fi; done
 [ $N -ge 8 ] && [ "$(grep -c 'colours.*ok$' result/look.txt)" -ge 2 ] && ! grep -q "graphics error [1-9]" result/now.txt && ok=0
