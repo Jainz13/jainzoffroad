@@ -47,6 +47,7 @@ pub fn main() -> u8 {
                 return 2 }
             let l = land.Land.load(std.sys.Fs.read(a[0])?, std.sys.Fs.read(a[1])?)?
             let w = world.World.new(move l)
+            w.drawn = false
             let rounds = std.num.parse_u64(a[3])?
             let keep = a.len() > 4
             for p in plans(std.sys.Fs.read_text(a[2])?) {
@@ -64,7 +65,8 @@ pub fn main() -> u8 {
                         let t = std.perf.now_ns()
                         drive(mut v, mut w, p.c, 0, STEPS)
                         let ns = (std.perf.now_ns() - t).to_f64() / STEPS.to_f64()
-                        std.sys.Stdio.write_out("T ${p.name} $r $ns ${std.perf.heap_allocs() - heap}\n")?
+                        let made = std.perf.heap_allocs() - heap
+                        std.sys.Stdio.write_out("T ${p.name} $r $ns $made\n")?
                     }
                     w.changed.clear()
                 }
