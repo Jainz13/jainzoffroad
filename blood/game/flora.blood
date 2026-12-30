@@ -648,7 +648,7 @@ priv fn Flora.grassy(mut f: Flora, w: world.World, fr: frame.Frame, looks: [view
     p.f("uGrass", 1.0)
     p.f4("uGr", f.meadow[0].full, f.meadow[0].reach, f.meadow[0].clock, 0.0)
     p.tex("uFine", 6, fr.tex.fine)
-    p.f4("uFineP", fr.fine_x, fr.fine_z, 58.0, 1.0 / 1024.0)
+    p.v4("uFineP", fr.fine_p)
     for i in 0..8 { if f.car_at[i] >= 0 { let k = i * 4
         gl.Gl.uniform_4f(f.car_at[i], f.press[k], f.press[k + 1], f.press[k + 2], f.press[k + 3]) } }
     let e = f.shapes[KINDS].geo
