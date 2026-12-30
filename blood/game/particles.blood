@@ -1,0 +1,335 @@
+/// Snow spray, mud, splashes, dust, smoke and exhaust: where every puff is and what makes new ones.
+namespace particles
+
+/// Chance, number for number as java.util.Random gives it, so both versions can be compared.
+pub struct Random { seed: u64, next: f64, have: bool }
+pub fn Random.new(seed: u64) -> Random { Random { seed: (seed ^ 0x5DEECE66D) & 0xFFFFFFFFFFFF, next: 0.0, have: false } }
+@overflow(wrap) priv fn Random.bits(mut r: Random, n: u32) -> u64 {
+    r.seed = (r.seed * 0x5DEECE66D + 0xB) & 0xFFFFFFFFFFFF
+    r.seed >> (48u32 - n)
+}
+/// 0 up to 1
+pub fn Random.f(mut r: Random) -> f32 { r.bits(24).to_f32() / 16777216.0 }
+priv fn Random.d(mut r: Random) -> f64 { let a = r.bits(26)
+    let b = r.bits(27)
+    ((a << 27) + b).to_f64() / 9007199254740992.0 }
+/// 0 up to n, without n; `n` is no power of two
+pub fn Random.below(mut r: Random, n: u64) -> u64 {
+    loop { let b = r.bits(31)
+        let v = b % n
+        if b - v + (n - 1) < 0x80000000 { return v } }
+}
+/// spread around 0 like most things in nature
+pub fn Random.g(mut r: Random) -> f32 {
+    if r.have { r.have = false
+        return r.next.to_f32() }
+    loop {
+        let a = 2.0 * r.d() - 1.0
+        let b = 2.0 * r.d() - 1.0
+        let s = a * a + b * b
+        if s >= 1.0 || s == 0.0 { continue }
+        let m = std.f64.sqrt(-2.0 * std.f64.ln(s) / s)
+        r.next = b * m
+        r.have = true
+        return (a * m).to_f32()
+    }
+}
+
+pub struct Air {
+    /// every puff, `air.SZ` numbers each: place 3, speed 3, size, growth, life left, whole life, colour 3, strength, kind, ground level and slope 2
+    pub a: Vec<f32>
+    /// how many clouds may hang in the air, set from the picture quality; 0 = none
+    pub most: i32
+    clouds: i32
+    /// road dust on the lower half of the player's car, 0..1, and its colour
+    pub dusty: f32, pub dust_col: [f32; 3]
+    r: Random, acc: [f32; 4], dry: f32, tar: f32, stone: f32, sand: f32, col: [f32; 3]
+}
+pub fn Air.new() -> Air { Air { a: Vec.with_capacity(air.SZ * air.MAX), most: 0, clouds: 0, dusty: 0.0, dust_col: [0.36, 0.29, 0.20], r: Random.new(9), acc: [0.0; 4], dry: 0.0, tar: 0.0, stone: 0.0, sand: 0.0, col: [0.0; 3] } }
+/// Nothing in the air any more.
+pub fn Air.clear(mut a: Air) { a.a.clear()
+    a.clouds = 0 }
+
+@inline(always)
+priv fn mn(a: f32, b: f32) -> f32 { if a < b { a } else { b } }
+@inline(always)
+priv fn mx(a: f32, b: f32) -> f32 { if a > b { a } else { b } }
+priv fn sgn(a: f32) -> f32 { if a > 0.0 { 1.0 } else if a < 0.0 { -1.0 } else { 0.0 } }
+
+/// soft puffs have kind 0, solid bits kind 1, clouds of dust and smoke kind 2
+priv fn Air.add(mut s: Air, w: world.World, p: [f32; 3], v: [f32; 3], size: f32, grow: f32, life: f32, c: [f32; 3], alpha: f32, kind: f32) {
+    let q: [f32; 18] = [p[0], p[1], p[2], v[0], v[1], v[2], size, grow, life, life, c[0], c[1], c[2], alpha, kind, p[1] - 0.1, 0.0, 0.0]
+    if kind != 1.0 { let g = w.base(p[0], p[2])
+        q[15] = g
+        q[16] = mx(-1.0, mn(1.0, w.base(p[0] + 1.0, p[2]) - g))
+        q[17] = mx(-1.0, mn(1.0, w.base(p[0], p[2] + 1.0) - g)) }
+    if kind > 1.5 { s.clouds += 1 }
+    if s.a.len() < air.SZ * air.MAX { for x in q { s.a.push(x) }
+        return }
+    let k = s.r.below(air.MAX) * air.SZ
+    if s.a[k + 14] > 1.5 && s.a[k + 8] > 0.0 { s.clouds -= 1 }
+    for i in 0..air.SZ { s.a[k + i] = q[i] }
+}
+
+/// All puffs move on.
+pub fn Air.step(mut s: Air, w: world.World, dt: f32) {
+    let k: u64 = 0
+    let n = s.a.len()
+    while k < n {
+        let a = s.a.items.slice_mut(k, k + air.SZ)
+        a[8] -= dt
+        if a[8] <= 0.0 {
+            if a[14] > 1.5 { s.clouds -= 1 }
+            n -= air.SZ
+            if k < n { for i in 0..air.SZ { s.a[k + i] = s.a[n + i] } }
+            continue
+        }
+        let cloud = a[14] > 1.5
+        let solid = a[14] > 0.5 && !cloud
+        let drag: f32 = if solid { 0.5 } else if cloud { 1.5 } else { 2.6 }
+        a[3] -= a[3] * drag * dt
+        a[5] -= a[5] * drag * dt
+        a[4] -= (if solid { 9.8 } else if cloud { 0.12 } else { 1.1 }) * dt + a[4] * drag * dt
+        if !solid { a[3] += 0.5 * dt }
+        a[0] += a[3] * dt
+        a[1] += a[4] * dt
+        a[2] += a[5] * dt
+        a[6] += a[7] * dt
+        let g = w.base(a[0], a[2])
+        if !solid { a[15] = g }
+        if a[1] < g + 0.02 {
+            if solid { a[8] = mn(a[8], 0.05) }
+            a[1] = g + 0.02
+            a[4] = a[4].abs() * 0.1
+            a[3] *= 0.7
+            a[5] *= 0.7
+        }
+        k += air.SZ
+    }
+    s.a.truncate(n)
+}
+
+/// What lies under wheel i there, and what colour its dust has.
+priv fn Air.look(mut s: Air, w: world.World, v: veh.Vehicle, i: u64, x: f32, z: f32) {
+    let tar = world.at(w.tar, x, z)
+    let sand = v.wheel_sand[i] * (1.0 - v.wheel_mud[i])
+    let stone = mx(0.0, v.wheel_tar[i] - tar) * (1.0 - sand)
+    let dry = (1.0 - mn(1.0, v.wheel_mud[i] * 1.6)) * (1.0 - mn(1.0, v.wheel_snow[i] * 3.0)) * (1.0 - v.wheel_ice[i]) * (1.0 - mn(1.0, w.rain_wet * 2.2)) * (if v.wheel_water[i] > 0.02 { 0.0 } else { 1.0 })
+    let green = world.at(w.grass, x, z) * (1.0 - stone)
+    let d = mx(0.0, 1.0 - sand - stone)
+    s.tar = tar
+    s.sand = sand
+    s.stone = stone
+    s.dry = dry * (1.0 - 0.75 * green * d)
+    s.col = [0.62 * sand + 0.43 * stone + 0.36 * d, 0.50 * sand + 0.385 * stone + 0.285 * d, 0.345 * sand + 0.32 * stone + 0.20 * d]
+}
+/// road dust settles on the player's car slowly; rain, water and snow take it off
+priv fn Air.soil(mut s: Air, w: world.World, v: veh.Vehicle, fwd: f32, dt: f32) {
+    if v.passive || fwd.abs() < 1.5 && w.rain_wet < 0.2 && v.wheel_water[2] < 0.05 { return }
+    s.look(w, v, 2, v.cx[2], v.cz[2])
+    let sp = mn(22.0, fwd.abs())
+    let on = s.dry * (1.0 - 0.93 * s.tar)
+    s.dusty += on * sp * dt * 0.0011 * (1.0 - s.dusty)
+    s.dusty -= s.dusty * dt * (w.rain_wet * 0.09 + mn(0.6, v.wheel_water[2] * 1.2) + v.wheel_snow[2] * 0.01)
+    for k in 0..3 { s.dust_col[k] += (s.col[k] * 0.85 - s.dust_col[k]) * mn(1.0, on * sp * dt * 0.004) }
+}
+
+/// One wheel at work: where it touches, which way it throws, its slip, tread speed and slide, and the car's directions ahead and left.
+@derive(Copy)
+struct Work { i: u64, fwd: f32, sl: f32, ws: f32, side: f32, x: f32, y: f32, z: f32, dir: f32, fx: f32, fz: f32, lx: f32, lz: f32 }
+
+/// clouds behind the wheels: sand and dry earth by speed, smoke from tyres that slide on tarmac, spray off a wet road
+priv fn Air.dust(mut s: Air, w: world.World, v: veh.Vehicle, o: Work, dt: f32) {
+    if s.most == 0 { return }
+    let (x, y, z, dir, fx, fz, lx, lz, fwd, side) = (o.x, o.y, o.z, o.dir, o.fx, o.fz, o.lx, o.lz, o.fwd, o.side)
+    let r = std.mem.replace(mut s.r, Random { seed: 0, next: 0.0, have: false })
+    let as_ = o.sl.abs()
+    let sp = fwd.abs()
+    if sp + o.ws >= 1.0 {
+        s.look(w, v, o.i, x, z)
+        let (dry, tar, stone, sand, col) = (s.dry, s.tar, s.stone, s.sand, s.col)
+        let loose = dry * (1.0 - tar)
+        let back: f32 = if o.i > 1 { 1.0 } else { 0.45 }
+        let rate = mn(20.0, loose * (sand + stone * 0.85 + (1.0 - mn(1.0, sand + stone)) * 0.75) * (mx(0.0, sp - 2.0) * 0.8 + as_ * 2.6 + side * 3.0) * back)
+        if s.clouds < s.most && r.f() < rate * dt {
+            let q = r.f() - 0.5
+            let k = mn(1.0, (sp + as_ * 2.0) / 16.0)
+            let b = 0.85 + 0.3 * r.f()
+            let go = fwd * 0.28 + dir * as_ * 0.35
+            let vx = fx * go + lx * q * 1.4 + r.g() * 0.3
+            let vy = 0.35 + 0.9 * k * r.f()
+            let vz = fz * go + lz * q * 1.4 + r.g() * 0.3
+            let size = 0.22 + 0.16 * r.f()
+            let life = 1.4 + 1.6 * r.f()
+            s.add(w, [x + lx * q * 0.4 + fx * dir * 0.3, y + 0.10, z + lz * q * 0.4 + fz * dir * 0.3], [vx, vy, vz], size, 0.55 + 0.85 * k, life, [col[0] * b, col[1] * b, col[2] * b], (0.13 + 0.20 * k) * (0.6 + 0.4 * loose), 2.0)
+        }
+        if loose * (stone + sand * 0.8) > 0.3 && as_ > 1.2 {
+            let c = (mn(24.0, as_ * 5.0) * dt + r.f()).to_i32()
+            for _j in 0..c {
+                let q = 0.25 + 0.45 * r.f()
+                let go = dir * as_ * q + fwd * 0.6
+                let vx = fx * go + r.g() * 0.5
+                let vy = 0.7 + as_ * 0.32 * r.f()
+                let vz = fz * go + r.g() * 0.5
+                let a = r.f()
+                let size = 0.007 + 0.014 * a * r.f()
+                s.add(w, [x + fx * dir * 0.2, y + 0.06, z + fz * dir * 0.2], [vx, vy, vz], size, 0.0, 1.0, [col[0] * 0.55, col[1] * 0.55, col[2] * 0.55], 1.0, 1.0)
+            }
+        }
+        let slide = mx(0.0, side - 1.8) + mx(0.0, as_ - 2.2)
+        if tar > 0.5 && slide > 0.0 && w.rain_wet < 0.3 && s.clouds < s.most && r.f() < mn(26.0, slide * 9.0) * dt {
+            let c = 0.62 + 0.12 * r.f()
+            let px = x + r.g() * 0.06
+            let pz = z + r.g() * 0.06
+            let vx = v.v[0] * 0.25 + r.g() * 0.3
+            let vy = 0.35 + 0.3 * r.f()
+            let vz = v.v[2] * 0.25 + r.g() * 0.3
+            let life = 1.1 + r.f()
+            s.add(w, [px, y + 0.06, pz], [vx, vy, vz], 0.14, 0.75, life, [c, c, c * 1.02], mn(0.30, 0.10 + slide * 0.04), 2.0)
+        }
+        let spray = w.rain_wet * mx(tar, stone * 0.6) * (1.0 - mn(1.0, v.wheel_snow[o.i] * 3.0))
+        if spray > 0.25 && sp > 5.0 && s.clouds < s.most && r.f() < mn(22.0, (sp - 4.0) * 1.6) * spray * back * dt {
+            let q = r.f() - 0.5
+            let vx = fx * fwd * 0.45 + lx * q * 1.6 + r.g() * 0.3
+            let vy = 0.7 + sp * 0.05 * r.f()
+            let vz = fz * fwd * 0.45 + lz * q * 1.6 + r.g() * 0.3
+            let life = 0.6 + 0.5 * r.f()
+            s.add(w, [x + lx * q * 0.3, y + 0.1, z + lz * q * 0.3], [vx, vy, vz], 0.16, 0.95, life, [0.62, 0.66, 0.70], 0.12 + mn(0.10, sp * 0.005), 2.0)
+        }
+    }
+    s.r = r
+}
+/// sparks off a steel rail, dust and chips off wood and concrete
+priv fn Air.rub(mut s: Air, w: world.World, v: veh.Vehicle, mut r: Random, dt: f32) {
+    if v.rub < 1.5 { return }
+    let k = mn(1.0, v.rub / 14.0)
+    if r.f() >= dt * (if v.dusty { 40.0 } else { 90.0 }) * (0.3 + k) { return }
+    let x = v.rub_x + r.g() * 0.1
+    let y = v.rub_y + r.g() * 0.08
+    let z = v.rub_z + r.g() * 0.1
+    if v.dusty { let vx = v.v[0] * 0.35 + r.g() * 0.4
+        let vz = v.v[2] * 0.35 + r.g() * 0.4
+        s.add(w, [x, y, z], [vx, 0.5, vz], 0.10, 0.7, 0.9, [0.55, 0.52, 0.47], 0.30, 0.0) }
+    else { let vx = v.v[0] * 0.7 + r.g() * 1.6
+        let vy = 1.2 + r.g()
+        let vz = v.v[2] * 0.7 + r.g() * 1.6
+        let life = 0.25 + 0.35 * r.f()
+        s.add(w, [x, y, z], [vx, vy, vz], 0.018, 0.0, life, [6.0, 3.1, 0.9], 1.0, 1.0) }
+}
+
+/// Thrown up by the tyres, the exhaust, and what smokes.
+pub fn Air.wheels(mut s: Air, w: world.World, v: veh.Vehicle, dt: f32) {
+    let fwd = v.speed()
+    let r = std.mem.replace(mut s.r, Random { seed: 0, next: 0.0, have: false })
+    s.rub(w, v, mut r, dt)
+    if v.touch[0] || v.touch[1] { s.soil(w, v, fwd, dt) }
+    let (fx, fz, lx, lz) = (v.m[6], v.m[8], v.m[0], v.m[2])
+    for i in 0u64..4 {
+        if !v.touch[i] { continue }
+        let sl = v.slip[i]
+        let as_ = sl.abs()
+        let ws = (v.spin[i] * v.s.r).abs()
+        let side = v.lat_slip[i].abs()
+        let (x, y, z) = (v.cx[i], v.cy[i], v.cz[i])
+        let dir: f32 = if v.spin[i] >= 0.0 { -1.0 } else { 1.0 }
+        if v.wheel_water[i] > 0.03 {
+            s.acc[i] += (ws * 5.0 + 1.0) * mn(1.0, v.wheel_water[i] * 4.0) * dt * 8.0
+            while s.acc[i] > 1.0 {
+                s.acc[i] -= 1.0
+                let q = (r.f() - 0.5) * 2.0
+                let go = dir * ws * 0.15 + fwd * 0.3
+                let vx = lx * q * ws * 0.35 + fx * go + r.g() * 0.4
+                let vy = 0.6 + ws * 0.28 * r.f()
+                let vz = lz * q * ws * 0.35 + fz * go + r.g() * 0.4
+                let size = 0.06 + 0.07 * r.f()
+                let life = 0.55 + 0.3 * r.f()
+                s.add(w, [x + lx * q * 0.2, w.land.water_at(x, z) + 0.02, z + lz * q * 0.2], [vx, vy, vz], size, 0.35, life, [0.55, 0.52, 0.47], 0.42, 0.0)
+            }
+        }
+        std.mem.swap(mut s.r, mut r)
+        s.dust(w, v, Work { i, fwd, sl, ws, side, x, y, z, dir, fx, fz, lx, lz }, dt)
+        std.mem.swap(mut s.r, mut r)
+        let snow = v.wheel_snow[i] * (1.0 - v.wheel_ice[i] * 0.6)
+        let mud = v.wheel_mud[i]
+        let work = as_ * 0.9 + side * 1.1 + mx(0.0, ws - 2.5) * 0.22 + v.dug[i] * 60.0
+        if snow > 0.1 && work > 0.25 {
+            let rate = mn(90.0, work * 26.0) * snow * dt
+            let k = (rate + r.f()).to_i32()
+            let turn = sgn(v.lat_slip[i]) * side * 0.35
+            for _j in 0..k {
+                let q = r.f() - 0.5
+                let up = 0.5 + as_ * 0.23 * r.f() + ws * 0.06
+                let go = dir * as_ * 0.42 + fwd * 0.35
+                let a = r.f()
+                let vx = fx * go * a + lx * (q * 1.6 + turn) + r.g() * 0.25
+                let b = r.f()
+                let vz = fz * go * b + lz * (q * 1.6 + turn) + r.g() * 0.25
+                let size = 0.07 + 0.10 * r.f()
+                let life = 0.7 + 0.8 * r.f()
+                s.add(w, [x + lx * q * 0.3 + fx * dir * 0.15, y + 0.06, z + lz * q * 0.3 + fz * dir * 0.15], [vx, up, vz], size, 0.55 + ws * 0.035, life, [0.90, 0.93, 0.98], 0.30, 0.0)
+            }
+            if as_ > 1.5 {
+                let c = (mn(40.0, as_ * 8.0) * dt * snow + r.f()).to_i32()
+                for _j in 0..c {
+                    let a = 0.35 + 0.4 * r.f()
+                    let vx = fx * (dir * as_ * a + fwd * 0.5) + r.g() * 0.5
+                    let vy = 1.0 + as_ * 0.32 * r.f()
+                    let b = 0.35 + 0.4 * r.f()
+                    let vz = fz * (dir * as_ * b + fwd * 0.5) + r.g() * 0.5
+                    let e = r.f()
+                    let size = 0.018 + 0.03 * e * r.f()
+                    s.add(w, [x + fx * dir * 0.2, y + 0.08, z + fz * dir * 0.2], [vx, vy, vz], size, 0.0, 1.2, [0.88, 0.91, 0.97], 1.0, 1.0)
+                }
+            }
+        }
+        if mud > 0.25 && as_ + ws * 0.15 > 1.0 {
+            let c = (mn(70.0, as_ * 13.0 + ws * 2.0) * dt * mud + r.f()).to_i32()
+            for _j in 0..c {
+                let q = 0.30 + 0.5 * r.f()
+                let px = x + fx * dir * 0.22 + lx * r.g() * 0.07
+                let pz = z + fz * dir * 0.22 + lz * r.g() * 0.07
+                let go = dir * as_ * q + fwd * 0.6
+                let vx = fx * go + r.g() * 0.45
+                let vy = 0.9 + as_ * 0.42 * r.f()
+                let vz = fz * go + r.g() * 0.45
+                let e = r.f()
+                let size = 0.012 + 0.045 * e * r.f()
+                s.add(w, [px, y + 0.12, pz], [vx, vy, vz], size, 0.0, 1.4, [0.10, 0.065, 0.038], 1.0, 1.0)
+            }
+            if r.f() < dt * as_ * 5.0 * mud { let vx = fx * dir * as_ * 0.25 + r.g() * 0.3
+                let vz = fz * dir * as_ * 0.25 + r.g() * 0.3
+                s.add(w, [x, y + 0.1, z], [vx, 0.7, vz], 0.12, 0.5, 0.5, [0.13, 0.09, 0.055], 0.28, 0.0) }
+        }
+    }
+    let load = if v.engine_on { 0.12 + v.thr_eff * (v.rpm / 4000.0) } else { 0.0 }
+    let ex = v.s.width * 0.32
+    if r.f() < dt * (9.0 + 30.0 * load) {
+        let p = v.point(ex, v.s.belly + 0.02, v.s.z_back)
+        let dk = 0.55 - 0.35 * mn(1.0, load) - 0.15 * v.damage
+        let vx = v.v[0] * 0.5 - v.m[6] * (1.0 + load * 2.0) + r.g() * 0.1
+        let vz = v.v[2] * 0.5 - v.m[8] * (1.0 + load * 2.0) + r.g() * 0.1
+        s.add(w, p, [vx, 0.35, vz], 0.05, 0.55, 1.1, [dk, dk, dk * 1.03], 0.10 + 0.13 * load, 0.0)
+    }
+    // hot brakes smoke
+    if v.brake_heat > 0.9 { for i in 0..2 { if r.f() < dt * 14.0 * mn(1.0, v.brake_heat - 0.7) {
+        let vx = v.v[0] * 0.6 + r.g() * 0.15
+        let vz = v.v[2] * 0.6 + r.g() * 0.15
+        s.add(w, [v.cx[i], v.cy[i] + v.s.r, v.cz[i]], [vx, 0.5, vz], 0.06, 0.5, 1.3, [0.62, 0.62, 0.64], 0.22, 0.0) } } }
+    if v.damage > 0.55 && r.f() < dt * 25.0 * v.damage {
+        let zf = v.s.z_front + 0.2
+        let a = v.point(r.g() * 0.3, v.s.bonnet_y - 0.05, zf)
+        let b = v.point(0.0, v.s.bonnet_y - 0.05, zf)
+        let c = v.point(r.g() * 0.3, 0.0, zf)
+        s.add(w, [a[0], b[1], c[2]], [v.v[0] * 0.7, 0.8, v.v[2] * 0.7], 0.10, 0.6, 1.5, [0.35, 0.35, 0.37], 0.25, 0.0)
+    }
+    s.r = r
+}
+
+test "the same chances as Java" {
+    let r = Random.new(9)
+    let a = r.f()
+    assert a >= 0.0 && a < 1.0
+    let s: f32 = 0.0
+    for _i in 0..1000 { s += r.g() }
+    assert s.abs() < 120.0
+}

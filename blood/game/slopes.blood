@@ -1,0 +1,35 @@
+/// Watches the player's car on slopes and says, now and then, what a driver could try.
+namespace slopes
+
+pub struct Hints { stalls: i32, fight: f32, rest: f32, brake_rest: f32 }
+pub const SAYS: [str; 11] = ["", "Stalled. Hold the brake, then try low range", "Stalled. Too steep for this gear, try low range", "Brakes are hot and fading. Let the engine hold you", "Brakes are hot and fading. Use low range downhill", "Try low range for this slope", "Try low range and lock the diffs", "Lock the diffs for this slope", "Sand gives way here. Back down and take a run straight up", "Too slippery. Back down for a run, or use the winch", "Too steep from a stand. Back down for a run, or use the winch"]
+
+pub fn Hints.new() -> Hints { Hints { stalls: -1, fight: 0.0, rest: 0.0, brake_rest: 0.0 } }
+/// The player sits in another car.
+pub fn Hints.fresh(mut h: Hints) { h.stalls = -1
+    h.fight = 0.0 }
+/// Asked once a picture; answers a place in SAYS, 0 most of the time.
+pub fn Hints.step(mut h: Hints, v: veh.Vehicle, dt: f32) -> u64 {
+    if h.stalls < 0 { h.stalls = v.stalls }
+    h.rest -= dt
+    h.brake_rest -= dt
+    let sp = v.speed()
+    let up = v.m[7] * v.gear_mode.to_f32()
+    let sand: f32 = 0.0
+    let snow: f32 = 0.0
+    let slip: f32 = 0.0
+    for i in 0..4 { sand += v.wheel_sand[i] / 4.0
+        snow += v.wheel_snow[i] / 4.0
+        slip = std.f32.max(slip, v.slip[i].abs()) }
+    if v.stalls != h.stalls { h.stalls = v.stalls
+        h.rest = 20.0
+        h.fight = 0.0
+        return if sp < -0.5 { 1 } else { 2 } }
+    if v.brake_heat > 1.15 && sp.abs() > 2.0 && h.brake_rest <= 0.0 { h.brake_rest = 30.0
+        return if v.drive == veh.L4 { 3 } else { 4 } }
+    h.fight = if up > 0.13 && v.throttle > 0.4 && sp < 1.2 && (v.bog > 0.5 || slip > 1.5) { h.fight + dt } else { std.f32.max(0.0, h.fight - dt * 0.5) }
+    if h.fight < 1.8 || h.rest > 0.0 { return 0 }
+    h.rest = 28.0
+    h.fight = 0.0
+    if v.drive != veh.L4 { if v.lockers { 5 } else { 6 } } else if !v.lockers { 7 } else if sand > 0.5 { 8 } else if snow > 0.5 { 9 } else { 10 }
+}
