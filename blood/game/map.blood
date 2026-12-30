@@ -1,0 +1,274 @@
+/// The small map on the driving screen, the picture of the island behind it, and the waypoint the
+/// player sets on the big map. Makes nothing on the heap while driving.
+namespace map
+
+pub const SIZE: f32 = 180.0
+pub const TOP: f32 = 156.0
+const FACE: f32 = 86.0
+const INSET: f32 = 72.0
+pub const PINK: [f32; 4] = [1.0, 0.32, 0.86, 1.0]
+const SEALED: [f32; 4] = [0.97, 0.97, 1.0, 1.0]
+const GRAVEL: [f32; 4] = [0.93, 0.70, 0.42, 1.0]
+const HIGH: [f32; 4] = [1.0, 0.84, 0.40, 1.0]
+const SHADE: [f32; 4] = [0.62, 0.66, 0.74, 1.0]
+/// Road points in one piece.
+const STEP: u64 = 12
+
+pub struct Map {
+    /// the island from above, a picture of NP x NP
+    pub tex: u32
+    set: bool, wx: f32, wz: f32
+    /// number of the place, -1 for a spot on the land
+    pub site: i32, pub name: str
+    /// the way to the waypoint; it shares nothing with the job's
+    pub way: route.Route
+    /// next point to head for on the way to the waypoint, and metres left
+    pub gx: f32, pub gz: f32, pub left: f32
+    /// counts up each time a waypoint is reached
+    pub arrived: i32
+    tick: f32, half: f32
+    pub trail: Vec<f32>, trail_job: Vec<f32>
+    /// middle and half size of each piece of road
+    mid: Vec<[f32; 3]>, face: [[f32; 2]; 24]
+    /// what to tell the player, and for how long; the owner takes it and clears it
+    pub say: str
+    /// the waypoint was set, reached or cleared: worth saving
+    pub stale: bool
+}
+
+pub fn Map.new(l: land.Land) -> Map {
+    let face: [[f32; 2]; 24] = [[0.0; 2]; 24]
+    for i in 0..24 { let c = i / 6
+        let a = std.f32.PI / 2.0 * (c.to_f32() + (i % 6).to_f32() / 5.0)
+        let r: f32 = 20.0
+        let (s, co) = std.f32.sin_cos(a)
+        face[i] = [(if c == 0 || c == 3 { FACE - r } else { r - FACE }) + r * co, (if c < 2 { FACE - r } else { r - FACE }) + r * s] }
+    let mid: Vec<[f32; 3]> = []
+    for r in l.roads { let n = r.len() / 3
+        let a: u64 = 0
+        while a + 1 < n { let b = std.num.min(n - 1, a + STEP)
+            let (x0, x1, z0, z1) = (r[a * 3], r[a * 3], r[a * 3 + 1], r[a * 3 + 1])
+            for k in a..b + 1 { x0 = std.f32.min(x0, r[k * 3])
+                x1 = std.f32.max(x1, r[k * 3])
+                z0 = std.f32.min(z0, r[k * 3 + 1])
+                z1 = std.f32.max(z1, r[k * 3 + 1]) }
+            mid.push([(x0 + x1) / 2.0, (z0 + z1) / 2.0, std.f32.hypot(x1 - x0, z1 - z0) / 2.0])
+            a += STEP } }
+    Map { tex: 0, set: false, wx: 0.0, wz: 0.0, site: -1, name: "Waypoint", way: route.Route.new(l), gx: 0.0, gz: 0.0, left: 0.0, arrived: 0, tick: 0.0, half: 240.0
+        trail: [], trail_job: [], mid, face, say: "", stale: false }
+}
+pub fn Map.load(mut m: Map, l: land.Land, s: save.Lines) {
+    m.set = false
+    if s.flag("way", false) { let at = s.whole("waysite", -1)
+        m.put(l, s.real("wayx", 0.0), s.real("wayz", 0.0), if at >= l.sites.len().to_i32() { -1 } else { at }, false)
+        m.stale = false }
+}
+pub fn Map.save(m: Map, mut s: save.Lines) {
+    s.put_flag("way", m.set)
+    s.put_real("wayx", m.wx)
+    s.put_real("wayz", m.wz)
+    s.put_whole("waysite", m.site)
+}
+pub fn Map.waypoint(m: Map) -> bool { m.set }
+pub fn Map.x(m: Map) -> f32 { m.wx }
+pub fn Map.z(m: Map) -> f32 { m.wz }
+
+// ---------------------------------------------------------------- setting it
+
+/// s: number of the place, or -1 for a spot on the land; heavy: a trailer is behind the car, so no trails.
+pub fn Map.put(mut m: Map, l: land.Land, x: f32, z: f32, s: i32, heavy: bool) {
+    m.site = s
+    m.wx = x
+    m.wz = z
+    m.name = if s < 0 { "Waypoint" } else { l.sites[s.to_u64()].name.clone() }
+    m.way.heavy = heavy
+    m.way.target(x, z)
+    m.set = true
+    m.tick = 0.0
+    m.stale = true
+}
+pub fn Map.clear(mut m: Map) { m.set = false
+    m.way.on = false
+    m.trail.clear()
+    m.stale = true }
+/// A finger on the big map: u units are one metre, px and pz are metres, label the place whose name was tapped or -1.
+pub fn Map.tap(mut m: Map, l: land.Land, px0: f32, pz0: f32, u: f32, label: i32, heavy: bool) {
+    let (px, pz) = (px0, pz0)
+    if m.set && std.f32.hypot(m.wx - px, m.wz - pz) * u < 20.0 { m.clear()
+        return }
+    let b: i32 = -1
+    let bd = 26.0 / u
+    for i in 0..l.sites.len() { let d = std.f32.hypot(l.sites[i].x - px, l.sites[i].z - pz)
+        if d < bd { bd = d
+            b = i.to_i32() } }
+    if b < 0 { b = label }
+    if b >= 0 { if m.set && m.site == b { m.clear() } else { let (x, z) = (l.sites[b.to_u64()].x, l.sites[b.to_u64()].z)
+            m.put(l, x, z, b, heavy) }
+        return }
+    let deep = l.water_at(px, pz) - l.coarse(px, pz) > 0.6 && l.plane(land.P_ICE, px, pz) < 0.5
+    let q = m.way.road(px, pz)
+    if deep || std.f32.hypot(q[0] - px, q[1] - pz) * u < 8.0 { px = q[0]
+        pz = q[1] }
+    m.put(l, px, pz, -1, heavy)
+}
+/// Works out the way from here afresh: the next point to head for, the metres left and the line on the map.
+pub fn Map.look(mut m: Map, x: f32, z: f32) {
+    if !m.set { return }
+    let g = m.way.guide(x, z, 38.0)
+    m.gx = g[0]
+    m.gz = g[1]
+    m.left = g[2]
+    m.way.trail(x, z, 1, mut m.trail)
+}
+
+// ---------------------------------------------------------------- every picture while driving
+
+/// job: the way of the job, asked only while it is on.
+pub fn Map.update(mut m: Map, mut job: route.Route, x: f32, z: f32, speed: f32, dt: f32) {
+    if m.set && std.f32.hypot(m.wx - x, m.wz - z) < (if m.site < 0 { 15.0 } else { 22.0 }) {
+        m.say = if m.site < 0 { "You have reached your waypoint" } else { "You have reached ${m.name}" }
+        m.arrived += 1
+        m.clear() }
+    m.tick -= dt
+    if m.tick < 0.0 { m.tick = 0.4
+        m.look(x, z)
+        if job.on { job.trail(x, z, 1, mut m.trail_job) } else { m.trail_job.clear() } }
+    let want = 240.0 + 260.0 * std.f32.clamp((speed.abs() - 7.0) / 16.0, 0.0, 1.0)
+    m.half += (want - m.half) * std.f32.min(1.0, dt * 0.7)
+}
+
+/// Where the car is on the small map, how it is turned, and how big a metre is.
+@derive(Copy)
+struct Eye { cx: f32, cy: f32, co: f32, si: f32, k: f32, ox: f32, oz: f32, half: f32 }
+@inline fn Eye.sx(e: Eye, dx: f32, dz: f32) -> f32 { (dz * e.si - dx * e.co) * e.k }
+@inline fn Eye.sy(e: Eye, dx: f32, dz: f32) -> f32 { -(dx * e.si + dz * e.co) * e.k }
+fn Eye.mu(e: Eye, p: [f32; 2]) -> f32 { (e.ox - (e.co * p[0] + e.si * p[1]) / e.k) / land.SIZE }
+fn Eye.mv(e: Eye, p: [f32; 2]) -> f32 { (e.oz + (e.si * p[0] - e.co * p[1]) / e.k) / land.SIZE }
+/// how much shorter an arm must be to stay on the map
+fn pin(x: f32, y: f32, most: f32) -> f32 { let (ax, ay) = (x.abs(), y.abs())
+    std.f32.min(1.0, std.f32.min(most / std.f32.max(0.001, std.f32.max(ax, ay)), most * 1.78 / std.f32.max(0.001, ax + ay))) }
+/// Four sides and four slanted corners.
+const NX: [f32; 8] = [1.0, -1.0, 0.0, 0.0, 1.0, -1.0, 1.0, -1.0]
+const NY: [f32; 8] = [0.0, 0.0, 1.0, -1.0, 1.0, 1.0, -1.0, -1.0]
+/// a line in metres, cut off at the edge of the map
+fn seg(e: Eye, mut u: ui.Ui, ax: f32, az: f32, bx: f32, bz: f32, wide: f32, c: [f32; 4], al: f32) needs { gl.Gl } {
+    let (x0, y0) = (e.sx(ax - e.ox, az - e.oz), e.sy(ax - e.ox, az - e.oz))
+    let (x1, y1) = (e.sx(bx - e.ox, bz - e.oz), e.sy(bx - e.ox, bz - e.oz))
+    let t0: f32 = 0.0
+    let t1: f32 = 1.0
+    if x0.abs() > 70.0 || y0.abs() > 70.0 || x1.abs() > 70.0 || y1.abs() > 70.0 { for i in 0..8 {
+        let lim = if i < 4 { FACE - 2.0 } else { 2.0 * FACE - 15.0 }
+        let d0 = x0 * NX[i] + y0 * NY[i] - lim
+        let d1 = x1 * NX[i] + y1 * NY[i] - lim
+        if d0 > 0.0 && d1 > 0.0 { return }
+        if d0 > 0.0 { t0 = std.f32.max(t0, d0 / (d0 - d1)) } else if d1 > 0.0 { t1 = std.f32.min(t1, d0 / (d0 - d1)) }
+    } }
+    if t0 >= t1 { return }
+    let (dx, dy) = (x1 - x0, y1 - y0)
+    u.line(e.cx + x0 + dx * t0, e.cy + y0 + dy * t0, e.cx + x0 + dx * t1, e.cy + y0 + dy * t1, wide, c, al)
+}
+/// The part already behind the car is left out, so the line always starts at the car.
+fn path(e: Eye, mut u: ui.Ui, p: [f32], c: [f32; 4], wide: f32) needs { gl.Gl } {
+    let n = p.len()
+    if n < 4 { return }
+    let a: u64 = 2
+    while a + 3 < n && a < 60 { let (ex, ez) = (p[a + 2] - p[a], p[a + 3] - p[a + 1])
+        if (e.ox - p[a]) * ex + (e.oz - p[a + 1]) * ez <= 0.0 { break }
+        a += 2 }
+    for s in 0..2 { let (x, z) = (e.ox, e.oz)
+        let i = a
+        while i + 1 < n { seg(e, mut u, x, z, p[i], p[i + 1], if s == 0 { wide + 3.0 } else { wide }, if s == 0 { ui.INK } else { c }, 1.0)
+            x = p[i]
+            z = p[i + 1]
+            if (x - e.ox).abs() > e.half * 6.0 || (z - e.oz).abs() > e.half * 6.0 { break }
+            i += 2 } }
+}
+/// job: where the job's way ends, drawn while there is one.
+pub fn Map.draw(m: Map, mut u: ui.Ui, l: land.Land, at: [f32; 3], yaw: f32, x0: f32, job: [f32; 2]) needs { gl.Gl } {
+    let (si, co) = std.f32.sin_cos(yaw)
+    let e = Eye { cx: x0 + SIZE / 2.0, cy: TOP + SIZE / 2.0, co, si, k: FACE / m.half, ox: at[0], oz: at[2], half: m.half }
+    let (cx, cy) = (e.cx, e.cy)
+    u.panel(x0, TOP, SIZE, SIZE, 24.0, ui.INK, 0.72)
+    u.use(m.tex)
+    let mid: [f32; 4] = [cx, cy, e.ox / land.SIZE, e.oz / land.SIZE]
+    for i in 0..24 { let (a, b) = (m.face[i], m.face[(i + 1) % 24])
+        u.tri(mid, [cx + a[0], cy + a[1], e.mu(a), e.mv(a)], [cx + b[0], cy + b[1], e.mu(b), e.mv(b)], SHADE, 0.80) }
+    let far = m.half * 1.45
+    for pass in 0..2 { let n: u64 = 0
+        for i in 0..l.roads.len() { let kd = l.road_kind[i]
+            let points = l.roads[i].len() / 3
+            let ruts = land.rutted(kd)
+            let wide: f32 = if pass == 0 { match kd { 3 => 10.0, 0 => 7.5, 1 => 5.4, 4 => 3.6, _ => 4.4 } } else { match kd { 3 => 6.4, 0 => 4.4, 1 => 2.8, 4 => 1.7, _ => 2.2 } }
+            let col = if pass == 0 { ui.INK } else if kd == 3 { HIGH } else if kd == 0 { SEALED } else { GRAVEL }
+            let a: u64 = 0
+            while a + 1 < points { let q = m.mid[n]
+                n += 1
+                let from = a
+                a += STEP
+                let (dx, dz, r) = (q[0] - e.ox, q[1] - e.oz, far + q[2])
+                if dx * dx + dz * dz > r * r { continue }
+                for c in from..std.num.min(points - 1, from + STEP) { if ruts && c % 4 > 1 { continue }
+                    let o = c * 3
+                    seg(e, mut u, l.roads[i][o], l.roads[i][o + 1], l.roads[i][o + 3], l.roads[i][o + 4], wide, col, if pass == 0 { 0.8 } else { 1.0 }) }
+            } } }
+    path(e, mut u, m.trail_job, ui.AMBER, if m.set { 3.4 } else { 5.4 })
+    if m.set { path(e, mut u, m.trail, PINK, 5.4) }
+    for s in l.sites { let (x, y) = (e.sx(s.x - e.ox, s.z - e.oz), e.sy(s.x - e.ox, s.z - e.oz))
+        if x.abs() > 76.0 || y.abs() > 76.0 || x.abs() + y.abs() > 138.0 { continue }
+        let (px, py) = (x + cx, y + cy)
+        if s.kind == 1 { u.panel(px - 10.0, py - 10.0, 20.0, 20.0, 6.0, ui.INK, 1.0)
+            u.icon("fuel", px - 8.0, py - 8.0, 16.0, 16.0, ui.WHITE, 1.0) }
+        else { u.icon("dot", px - 7.0, py - 7.0, 14.0, 14.0, ui.INK, 1.0)
+            u.icon("dot", px - 4.5, py - 4.5, 9.0, 9.0, ui.WHITE, 1.0) } }
+    let (nx, ny) = (e.sx(0.0, -1.0) * 200.0, e.sy(0.0, -1.0) * 200.0)
+    let f = pin(nx, ny, 75.0)
+    u.icon("dot", cx + nx * f - 11.0, cy + ny * f - 11.0, 22.0, 22.0, ui.INK, 0.85)
+    u.text("N", cx + nx * f, cy + ny * f - 11.0, 19.0, 0, ui.WHITE, 1.0)
+    if m.trail_job.len() > 0 { let (x, y) = (e.sx(job[0] - e.ox, job[1] - e.oz), e.sy(job[0] - e.ox, job[1] - e.oz))
+        let g = pin(x, y, INSET)
+        target(mut u, cx + x * g, cy + y * g, 1.0) }
+    if m.set { let (x, y) = (e.sx(m.wx - e.ox, m.wz - e.oz), e.sy(m.wx - e.ox, m.wz - e.oz))
+        let g = pin(x, y, INSET)
+        mark(mut u, cx + x * g, cy + y * g, 1.0) }
+    u.icon("dot", cx - 14.0, cy - 14.0, 28.0, 28.0, ui.INK, 0.75)
+    u.spun("arrow", cx, cy, 20.0, 24.0, 0.0, ui.RED, 1.0)
+}
+/// The job: a round amber mark. The waypoint: a pink diamond.
+pub fn target(mut u: ui.Ui, x: f32, y: f32, s: f32) needs { gl.Gl } { u.icon("dot", x - 12.0 * s, y - 12.0 * s, 24.0 * s, 24.0 * s, ui.INK, 1.0)
+    u.icon("dot", x - 9.0 * s, y - 9.0 * s, 18.0 * s, 18.0 * s, ui.AMBER, 1.0) }
+pub fn mark(mut u: ui.Ui, x: f32, y: f32, s: f32) needs { gl.Gl } { diamond(mut u, x, y, 15.0 * s, ui.INK)
+    diamond(mut u, x, y, 11.5 * s, PINK)
+    diamond(mut u, x, y, 4.5 * s, ui.WHITE) }
+fn diamond(mut u: ui.Ui, x: f32, y: f32, r: f32, c: [f32; 4]) needs { gl.Gl } { u.line(x - r / 2.0, y - r / 2.0, x + r / 2.0, y + r / 2.0, r * 1.414, c, 1.0) }
+
+// ---------------------------------------------------------------- the picture of the island
+
+/// Makes the picture once per graphics context: ground, woods, water and shade of the coarse island.
+pub fn Map.paint(mut m: Map, l: land.Land) needs { gl.Gl } {
+    let n: u64 = 1024
+    let b: Vec<u8> = Vec.filled(n * n * 4, 255)
+    let hk = l.h_range / 65535.0
+    for z in 0..n { for x in 0..n {
+        let i = z * n + x
+        let h = l.hc[z * 4096 + x * 2].to_f32() * hk + l.h_min
+        let low = l.hc[std.num.min(n - 1, z + 1) * 4096 + std.num.min(n - 1, x + 1) * 2].to_f32() * hk + l.h_min
+        let sh = std.f32.clamp(0.92 + (h - low) * 0.045, 0.45, 1.3)
+        let c: [f32; 3] = [0.47, 0.50, 0.30]
+        let sn = std.f32.min(1.0, l.cp[land.P_SNOW][i].to_f32() / 90.0)
+        let sa8 = l.cp[land.P_SAND][i]
+        let ic = l.cp[land.P_ICE][i].to_f32() / 255.0
+        blend(mut c, [0.80, 0.66, 0.43], sa8.to_f32() / 255.0)
+        blend(mut c, [0.33, 0.36, 0.24], l.cp[land.P_WET][i].to_f32() / 255.0 * 0.8)
+        blend(mut c, [0.48, 0.44, 0.40], l.cp[land.P_ROCK][i].to_f32() / 255.0 * 0.8)
+        blend(mut c, [0.86, 0.90, 0.96], sn)
+        blend(mut c, if sn > 0.3 { [0.36, 0.47, 0.52] } else { [0.17, 0.27, 0.13] }, l.cp[land.P_DENS][i].to_f32() / 255.0 * 0.62)
+        for k in 0..3 { c[k] *= sh }
+        let wl = l.wc[i].to_f32() * l.water_max / 65535.0
+        if h < wl + 0.05 && sa8 < 2 { let d = std.f32.min(1.0, (wl - h) / 9.0 + 0.35)
+            c = [0.20 - 0.10 * d, 0.36 - 0.17 * d, 0.46 - 0.17 * d] }
+        blend(mut c, [0.55, 0.76, 0.90], ic)
+        for k in 0..3 { b[i * 4 + k] = (std.f32.clamp(c[k] * 255.0, 0.0, 255.0) + 0.5).to_i32().to_u8() }
+    } }
+    m.tex = glx.tex2(gl.RGBA8, 1024, 1024, gl.RGBA, gl.UNSIGNED_BYTE, .Some(b), gl.LINEAR, gl.LINEAR, gl.CLAMP_TO_EDGE)
+}
+@inline fn blend(mut c: [f32; 3], to: [f32; 3], k: f32) { for i in 0..3 { c[i] += (to[i] - c[i]) * k } }

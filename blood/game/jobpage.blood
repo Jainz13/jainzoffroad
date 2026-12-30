@@ -1,0 +1,13 @@
+/// The jobs page with its two tabs, everyday jobs and heavy missions, and what the other pages ask about work.
+namespace jobpage
+
+pub fn busy(p: play.Play) -> bool { false }
+pub fn drop(mut p: play.Play) {}
+pub fn regroup(mut p: play.Play) {}
+pub fn resume(mut p: play.Play) {}
+pub fn open(mut p: play.Play) { p.state = if p.page.heavy { pages.MISSIONS } else { pages.JOBS } }
+pub fn save(mut p: play.Play) {}
+pub fn done(p: play.Play) -> i32 { p.set.done }
+pub fn money(p: play.Play) -> str { if p.jobs.free { "Unlimited cash" } else { "$$${p.jobs.cash}" } }
+pub fn draw(p: play.Play, mut u: ui.Ui) needs { gl.Gl } {}
+pub fn tap(mut p: play.Play, u: ui.Ui, x: f32, y: f32) {}

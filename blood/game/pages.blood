@@ -1,0 +1,865 @@
+/// Which page is shown, what a finger on it does, and going from one place to another. Driving itself is in `play`.
+namespace pages
+
+pub const GARAGE: i32 = 3
+pub const SHOP: i32 = 4
+pub const JOBS: i32 = 5
+pub const MAP: i32 = 6
+pub const MENU: i32 = 7
+pub const MISSIONS: i32 = 8
+pub const FEEL: i32 = 9
+pub const PADS: i32 = 10
+
+/// The plain colours of a vehicle; the fourth number: 0 plain, 1 metallic, 2 with a white roof.
+pub const PAINT: [[f32; 4]; 11] = [[0.42, 0.055, 0.02, 0.0], [0.62, 0.60, 0.55, 0.0], [0.035, 0.10, 0.055, 0.0], [0.03, 0.085, 0.20, 0.0], [0.50, 0.33, 0.10, 0.0], [0.05, 0.052, 0.058, 0.0], [0.30, 0.31, 0.33, 1.0], [0.13, 0.20, 0.26, 1.0], [0.16, 0.30, 0.36, 2.0], [0.40, 0.17, 0.035, 2.0], [0.80, 0.80, 0.785, 0.0]]
+
+/// What is done on arriving somewhere.
+const STAY: i32 = 0
+const HOME: i32 = 1
+const RESUME: i32 = 2
+const SPAWN: i32 = 3
+const TOWED: i32 = 4
+const DROP: i32 = 5
+
+/// What the shell is asked to do, see `Pages.wants`.
+pub const KEYBOARD: i32 = 1
+pub const LEAVE: i32 = 2
+pub const SCREEN: i32 = 4
+pub const TRIGGERS: i32 = 8
+
+/// `sure` holds the part or, with this, the vehicle that waits for a second tap.
+pub const CAR: i32 = 100
+
+pub struct Pages {
+    /// where the menu goes back to
+    pub back: i32 = 3
+    /// the box under the finger; a pad's highlight moves over the same boxes
+    pub focus: focus.Focus = focus.Focus {}
+    pub tab: i32 = 0, pub note: str = "", sure: i32 = -1, sure_t: f32 = 0.0
+    /// heavy missions were the last tab of the jobs page, and which one is looked at
+    pub heavy: bool = false, pub pick: i32 = 0, list_done: i32 = -1
+    // the big map: opened to pick a place to start at, and from the garage; the place tapped; the way of the job
+    pub asking: bool = false, from_home: bool = false, spot: i32 = -1, way: Vec<f32> = []
+    // on the way
+    then: i32 = 0, to: i32 = 0, goal: [f32; 3] = [0.0; 3], text: str = "", most: u64 = 1, wait: i32 = 0, after: i32 = 2, lost_job: bool = false
+    turn: f32 = 0.0, next: Vec<str> = []
+    sky: Sky = Sky {}
+    // what the phone can do: other screens as in the Java Platform, the most pictures a second, tilt
+    pub wants: i32 = 0, pub screens: i32 = 0, pub hertz: i32 = 0, pub can_tilt: bool = false, pub version: str = "0.7"
+    since: f32 = 0.0
+}
+
+// ---------------------------------------------------------------- weather: clear, mist, storm, or going from one to the next
+
+struct Sky { storm: f32 = 0.0, mist: f32 = 0.0, st: f32 = -1.0, mi: f32 = 0.0, t: f32 = 0.0, bolt: f32 = 6.0, clock: f32 = 0.0, seed: u32 = 2463534242 }
+@overflow(wrap) fn Sky.dice(mut s: Sky) -> f32 { let x = s.seed
+    x = x ^ (x << 13)
+    x = x ^ (x >> 17)
+    x = x ^ (x << 5)
+    s.seed = x
+    (x >> 8).to_f32() / 16777216.0 }
+fn Sky.target(s: Sky, weather: i32) -> [f32; 2] { match weather { 0 => [0.0, 0.0], 1 => [0.0, 1.0], 2 => [1.0, 0.35]
+    _ => { let t = std.f32.rem(s.clock, 600.0)
+        if t < 200.0 { [0.0, 0.0] } else if t < 330.0 { [0.15, 1.0] } else if t < 520.0 { [1.0, 0.3] } else { [0.1, 0.8] } } } }
+/// The light for the weather and hour chosen; now: the weather is there at once.
+pub fn set_sky(mut p: play.Play, now: bool) {
+    if now { let t = p.page.sky.target(p.set.weather)
+        p.page.sky.storm = t[0]
+        p.page.sky.mist = t[1]
+        p.sc.wet = t[0] }
+    let (st, mi) = (p.page.sky.storm, p.page.sky.mist)
+    p.page.sky.st = st
+    p.page.sky.mi = mi
+    p.sc.env = env.of(p.set.tod).under(st, mi)
+}
+fn weather(mut p: play.Play, dt: f32) {
+    p.page.sky.clock += dt
+    let t = p.page.sky.target(p.set.weather)
+    let k = if p.set.weather == 3 { dt / 40.0 } else { dt / 5.0 }
+    p.page.sky.storm += std.f32.clamp(t[0] - p.page.sky.storm, -k, k)
+    p.page.sky.mist += std.f32.clamp(t[1] - p.page.sky.mist, -k, k)
+    p.page.sky.t += dt
+    let storm = p.page.sky.storm
+    if p.page.sky.t > 0.8 && (storm - p.page.sky.st).abs() + (p.page.sky.mist - p.page.sky.mi).abs() > 0.012 { p.page.sky.t = 0.0
+        set_sky(mut p, false) }
+    p.sc.rain = std.f32.max(0.0, (storm - 0.35) / 0.65)
+    p.sc.mist = p.page.sky.mist
+    p.sc.wet += std.f32.clamp((if p.sc.rain > 0.05 { std.f32.min(1.0, p.sc.rain * 1.4) } else { 0.0 }) - p.sc.wet, -dt / 90.0, dt / 14.0)
+    p.w.rain_wet = p.sc.wet * (1.0 - p.sc.snow_here)
+    p.sc.flash *= std.f32.max(0.0, 1.0 - dt * 9.0)
+    if storm > 0.8 { p.page.sky.bolt -= dt }
+    if storm > 0.8 && p.page.sky.bolt < 0.0 { p.page.sky.bolt = 9.0 + p.page.sky.dice() * 20.0
+        p.sc.flash = if p.set.tod == 1 { 0.30 } else { 0.8 } }
+    else if p.sc.flash > 0.02 && p.sc.flash < 0.05 && p.page.sky.bolt > 9.0 && p.page.sky.dice() < 0.3 { p.sc.flash = 0.35 }
+}
+
+// ---------------------------------------------------------------- settings and the save
+
+/// Makes the game what the settings say.
+pub fn apply(mut p: play.Play) {
+    p.qual = p.set.qual
+    p.tod = p.set.tod
+    p.rate = p.set.rate()
+    p.cam_mode = p.set.cam
+    p.sc.contact = p.set.contact
+    p.sim.cars[0].help = p.set.help
+    p.sim.cars[0].fragile = p.set.damage
+    p.jobs.free = p.set.free
+}
+fn fresh_picture(mut p: play.Play) { p.qual = p.set.qual
+    p.rate = p.set.rate()
+    p.changed = true
+    p.pace.again() }
+/// Is the player out on the road, whatever page lies over it.
+fn out(p: play.Play) -> bool { let s = p.state
+    s == play.DRIVE || s == JOBS || s == MISSIONS || s == MAP && !p.page.from_home || p.page.back == play.DRIVE && s != GARAGE && s != SHOP && s != play.LOADING && s != play.TRAVEL }
+/// Puts everything among the lines; they reach the file with the next picture.
+pub fn save(mut p: play.Play) {
+    p.set.cam = p.cam_mode
+    p.set.cash = p.jobs.cash
+    p.set.free = p.jobs.free
+    p.shop.save(mut p.set.lines.list)
+    p.map.save(mut p.set.lines)
+    if out(p) {
+        p.set.lines.put_real("x", p.sim.cars[0].p[0])
+        p.set.lines.put_real("z", p.sim.cars[0].p[2])
+        p.set.lines.put_real("yaw", p.sim.cars[0].yaw())
+        p.set.lines.put_real("fuel", p.sim.cars[0].fuel)
+        p.set.lines.put_real("dmg", p.sim.cars[0].damage)
+        p.set.lines.put_whole("scar", p.set.car)
+    }
+    p.set.stale = true
+}
+
+// ---------------------------------------------------------------- going somewhere: the land there is made first
+
+fn travel(mut p: play.Play, x: f32, z: f32, yaw: f32, text: str, then: i32, to: i32) {
+    p.state = play.TRAVEL
+    p.page.goal = [x, z, yaw]
+    p.page.text = text.clone()
+    p.page.then = then
+    p.page.to = to
+    p.page.most = 1
+    p.page.wait = 0
+    p.calm()
+    p.w.centre(x, z, false)
+}
+pub fn to_garage(mut p: play.Play, site: i32) { let i = home_of(p, site)
+    p.set.home = i
+    let q = i.to_u64()
+    let (x, z, yaw) = (p.places.all[q].bx, p.places.all[q].bz, p.places.all[q].yaw)
+    let name = p.w.land.sites[q].name.clone()
+    travel(mut p, x, z, yaw, name, HOME, i) }
+/// A garage, or the first place when it is none.
+fn home_of(p: play.Play, site: i32) -> i32 { if site >= 0 && site.to_u64() < p.w.land.sites.len() && p.w.land.sites[site.to_u64()].kind == 1 { site } else { 0 } }
+fn garage_near(p: play.Play, x: f32, z: f32) -> i32 { let b: i32 = 0
+    let bd: f32 = 1.0e9
+    for i in 0..p.w.land.sites.len() { let s = p.w.land.sites[i]
+        if s.kind != 1 { continue }
+        let d = std.f32.hypot(s.x - x, s.z - z)
+        if d < bd { bd = d
+            b = i.to_i32() } }
+    b }
+/// The first thing after loading. Called once, when the settings are known.
+pub fn start(mut p: play.Play) {
+    p.shop.load(p.set.lines.list)
+    p.jobs.cash = p.set.cash
+    p.map.load(p.w.land, p.set.lines)
+    regions(mut p)
+    apply(mut p)
+    set_sky(mut p, true)
+    let h = p.set.home
+    to_garage(mut p, h)
+}
+/// The picture memory was lost: the land is made and sent again, and the same page comes back.
+pub fn again(mut p: play.Play) {
+    if p.state != play.TRAVEL { p.page.after = p.state
+        p.page.then = STAY
+        p.page.text = "Back to where you were"
+        p.page.goal = [p.sim.cars[0].p[0], p.sim.cars[0].p[2], 0.0] }
+    p.again()
+    p.state = play.TRAVEL
+    p.page.wait = 0
+    p.page.most = 1
+}
+/// One picture on the way. `left` pieces of land are still being made.
+fn travelling(mut p: play.Play, left: u64) {
+    p.page.most = std.num.max(p.page.most, left)
+    p.page.wait += 1
+    let g = p.page.goal
+    p.w.centre(g[0], g[1], false)
+    if left != 0 || p.page.wait < 3 || !p.w.ready(g[0], g[1]) { return }
+    let then = p.page.then
+    p.page.then = STAY
+    p.tick = 0
+    if then == HOME { spawn_garage(mut p)
+        p.state = GARAGE
+        p.off_yaw = 0.0
+        p.off_pitch = 0.0 }
+    else if then == RESUME { take_over(mut p, g[0], g[1], g[2])
+        p.sim.cars[0].fuel = std.f32.min(p.sim.cars[0].s.fuel_l, p.set.lines.real("fuel", 99.0))
+        p.sim.cars[0].damage = p.set.lines.real("dmg", 0.0)
+        p.state = play.DRIVE
+        jobpage.resume(mut p) }
+    else if then == DROP { take_over(mut p, g[0], g[1], g[2])
+        p.state = play.DRIVE
+        arrived(mut p) }
+    else if then == SPAWN { let q = p.sim.cars[0].fuel
+        let d = p.sim.cars[0].damage
+        put_down(mut p, g)
+        p.sim.cars[0].fuel = q
+        p.sim.cars[0].damage = d
+        p.state = play.DRIVE
+        arrived(mut p) }
+    else if then == TOWED { put_down(mut p, g)
+        p.sim.cars[0].damage = 0.0
+        p.sim.cars[0].fuel = p.sim.cars[0].s.fuel_l
+        jobpage.regroup(mut p)
+        p.state = play.DRIVE
+        p.say("Towed, refuelled and repaired.", 4.0) }
+    else { p.state = p.page.after
+        p.cam_init = false }
+}
+fn arrived(mut p: play.Play) { let i = p.page.to.to_u64()
+    let name = p.w.land.sites[i].name.clone()
+    let lost = p.page.lost_job
+    p.page.lost_job = false
+    p.say(if lost { "You are at $name. The job was given up, its load stayed behind." } else if jobpage.busy(p) { "You are at $name. Your job goes on." } else { "You are at $name" }, 5.0)
+    save(mut p) }
+fn put_down(mut p: play.Play, g: [f32; 3]) { p.sim.cars[0].place(mut p.w, g[0], g[1], g[2])
+    p.sim.cars[0].gear_mode = 1
+    p.cam_init = false
+    p.acc = 0.0
+    p.smooth.one.clear()
+    p.calm() }
+/// The chosen vehicle, with its parts on, in the garage.
+fn spawn_garage(mut p: play.Play) {
+    let q = p.set.home.to_u64()
+    let (x, z, yaw) = (p.places.all[q].bx, p.places.all[q].bz, p.places.all[q].yaw)
+    jobpage.drop(mut p)
+    change(mut p, x, z, yaw, 360)
+    p.mud_on = 0.0
+    p.snow_on = 0.0
+    p.wet_on = 0.0
+}
+fn change(mut p: play.Play, x: f32, z: f32, yaw: f32, steps: i32) {
+    p.sim.cars.clear()
+    p.sim.cars.push(veh.Vehicle.new(p.shop.fit(p.set.car.to_u64())))
+    p.sim.cars[0].help = p.set.help
+    p.sim.cars[0].fragile = p.set.damage
+    p.sim.cars[0].place(mut p.w, x, z, yaw)
+    for _i in 0..steps { p.sim.cars[0].step(mut p.w) }
+    p.smooth.one.clear()
+}
+fn take_over(mut p: play.Play, x: f32, z: f32, yaw: f32) { change(mut p, x, z, yaw, 120)
+    p.cam_init = false
+    p.acc = 0.0
+    p.calm() }
+/// Out of the garage, or back to where the player was.
+pub fn start_drive(mut p: play.Play, resume: bool) {
+    jobpage.drop(mut p)
+    if !resume { let (x, z, yaw) = (p.sim.cars[0].p[0], p.sim.cars[0].p[2], p.sim.cars[0].yaw())
+        take_over(mut p, x, z, yaw)
+        p.state = play.DRIVE
+        if p.set.done == 0 { p.say("Pick a job. The main work is hauling goods and pulling out stuck cars.", 7.0) }
+        return }
+    let (x, z, yaw) = (p.set.lines.real("x", 0.0), p.set.lines.real("z", 0.0), p.set.lines.real("yaw", 0.0))
+    travel(mut p, x, z, yaw, "Back to where you were", RESUME, 0)
+}
+fn can_resume(p: play.Play) -> bool { p.set.lines.real("x", 0.0) > 1.0 && p.set.lines.whole("scar", -1) == p.set.car }
+
+// ---------------------------------------------------------------- places to start at
+
+/// May the player start at this place: a garage, one already found, or the one that stands for its region.
+fn may(p: play.Play, i: i32) -> bool { if i < 0 || i.to_u64() >= p.w.land.sites.len() { return false }
+    let k = i.to_u64()
+    if p.w.land.sites[k].kind == 1 || (p.set.found >> k) & 1 != 0 { return true }
+    for o in p.page.region { if o == i { return true } }
+    false }
+/// Opens the map to pick a place; home: it was asked for in the garage.
+fn ask(mut p: play.Play, home: bool) { p.page.asking = true
+    p.page.from_home = home
+    p.page.spot = if may(p, p.set.spawn) { p.set.spawn } else { -1 } }
+fn close(mut p: play.Play) { p.page.asking = false
+    p.page.from_home = false
+    p.page.spot = -1 }
+/// Goes there with the car as it is; a load, a trailer or a car on the rope stays behind, so such a job ends.
+fn go(mut p: play.Play) {
+    let to = p.page.spot
+    if !may(p, to) { return }
+    let home = p.page.asking && p.page.from_home
+    close(mut p)
+    p.set.spawn = to
+    if p.sim.cars[0].winch_on { p.sim.cars[0].unhook() }
+    p.page.lost_job = jobpage.loaded(p)
+    if p.page.lost_job { jobpage.drop(mut p) }
+    let k = to.to_u64()
+    let (x, z, yaw) = (p.places.all[k].bx, p.places.all[k].bz, p.places.all[k].yaw)
+    let name = p.w.land.sites[k].name.clone()
+    travel(mut p, x, z, yaw, name, if home { DROP } else { SPAWN }, to)
+}
+
+// ---------------------------------------------------------------- one picture
+
+/// Everything of a page before the drawing. True when the island is drawn behind it. `left` pieces of land are still being made.
+pub fn frame(mut p: play.Play, dt: f32, left: u64) -> bool {
+    if p.state == play.TRAVEL { p.time += dt
+        travelling(mut p, left)
+        return false }
+    if p.state == play.DRIVE { p.frame(dt, left)
+        driving(mut p, dt) } else {
+        p.time += dt
+        p.tick += 1
+        let at = p.sim.cars[0].p
+        if p.tick % 8 == 0 { p.w.centre(at[0], at[2], false) }
+        let _ = p.places.near(mut p.w, at[0], at[2])
+        if p.state == GARAGE || p.state == SHOP { garage(mut p, dt) }
+        p.msg_t = std.f32.max(-1.0, p.msg_t - dt)
+        if p.page.sure >= 0 { p.page.sure_t -= dt
+            if p.page.sure_t < 0.0 { p.page.sure = -1 } }
+        if p.state != MAP { p.scene(dt) } }
+    if p.state != MAP { weather(mut p, dt) }
+    p.state != MAP && p.state != play.TRAVEL
+}
+/// What the pages look after on the road: places found, the pump, the small map, and a save now and then.
+fn driving(mut p: play.Play, dt: f32) {
+    let at = p.sim.cars[0].p
+    let sp = p.sim.cars[0].speed().abs()
+    let heavy = p.sim.cars[0].trailer >= 0
+    p.map.way.heavy = heavy
+    jobpage.trail(mut p, at[0], at[2], sp, dt)
+    if p.map.say.len() > 0 { let s = std.mem.take(mut p.map.say)
+        p.say(s, 4.0) }
+    if p.map.stale { p.map.stale = false
+        save(mut p) }
+    for i in 0..std.num.min(64, p.w.land.sites.len()) {
+        if (p.set.found >> i) & 1 != 0 { continue }
+        let (dx, dz) = (at[0] - p.w.land.sites[i].x, at[2] - p.w.land.sites[i].z)
+        if dx * dx + dz * dz >= 900.0 { continue }
+        p.set.found |= 1 << i
+        if p.msg_t <= 0.0 { let name = p.w.land.sites[i].name.clone()
+            p.say("$name found. ${found(p)} of ${p.w.land.sites.len()}.", 5.0) }
+        save(mut p)
+    }
+    if sp < 1.0 { let n = p.places.near(mut p.w, at[0], at[2])
+        if n >= 0 { let k = n.to_u64()
+            let c = p.sim.cars[0]
+            if p.places.all[k].pump && std.f32.hypot(at[0] - p.places.all[k].px, at[2] - p.places.all[k].pz) < 7.5 && (c.fuel < c.s.fuel_l - 1.0 || c.damage > 0.01) {
+                p.sim.cars[0].fuel = std.f32.min(p.sim.cars[0].s.fuel_l, p.sim.cars[0].fuel + 25.0 * dt)
+                p.sim.cars[0].damage = std.f32.max(0.0, p.sim.cars[0].damage - 0.3 * dt)
+                p.say("Refuelling and repairing", 0.6) } } }
+    p.page.since += dt
+    if p.page.since > 20.0 { p.page.since = 0.0
+        save(mut p) }
+}
+fn found(p: play.Play) -> i32 { let n: i32 = 0
+    for i in 0..p.w.land.sites.len() { if i < 64 && (p.set.found >> i) & 1 != 0 { n += 1 } }
+    n }
+/// The camera goes slowly round the car.
+fn garage(mut p: play.Play, dt: f32) {
+    p.page.turn += dt * 0.10
+    let at = p.sim.cars[0].p
+    let dist = p.sim.cars[0].s.length * 1.42
+    let (sa, ca) = std.f32.sin_cos(p.page.turn + 0.5 - p.off_yaw)
+    let (sh, c) = std.f32.sin_cos(std.f32.clamp(0.24 + p.off_pitch * 0.5, 0.05, 0.7))
+    let cam = p.sc.cam
+    let (x, z) = (at[0] + sa * dist * c, at[2] + ca * dist * c)
+    cam.at = [x, std.f32.max(p.w.base(x, z) + 0.5, at[1] + 0.1 + sh * dist), z]
+    let (dx, dz) = (at[0] - x, at[2] - z)
+    let side: f32 = 0.55
+    cam.dir = v3.norm([dx + dz / dist * side, at[1] - 0.12 - cam.at[1], dz - dx / dist * side])
+    cam.up = [0.0, 1.0, 0.0]
+    cam.fov = 46.0
+    p.sc.cam = cam
+    p.sim.cars[0].rpm = 760.0
+}
+
+// ---------------------------------------------------------------- drawing
+
+/// The page over the picture. w: pixels across.
+pub fn draw(p: play.Play, mut u: ui.Ui) needs { gl.Gl } {
+    if p.state == GARAGE { garage_ui(p, mut u) } else if p.state == SHOP { shop_ui(p, mut u) }
+    else if p.state == JOBS || p.state == MISSIONS { jobpage.draw(p, mut u) } else if p.state == MAP { map_ui(p, mut u) }
+    else if p.state == MENU { menu.draw(p, mut u) } else if p.state == FEEL { feelpage.draw(p, mut u) }
+}
+/// The loading bar.
+pub fn waiting(p: play.Play, mut u: ui.Ui, left: u64) needs { gl.Gl } {
+    let part = 1.0 - left.to_f32() / p.page.most.to_f32()
+    play.splash(mut u, if p.tick == 0 && p.page.then == HOME && p.time < 60.0 { 0.7 + 0.3 * part } else { part }, p.page.text) }
+/// The letter size at which a line fits a width.
+pub fn fit(u: ui.Ui, s: str, size: f32, wide: f32) -> f32 { size * std.f32.min(1.0, wide / std.f32.max(1.0, u.width(s, size))) }
+/// Words over as many lines as they need. Gives where the next one would start.
+pub fn wrap(mut u: ui.Ui, s: str, x: f32, y0: f32, size: f32, wide: f32, step: f32, c: [f32; 4], a: f32) -> f32 needs { gl.Gl } {
+    let y = y0
+    let from: u64 = 0
+    while from < s.len() {
+        let end = s.len()
+        while u.width(s[from..end], size) > wide { let b = end - 1
+            while b > from && s.byte(b) != ' ' { b -= 1 }
+            if b <= from { break }
+            end = b }
+        u.text(s[from..end], x, y, size, -1, c, a)
+        from = end
+        while from < s.len() && s.byte(from) == ' ' { from += 1 }
+        y += step }
+    y
+}
+/// 870 m, 3.2 km
+pub fn dist(d: f32) -> str { if d < 1000.0 { "${std.f32.floor(d / 10.0 + 0.5).to_i32_sat() * 10} m" } else { "${shop.one(d / 1000.0)} km" } }
+/// A message under the top of the page.
+fn message(p: play.Play, mut u: ui.Ui, y: f32, dark: f32) needs { gl.Gl } {
+    if p.msg_t <= 0.0 || p.msg.len() == 0 { return }
+    let a = std.f32.min(1.0, p.msg_t * 2.0)
+    let sz = fit(u, p.msg, 28.0, u.w - 120.0)
+    let tw = u.width(p.msg, sz) + 48.0
+    let m = u.w / 2.0
+    u.panel(m - tw / 2.0, y, tw, 50.0, 24.0, ui.INK, dark * a)
+    u.text(p.msg, m, y + 10.0 + (28.0 - sz) / 2.0, sz, 0, ui.WHITE, a)
+}
+/// A maker's badge in a square of size s; x, y is its top left corner.
+fn badge(mut u: ui.Ui, maker: i32, x: f32, y: f32, s: f32) needs { gl.Gl } {
+    if maker < 0 { return }
+    let c = shop.COLOUR[maker.to_u64()]
+    if maker == 0 {
+        // a rice ball: rounded triangle, flat band along the bottom, a J
+        rice(mut u, x, y, s, 0.27, 1.0, c)
+        rice(mut u, x, y, s, 0.235, 0.755, [0.97, 0.96, 0.91, 1.0])
+        u.text("J", x + s * 0.5, y + s * 0.13, s * 0.60, 0, c, 1.0)
+        return }
+    // a grinning frog: wide face, two round eyes on top, one big mouth
+    let black: [f32; 4] = [0.05, 0.07, 0.05, 1.0]
+    spot(mut u, x + s * 0.26, y + s * 0.30, s * 0.21, c)
+    spot(mut u, x + s * 0.74, y + s * 0.30, s * 0.21, c)
+    u.icon("dot", x, y + s * 0.26, s, s * 0.68, c, 1.0)
+    for i in 0..2 { let (ex, ey) = (x + s * (if i == 0 { 0.26 } else { 0.74 }), y + s * 0.30)
+        spot(mut u, ex, ey, s * 0.15, ui.WHITE)
+        spot(mut u, ex + s * 0.03, ey + s * 0.01, s * 0.08, black) }
+    let (px, py) = (x, y)
+    for i in 0..15 { let a = i.to_f32() / 7.0 - 1.0
+        let (qx, qy) = (x + s * (0.5 + a * 0.34), y + s * (0.60 + 0.19 * (1.0 - a * a)))
+        if i > 0 { u.line(px, py, qx, qy, s * 0.06, black, 1.0) }
+        spot(mut u, qx, qy, s * 0.03, black)
+        px = qx
+        py = qy }
+}
+fn spot(mut u: ui.Ui, x: f32, y: f32, r: f32, c: [f32; 4]) needs { gl.Gl } { u.icon("dot", x - r, y - r, r * 2.0, r * 2.0, c, 1.0) }
+/// a triangle with corners of radius r, nothing of it lower than low
+fn rice(mut u: ui.Ui, x: f32, y: f32, s: f32, r: f32, low: f32, c: [f32; 4]) needs { gl.Gl } {
+    let (px, py) = (x, y)
+    for i in 0..37 { let k = i / 12 % 3
+        let (si, co) = std.f32.sin_cos((-152.0 + k.to_f32() * 120.0 + (i % 12).to_f32() * 124.0 / 11.0) * std.f32.PI / 180.0)
+        let qx = x + s * ((if k == 0 { 0.5 } else if k == 1 { 0.73 } else { 0.27 }) + r * co)
+        let qy = y + s * std.f32.min(low, (if k == 0 { 0.29 } else { 0.73 }) + r * si)
+        if i > 0 { u.flat([x + s * 0.5, y + s * 0.5], [px, py], [qx, qy], c, 1.0) }
+        px = qx
+        py = qy }
+}
+fn root(c: [f32; 4]) -> [f32; 4] { [std.f32.sqrt(c[0]), std.f32.sqrt(c[1]), std.f32.sqrt(c[2]), 1.0] }
+/// The number plate as a picture.
+fn show_plate(mut u: ui.Ui, t: str, x: f32, y: f32, w: f32, h: f32) needs { gl.Gl } {
+    let dark: [f32; 4] = [0.06, 0.07, 0.09, 1.0]
+    u.panel(x, y, w, h, 9.0, dark, 1.0)
+    u.panel(x + 3.0, y + 3.0, w - 6.0, h - 6.0, 7.0, [0.93, 0.93, 0.91, 1.0], 1.0)
+    let s = h * 0.78
+    let tw = u.width(t, s)
+    if tw > w - 24.0 { s *= (w - 24.0) / tw }
+    u.text(t, x + w / 2.0, y + h / 2.0 - s * 0.60, s, 0, dark, 1.0)
+}
+fn round(v: f32) -> i32 { std.f32.floor(v + 0.5).to_i32_sat() }
+
+fn garage_ui(p: play.Play, mut u: ui.Ui) needs { gl.Gl } {
+    let (l, rr) = (p.l, p.r)
+    let s = p.sim.cars[0].s
+    let car = p.set.car.to_u64()
+    let mine = p.shop.owned(car)
+    let home = p.w.land.sites[p.set.home.to_u64()].name
+    let done = jobpage.done(p)
+    let cash = jobpage.money(p)
+    u.panel(l - 14.0, 14.0, 330.0, 92.0, 22.0, ui.INK, 0.46)
+    u.text("JAINZ OFFROAD", l, 22.0, 40.0, -1, ui.WHITE, 1.0)
+    u.text("$home   $cash   $done ${if done == 1 { "job" } else { "jobs" }} done", l, 68.0, 24.0, -1, ui.ICE, 0.9)
+    u.chip("menu", "", rr - 64.0, 20.0, 64.0, 64.0, false, ui.AMBER)
+    if mine { u.chip("map", "", rr - 138.0, 20.0, 64.0, 64.0, false, ui.AMBER) }
+    u.panel(l, 372.0, 430.0, 314.0, 26.0, ui.INK, 0.60)
+    let mk = spec.maker(s.id)
+    if mk >= 0 { badge(mut u, mk, l + 24.0, 388.0, 68.0)
+        u.text(shop.SLOGAN[mk.to_u64()], l + 106.0, 437.0, 22.0, -1, ui.ICE, 1.0) }
+    let full = shop.full(s)
+    u.text(full, l + 106.0, 386.0, fit(u, full, 44.0, 298.0), -1, ui.WHITE, 1.0)
+    let _ = wrap(mut u, s.blurb, l + 26.0, 476.0, 22.0, 380.0, 25.0, ui.WHITE, 1.0)
+    let at = "${(car + 1) % save.CARS + 1} of ${save.CARS}${if mine { "" } else { ", not yours yet" }}"
+    let aw = std.f32.max(86.0, u.width(at, 22.0) + 36.0)
+    u.panel(l + 446.0, 554.0, aw, 36.0, 16.0, ui.INK, 0.6)
+    u.text(at, l + 446.0 + aw / 2.0, 560.0, 22.0, 0, if mine { ui.WHITE } else { ui.AMBER }, 1.0)
+    let pk = shop.pull(s)
+    for i in 0..3 { let y = 544.0 + i.to_f32() * 29.0
+        u.text(match i { 0 => "Pull", 1 => "Weight", _ => "Travel" }, l + 26.0, y, 22.0, -1, ui.WHITE, 0.75)
+        u.rect(l + 110.0, y + 12.0, 200.0, 5.0, ui.WHITE, 0.18)
+        u.rect(l + 110.0, y + 12.0, 200.0 * std.f32.min(1.0, match i { 0 => pk / 520.0, 1 => s.mass / 2500.0, _ => (s.droop + s.bump) / 0.32 }), 5.0, ui.AMBER, 1.0)
+        u.text(match i { 0 => "${round(pk)} Nm", 1 => "${round(s.mass)} kg", _ => "${round((s.droop + s.bump) * 100.0)} cm" }, l + 404.0, y, 22.0, 1, ui.WHITE, 1.0) }
+    for i in 0..PAINT.len() { let (x, y, c) = (l + 24.0 + i.to_f32() * 36.0, 643.0, PAINT[i])
+        u.icon("dot", x, y, 31.0, 31.0, root(c), 1.0)
+        if c[3] > 0.0 { u.icon("dot", x + 9.0, y + (if c[3] > 1.0 { 1.0 } else { 7.0 }), 14.0, 9.0, ui.WHITE, if c[3] > 1.0 { 1.0 } else { 0.45 }) }
+        if i.to_i32() == p.set.paints[car] { u.icon("ring", x - 5.0, y - 5.0, 41.0, 41.0, ui.AMBER, 1.0) } }
+    show_plate(mut u, p.set.plate, l, 310.0, 190.0, 50.0)
+    u.panel(l + 198.0, 316.0, 118.0, 38.0, 16.0, ui.INK, 0.6)
+    u.text("Tap to edit", l + 257.0, 323.0, 21.0, 0, ui.WHITE, 1.0)
+    u.chip("left", "", l + 446.0, 600.0, 86.0, 86.0, false, ui.AMBER)
+    u.chip("right", "", l + 542.0, 600.0, 86.0, 86.0, false, ui.AMBER)
+    if !mine {
+        let c = p.shop.price_of(car)
+        let can = p.jobs.can(c)
+        let sure = p.page.sure == CAR
+        u.panel(rr - 270.0, 600.0, 270.0, 86.0, 26.0, if can { ui.AMBER } else { ui.INK }, if can { 1.0 } else { 0.8 })
+        if sure { u.panel(rr - 270.0, 548.0, 270.0, 42.0, 18.0, ui.INK, 0.7)
+            u.text("Buy for \$$c?", rr - 135.0, 555.0, 24.0, 0, ui.WHITE, 1.0) }
+        u.text(if sure { "Tap again" } else { "Buy \$$c" }, rr - 135.0, 618.0, 44.0, 0, if can { ui.INK } else { ui.WHITE }, 1.0)
+        if !can { u.panel(rr - 270.0, 548.0, 270.0, 42.0, 18.0, ui.INK, 0.6)
+            u.text("\$${c - p.jobs.cash} more to earn", rr - 135.0, 555.0, 24.0, 0, ui.ICE, 1.0) }
+        message(p, mut u, 126.0, 0.8)
+        return
+    }
+    u.panel(rr - 536.0, 600.0, 250.0, 86.0, 26.0, ui.INK, 0.72)
+    u.text("Workshop", rr - 411.0, 610.0, 40.0, 0, ui.WHITE, 1.0)
+    u.text("${p.shop.fitted(car)} of ${p.shop.most(car)} parts", rr - 411.0, 654.0, 22.0, 0, ui.ICE, 1.0)
+    message(p, mut u, 126.0, 0.8)
+    let can = can_resume(p)
+    u.panel(rr - 270.0, 600.0, 270.0, 86.0, 26.0, ui.AMBER, 1.0)
+    u.text(if can { "Continue" } else { "Drive" }, rr - 135.0, 616.0, 48.0, 0, ui.INK, 1.0)
+    if can { u.panel(rr - 270.0, 526.0, 270.0, 60.0, 22.0, ui.INK, 0.6)
+        u.text("Start at $home", rr - 135.0, 541.0, 26.0, 0, ui.WHITE, 1.0) }
+}
+
+// ---- workshop: two columns of parts, bought with a second tap
+fn shop_w(p: play.Play) -> f32 { (p.r - p.l - 16.0) / 2.0 }
+fn shop_x(p: play.Play, i: u64) -> f32 { p.l + (i % 2).to_f32() * (shop_w(p) + 16.0) }
+fn shop_y(i: u64) -> f32 { 104.0 + (i / 2).to_f32() * 152.0 }
+/// The second of two numbers doesn't need its first words again.
+fn small(s: str) -> str { let i: u64 = 0
+    while i < s.len() && !(s.byte(i) >= '0' && s.byte(i) <= '9') && s.byte(i) != '+' { i += 1 }
+    s[i..s.len()].clone() }
+fn open_shop(mut p: play.Play) { let car = p.set.car.to_u64()
+    p.page.next.clear()
+    for i in 0..shop.N { let t = small(shop.number(p.shop.next(car, i), i))
+        p.page.next.push(t) }
+    p.page.sure = -1
+    p.state = SHOP }
+fn shop_ui(p: play.Play, mut u: ui.Ui) needs { gl.Gl } {
+    let (l, rr, cw) = (p.l, p.r, shop_w(p))
+    let car = p.set.car.to_u64()
+    let mk = spec.maker(p.shop.base[car].id)
+    u.cover(ui.INK, 0.62)
+    u.text("Workshop", l, 18.0, 60.0, -1, ui.WHITE, 1.0)
+    badge(mut u, mk, l + 240.0, 24.0, 60.0)
+    if p.msg_t > 0.0 && p.msg.len() > 0 { u.text(p.msg, l + 314.0, 40.0, fit(u, p.msg, 28.0, rr - 204.0 - l - 314.0), -1, ui.AMBER, std.f32.min(1.0, p.msg_t * 2.0)) }
+    else { u.text("${shop.full(p.shop.base[car])}   ${jobpage.money(p)}", l + 314.0, 40.0, 30.0, -1, ui.ICE, 1.0) }
+    u.panel(rr - 190.0, 18.0, 190.0, 70.0, 22.0, ui.AMBER, 1.0)
+    u.text("Back", rr - 95.0, 32.0, 38.0, 0, ui.INK, 1.0)
+    for i in 0..shop.N {
+        let (x, y) = (shop_x(p, i), shop_y(i))
+        let full = p.shop.full(car, i)
+        let c = p.shop.price(car, i)
+        let rich = p.jobs.can(c)
+        let sure = p.page.sure == i.to_i32()
+        let name = p.shop.name(car, i)
+        u.panel(x, y, cw, 142.0, 22.0, ui.INK, 0.84)
+        u.text(name, x + 22.0, y + 10.0, 36.0, -1, ui.WHITE, 1.0)
+        let tx = x + 34.0 + u.width(name, 36.0)
+        if !shop.built_in(p.shop.base[car], i) { for k in 0..shop.steps(i) { let on = k < p.shop.level[car][i]
+            u.icon("dot", tx + k.to_f32() * 22.0, y + 24.0, 16.0, 16.0, if on { ui.GREEN } else { ui.WHITE }, if on { 1.0 } else { 0.25 }) } }
+        let _ = wrap(mut u, p.shop.what(car, i), x + 22.0, y + 54.0, 22.0, cw - 244.0, 25.0, ui.ICE, 1.0)
+        let a = shop.number(p.sim.cars[0].s, i)
+        let nx = if full || i >= p.page.next.len() { a } else { "$a, then ${p.page.next[i]}" }
+        u.text(nx, x + 22.0, y + 108.0, fit(u, nx, 22.0, cw - 234.0), -1, if full { ui.GREEN } else { ui.AMBER }, 1.0)
+        let bx = x + cw - 194.0
+        if full { u.text("Fitted", bx + 87.0, y + 52.0, 34.0, 0, ui.GREEN, 1.0)
+            continue }
+        u.panel(bx, y + 24.0, 174.0, 94.0, 22.0, if sure { ui.AMBER } else { ui.WHITE }, if sure { 1.0 } else if rich { 0.16 } else { 0.06 })
+        u.text(if sure { "Tap again" } else { "Buy \$$c" }, bx + 87.0, y + (if sure { 36.0 } else { 51.0 }), if sure { 28.0 } else { 36.0 }, 0, if sure { ui.INK } else { ui.WHITE }, if sure || rich { 1.0 } else { 0.5 })
+        if sure { u.text("\$$c", bx + 87.0, y + 70.0, 32.0, 0, ui.INK, 1.0) }
+    }
+    let (x, y) = (shop_x(p, 7), shop_y(7))
+    u.text("${p.shop.fitted(car)} of ${p.shop.most(car)} parts fitted", x + 22.0, y + 8.0, 30.0, -1, ui.WHITE, 1.0)
+    u.text("Undamaged goods and no recovery each pay a tenth more.", x + 22.0, y + 44.0, 22.0, -1, ui.ICE, 1.0)
+    if mk >= 0 { let _ = wrap(mut u, shop.HISTORY[mk.to_u64()], x + 22.0, y + 80.0, 22.0, cw - 44.0, 25.0, ui.WHITE, 1.0) }
+}
+/// The first tap asks, the second one buys.
+fn pay(mut p: play.Play, what: i32, cost: i32) -> bool {
+    if !p.jobs.can(cost) { p.page.sure = -1
+        let cash = p.jobs.cash
+        p.say("You have \$$cash. This costs \$$cost, so earn \$${cost - cash} more.", 4.0)
+        return false }
+    if p.page.sure != what { p.page.sure = what
+        p.page.sure_t = 5.0
+        p.msg_t = 0.0
+        return false }
+    p.page.sure = -1
+    true
+}
+
+// ---------------------------------------------------------------- the big map
+
+const ROAD: [[f32; 4]; 5] = [[0.13, 0.13, 0.16, 1.0], [0.40, 0.22, 0.10, 1.0], [0.40, 0.22, 0.10, 1.0], [0.62, 0.20, 0.04, 1.0], [0.40, 0.22, 0.10, 1.0]]
+const SIDE: f32 = 672.0
+const DOWN: f32 = 24.0
+fn label_at(p: play.Play, u: ui.Ui, i: u64, x: f32, x0: f32) -> (f32, f32) { let tw = u.width(p.w.land.sites[i].name, 19.0)
+    (if x + tw + 26.0 > x0 + SIDE { x - 25.0 - tw } else { x + 13.0 }, tw) }
+fn map_ui(p: play.Play, mut u: ui.Ui) needs { gl.Gl } {
+    let (x0, y0) = (p.l + 60.0, DOWN)
+    let k = SIDE / land.SIZE
+    let sites = p.w.land.sites.len()
+    let page = p.page
+    u.use(p.map.tex)
+    u.quad(x0, y0, SIDE, SIDE, [0.0, 0.0, 1.0, 1.0], ui.WHITE, 1.0)
+    for i in 0..p.w.land.roads.len() { let r: [f32] = p.w.land.roads[i]
+        let kd = p.w.land.road_kind[i]
+        let ruts = land.rutted(kd)
+        let wide: f32 = match kd { 3 => 5.0, 0 => 3.6, 4 => 1.5, _ => 2.2 }
+        let j: u64 = 0
+        while j + 8 < r.len() { if !ruts || j % 24 < 12 { u.line(x0 + r[j] * k, y0 + r[j + 1] * k, x0 + r[j + 6] * k, y0 + r[j + 7] * k, wide, ROAD[kd.to_u64()], 0.95) }
+            j += 6 } }
+    // the ways
+    if jobpage.target(p) is .Some(to) {
+        for s in 0..2 { let j: u64 = 0
+            while j + 3 < page.way.len() { u.line(x0 + page.way[j] * k, y0 + page.way[j + 1] * k, x0 + page.way[j + 2] * k, y0 + page.way[j + 3] * k, if s == 0 { 8.0 } else { 5.0 }, if s == 0 { ui.INK } else { ui.AMBER }, 1.0)
+                j += 2 } }
+        map.target(mut u, x0 + to[0] * k, y0 + to[1] * k, 1.1) }
+    if p.map.waypoint() { let t: [f32] = p.map.trail
+        let n = t.len()
+        for s in 0..2 { let a: u64 = 0
+            let j: u64 = 2
+            while j + 1 < n { if j + 3 >= n || (t[j] - t[a]).abs() + (t[j + 1] - t[a + 1]).abs() > 40.0 {
+                    u.line(x0 + t[a] * k, y0 + t[a + 1] * k, x0 + t[j] * k, y0 + t[j + 1] * k, if s == 0 { 7.0 } else { 4.0 }, if s == 0 { ui.INK } else { map.PINK }, 1.0)
+                    a = j }
+                j += 2 } } }
+    for i in 0..sites { let q = p.w.land.sites[i]
+        let f = (p.set.found >> i) & 1 != 0
+        let (x, y) = (x0 + q.x * k, y0 + q.z * k)
+        let n = i.to_i32()
+        if page.spot == n || page.asking && may(p, n) { u.icon("ring", x - 19.0, y - 19.0, 38.0, 38.0, if page.spot == n { ui.AMBER } else { ui.GREEN }, 1.0) }
+        if q.kind == 1 { u.panel(x - 11.0, y - 11.0, 22.0, 22.0, 6.0, ui.INK, 1.0)
+            u.icon("fuel", x - 9.0, y - 9.0, 18.0, 18.0, if f { ui.GREEN } else { ui.AMBER }, 1.0) }
+        else { u.icon("dot", x - 8.0, y - 8.0, 16.0, 16.0, ui.INK, 1.0)
+            u.icon("dot", x - 5.0, y - 5.0, 10.0, 10.0, if f { ui.GREEN } else { ui.AMBER }, 1.0) }
+        if q.kind == 7 && !f { continue }
+        let tw = u.width(q.name, 19.0)
+        let tx = if x + tw + 26.0 > x0 + SIDE { x - 15.0 - tw - 10.0 } else { x + 13.0 }
+        u.panel(tx, y - 12.0, tw + 10.0, 24.0, 8.0, ui.INK, 0.66)
+        u.text(q.name, tx + 5.0, y - 11.0, 19.0, -1, ui.WHITE, 1.0) }
+    let (vx, vy) = (x0 + p.sim.cars[0].p[0] * k, y0 + p.sim.cars[0].p[2] * k)
+    u.icon("dot", vx - 17.0, vy - 17.0, 34.0, 34.0, ui.INK, 0.8)
+    u.spun("arrow", vx, vy, 22.0, 26.0, std.f32.PI - p.sim.cars[0].yaw(), ui.RED, 1.0)
+    if p.map.waypoint() { map.mark(mut u, x0 + p.map.x() * k, y0 + p.map.z() * k, 1.2) }
+    let tx = x0 + SIDE + 34.0
+    let room = p.r - tx
+    if jobpage.busy(p) { let (t, w) = (jobpage.title(p), "${jobpage.head(p)}  ${dist(jobpage.left(p))}")
+        u.text(t, tx, 32.0, fit(u, t, 30.0, room), -1, ui.WHITE, 1.0)
+        u.text(w, tx, 68.0, fit(u, w, 23.0, room), -1, ui.AMBER, 1.0) } else { u.text("No job yet", tx, 32.0, 34.0, -1, ui.WHITE, 1.0) }
+    map.mark(mut u, tx + 14.0, 128.0, 1.0)
+    if p.map.waypoint() { u.text(p.map.name, tx + 40.0, 104.0, 30.0, -1, ui.WHITE, 1.0)
+        u.text("${dist(p.map.left)} by road", tx + 40.0, 138.0, 23.0, -1, map.PINK, 1.0) }
+    else { u.text("Tap the map to set a waypoint", tx + 40.0, 115.0, 24.0, -1, ui.WHITE, 1.0) }
+    for i in 0..4 { let y = 200.0 + i.to_f32() * 36.0
+        u.rect(tx, y, 44.0, 14.0, if i < 2 { ui.WHITE } else { ui.INK }, 0.75)
+        u.line(tx, y + 7.0, tx + 44.0, y + 7.0, 5.0, match i { 0 => ROAD[0], 1 => ROAD[1], 2 => ui.AMBER, _ => map.PINK }, 1.0)
+        u.text(match i { 0 => "Sealed road", 1 => "Gravel road and trail", 2 => "Way to your job", _ => "Way to your waypoint" }, tx + 58.0, y - 8.0, 24.0, -1, ui.WHITE, 0.9) }
+    u.icon("fuel", tx + 10.0, 340.0, 24.0, 24.0, ui.WHITE, 1.0)
+    u.text("Garage, fuel and repair", tx + 58.0, 338.0, 24.0, -1, ui.WHITE, 0.9)
+    let many = "${found(p)} of $sites places found"
+    u.text(many, tx, 384.0, 24.0, -1, ui.ICE, 0.9)
+    if page.asking { u.panel(tx - 8.0, 20.0, p.r - tx + 8.0, 480.0, 20.0, ui.INK, 1.0)
+        u.text(if page.from_home { "Start at" } else { "Respawn at" }, tx, 32.0, 44.0, -1, ui.WHITE, 1.0)
+        let _ = wrap(mut u, "Tap a place with a green ring. These are the garages, one place in every region, and every place you have found.", tx, 96.0, 24.0, room - 6.0, 27.0, ui.ICE, 1.0)
+        if jobpage.loaded(p) { let _ = wrap(mut u, "Your job would be given up, because its load stays behind.", tx, 232.0, 24.0, room - 6.0, 27.0, ui.AMBER, 1.0) }
+        u.text(many, tx, 318.0, 24.0, -1, ui.ICE, 0.9) }
+    if page.spot >= 0 { let nm = p.w.land.sites[page.spot.to_u64()].name
+        u.panel(tx, 420.0, 270.0, 80.0, 24.0, ui.GREEN, 1.0)
+        u.text("Start here", tx + 135.0, 428.0, 36.0, 0, ui.INK, 1.0)
+        u.text(nm, tx + 135.0, 468.0, fit(u, nm, 22.0, 250.0), 0, ui.INK, 1.0) }
+    if p.map.waypoint() && !page.asking { u.panel(tx, 512.0, 270.0, 76.0, 24.0, ui.INK, 1.0)
+        u.panel(tx + 2.0, 514.0, 266.0, 72.0, 22.0, ui.WHITE, 0.16)
+        u.text("Clear waypoint", tx + 135.0, 532.0, 32.0, 0, ui.WHITE, 1.0) }
+    u.panel(tx, 606.0, 270.0, 80.0, 24.0, ui.AMBER, 1.0)
+    u.text("Back", tx + 135.0, 622.0, 44.0, 0, ui.INK, 1.0)
+}
+/// Any spot on the big map sets the waypoint there; places can be tapped on their name too.
+fn map_tap(mut p: play.Play, u: ui.Ui, x: f32, y: f32) {
+    let (x0, y0) = (p.l + 60.0, DOWN)
+    let k = SIDE / land.SIZE
+    let tx = x0 + SIDE + 34.0
+    if p.page.hit(x, y, tx - 8.0, 598.0, 286.0, 104.0) { p.state = if p.page.asking && p.page.from_home { GARAGE } else { play.DRIVE }
+        close(mut p)
+        p.calm()
+        return }
+    if p.page.spot >= 0 && p.page.hit(x, y, tx - 8.0, 414.0, 286.0, 90.0) { go(mut p)
+        return }
+    if p.map.waypoint() && !p.page.asking && p.page.hit(x, y, tx - 8.0, 504.0, 286.0, 90.0) { p.map.clear()
+        p.map.stale = false
+        save(mut p)
+        return }
+    if !p.page.hit(x, y, x0, y0, SIDE, SIDE) { return }
+    let lb: i32 = -1
+    let st: i32 = -1
+    let sd: f32 = 26.0
+    for i in 0..p.w.land.sites.len() { let (qx, qy) = (x0 + p.w.land.sites[i].x * k, y0 + p.w.land.sites[i].z * k)
+        let (a, tw) = label_at(p, u, i, qx, x0)
+        if x >= a && x <= a + tw + 10.0 && y >= qy - 14.0 && y <= qy + 14.0 { lb = i.to_i32() }
+        let d = std.f32.hypot(qx - x, qy - y)
+        if d < sd { sd = d
+            st = i.to_i32() } }
+    if st < 0 { st = lb }
+    p.page.spot = if may(p, st) { st } else { -1 }
+    if p.page.asking { return }
+    let heavy = p.sim.cars[0].trailer >= 0
+    let at = p.sim.cars[0].p
+    p.map.tap(p.w.land, (x - x0) / k, (y - y0) / k, k, lb, heavy)
+    p.map.look(at[0], at[2])
+    p.map.stale = false
+    save(mut p)
+}
+pub fn open_map(mut p: play.Play) { close(mut p)
+    p.state = MAP
+    jobpage.way(mut p)
+    p.calm() }
+
+// ---------------------------------------------------------------- fingers
+
+/// Is the finger in this box; while a pad's highlight looks for boxes, the box is noted.
+pub fn Pages.hit(mut g: Pages, x: f32, y: f32, bx: f32, by: f32, bw: f32, bh: f32) -> bool { g.focus.hit(x, y, bx, by, bw, bh) }
+
+/// Every finger comes here; which page gets it depends on the state. action 0 down, 1 moved, 2 up; x and y on the page.
+pub fn touch(mut p: play.Play, u: ui.Ui, id: i32, action: i32, x: f32, y: f32) {
+    if id < 0 || id >= 12 || p.state == play.LOADING { return }
+    if p.state == play.DRIVE { p.touch(id, action, x, y, u.w)
+        return }
+    let i = id.to_u64()
+    if action == 0 { p.px[i] = x
+        p.py[i] = y
+        p.own[i] = 0
+        tap(mut p, u, i, x, y) }
+    // turning the car in the garage goes the same way as the camera on the road
+    else { p.touch(id, action, x, y, u.w) }
+}
+/// Notes every box of the page shown, for a pad's highlight.
+pub fn probe(mut p: play.Play, u: ui.Ui) { p.page.focus.clear()
+    p.page.focus.asking = true
+    if p.state != play.DRIVE && p.state != play.TRAVEL { tap(mut p, u, 11, -1.0e9, -1.0e9) }
+    p.page.focus.asking = false }
+/// A finger that came down on a page.
+pub fn tap(mut p: play.Play, u: ui.Ui, i: u64, x: f32, y: f32) {
+    let s = p.state
+    if s == GARAGE { garage_tap(mut p, i, x, y) } else if s == SHOP { shop_tap(mut p, x, y) }
+    else if s == MAP { map_tap(mut p, u, x, y) } else if s == JOBS || s == MISSIONS { jobpage.tap(mut p, u, x, y) }
+    else if s == MENU { menu.tap(mut p, u, x, y) } else if s == FEEL { feelpage.tap(mut p, u, x, y) }
+}
+fn garage_tap(mut p: play.Play, i: u64, x: f32, y: f32) {
+    let (l, rr) = (p.l, p.r)
+    let car = p.set.car.to_u64()
+    if p.page.hit(x, y, rr - 74.0, 10.0, 84.0, 84.0) { menu.open(mut p, GARAGE)
+        return }
+    if p.shop.owned(car) && p.page.hit(x, y, rr - 146.0, 10.0, 72.0, 84.0) { p.state = MAP
+        p.page.way.clear()
+        ask(mut p, true)
+        return }
+    for k in 0..PAINT.len() { if p.page.hit(x, y, l + 23.0 + k.to_f32() * 36.0, 624.0, 36.0, 66.0) { p.set.paints[car] = k.to_i32()
+        save(mut p)
+        return } }
+    if p.page.hit(x, y, l, 306.0, 330.0, 60.0) { p.page.wants |= KEYBOARD
+        return }
+    let d: i32 = if p.page.hit(x, y, l + 446.0, 600.0, 90.0, 90.0) { -1 } else if p.page.hit(x, y, l + 540.0, 600.0, 92.0, 90.0) { 1 } else { 0 }
+    if d != 0 { p.page.sure = -1
+        p.msg_t = 0.0
+        p.set.car = (p.set.car + d + 9) % 9
+        spawn_garage(mut p)
+        save(mut p)
+        return }
+    if !p.shop.owned(car) {
+        if p.page.hit(x, y, rr - 280.0, 540.0, 290.0, 160.0) { let c = p.shop.price_of(car)
+            if pay(mut p, CAR, c) && p.shop.buy_car(car, mut p.jobs) { save(mut p)
+                let name = shop.full(p.shop.base[car])
+                p.say("$name is yours", 4.0) }
+            return }
+        if !p.page.focus.asking { p.page.sure = -1
+            p.own[i] = play.C_CAM }
+        return }
+    if p.page.hit(x, y, rr - 540.0, 592.0, 256.0, 110.0) { open_shop(mut p)
+        return }
+    let can = can_resume(p)
+    if p.page.hit(x, y, rr - 280.0, 592.0, 290.0, 110.0) { start_drive(mut p, can)
+        return }
+    if can && p.page.hit(x, y, rr - 280.0, 520.0, 290.0, 70.0) { start_drive(mut p, false)
+        return }
+    if !p.page.focus.asking { p.own[i] = play.C_CAM }
+}
+fn shop_tap(mut p: play.Play, x: f32, y: f32) {
+    let car = p.set.car.to_u64()
+    if p.page.hit(x, y, p.r - 204.0, 8.0, 220.0, 90.0) { p.page.sure = -1
+        p.state = GARAGE
+        return }
+    for i in 0..shop.N { if p.shop.full(car, i) { continue }
+        let (bx, by) = (shop_x(p, i) + shop_w(p) - 204.0, shop_y(i) + 8.0)
+        if !p.page.hit(x, y, bx, by, 200.0, 126.0) { continue }
+        let name = p.shop.name(car, i)
+        let c = p.shop.price(car, i)
+        if pay(mut p, i.to_i32(), c) && p.shop.buy(car, i, mut p.jobs) { spawn_garage(mut p)
+            open_shop(mut p)
+            save(mut p)
+            p.say("$name fitted", 3.0) }
+        return }
+    if !p.page.focus.asking { p.page.sure = -1 }
+}
+/// The right side of the menu: 0 back to where we came from, then what helps on the road.
+pub fn menu_side(mut p: play.Play, i: i32) {
+    if i == 0 { p.state = p.page.back
+        p.calm() }
+    else if i == 1 { p.recover()
+        jobpage.regroup(mut p)
+        p.state = play.DRIVE }
+    else if i == 2 { open_map(mut p)
+        ask(mut p, false) }
+    else if i == 3 { let g = garage_near(p, p.sim.cars[0].p[0], p.sim.cars[0].p[2])
+        let k = g.to_u64()
+        if p.sim.cars[0].winch_on { p.sim.cars[0].unhook() }
+        let (x, z, yaw) = (p.places.all[k].bx, p.places.all[k].bz, p.places.all[k].yaw)
+        let name = p.w.land.sites[k].name.clone()
+        travel(mut p, x, z, yaw, name, TOWED, g) }
+    else { save(mut p)
+        p.page.back = GARAGE
+        let g = garage_near(p, p.sim.cars[0].p[0], p.sim.cars[0].p[2])
+        to_garage(mut p, g) }
+}
+/// Android's way back. The shell closes the game when `wants` says LEAVE.
+pub fn back(mut p: play.Play) {
+    let s = p.state
+    if s == play.DRIVE { menu.open(mut p, play.DRIVE)
+        save(mut p) }
+    else if s == MAP && p.page.asking && p.page.from_home { close(mut p)
+        p.state = GARAGE }
+    else if s == MAP || s == JOBS || s == MISSIONS { close(mut p)
+        p.state = play.DRIVE }
+    else if s == FEEL { feelpage.close(mut p) }
+    else if s == PADS { p.state = MENU }
+    else if s == MENU { p.state = p.page.back }
+    else if s == SHOP { p.page.sure = -1
+        p.state = GARAGE }
+    else if s == GARAGE { save(mut p)
+        p.page.wants |= LEAVE }
+    p.calm()
+}
+/// What was typed for the plate: letters and digits are kept, eight at most.
+pub fn typed(mut p: play.Play, t: str) {
+    let c = ""
+    let n: i32 = 0
+    for i in 0..t.len() { if n >= 8 { break }
+        let b = t.byte(i)
+        if b >= 'a' && b <= 'z' { b -= 32 }
+        if b >= 'A' && b <= 'Z' || b >= '0' && b <= '9' { c.push(t_of(b))
+            n += 1 } else if b == ' ' && c.len() > 0 && !c.ends_with(" ") { c.push(" ") } }
+    let plate = c.trim().clone()
+    if plate.len() == 0 { p.say("A plate needs letters or digits", 3.0)
+        return }
+    p.say("Your plate now says $plate", 3.0)
+    p.set.plate = plate
+    save(mut p)
+}
+fn t_of(b: u8) -> str { std.text.from_utf8([b]) ?? "" }
