@@ -157,6 +157,10 @@ pub struct Pace {
     pub fps: f32 = 60.0, pub ms: f32 = 16.7, pub calc: f32 = 0.0, pub draw: f32 = 0.0, pub gpu: f32 = 0.0, pub scale: f32 = 1.0
     from: u64 = 0, n: u64 = 0
     q: [u32; 4] = [0, 0, 0, 0], head: u64 = 0, tail: u64 = 0, timer: bool = false, open: bool = false, bad: i32 = 0, broken: bool = false
+    /// told by the shell: 0 cool, 1 warm, 2 hot; and one beat of the screen in ms
+    pub heat: i32 = 0, pub beat: f32 = 16.667
+    /// the phone was warm just now, so 120 waits; slow: the chosen rate is too much even with the fewest pixels; less: how many steps down from it
+    pub warm: bool = false, cool: f32 = 0.0, slow: bool = false, pub less: i32 = 0, slow_for: f32 = 0.0
     at: u64 = 0, slow_ms: f32 = 16.7, late: f32 = 0.0, room: f32 = 0.0, calm: f32 = 5000.0, since: f32 = 0.0
 }
 const TIME: u32 = 0x88BF
@@ -211,6 +215,9 @@ pub fn Pace.end(mut p: Pace) needs { gl.Gl } { if p.open { gl.Gl.end_query(TIME)
     p.open = false } }
 /// Another setting or frame rate was chosen: find out again what this phone can do.
 pub fn Pace.again(mut p: Pace) { p.at = 0
+    p.slow = false
+    p.less = 0
+    p.slow_for = 0.0
     p.scale = 1.0
     p.late = 0.0
     p.room = 0.0
@@ -228,15 +235,26 @@ pub fn Pace.adapt(mut p: Pace, took: f32, may: f32) {
     p.slow_ms += (std.f32.min(100.0, took) - p.slow_ms) * 0.05
     p.since += took
     if p.since < 700.0 { return }
+    let least: u64 = if p.heat == 0 { 0 } else { 1 }
     // otherwise the processor is what holds it up, and fewer pixels would not help
     let full = !p.timer || p.gpu == 0.0 || p.gpu > may * 0.72
     p.late = if p.slow_ms > may * 1.14 { p.late + took } else { 0.0 }
+    if p.at < least { p.to(least)
+        return }
     if p.late > 900.0 && full && p.at < STEP.len() - 1 {
         if p.since < 9000.0 { p.calm = std.f32.min(240000.0, p.calm * 2.0) }
         p.to(p.at + (if p.gpu > may * 1.5 || (!p.timer && p.slow_ms > may * 1.6) { 2 } else { 1 }))
         return
     }
-    if p.at > 0 {
+    if p.late > 5000.0 && (p.at == STEP.len() - 1 || !full) { p.slow = true
+        p.less = std.num.min(2, p.less + 1)
+        p.slow_for = 0.0
+        p.late = 0.0 }
+    if p.slow { p.slow_for += took
+        if p.slow_for > 300000.0 { p.slow = false
+            p.less = 0
+            p.slow_for = 0.0 } }
+    if p.at > least {
         let k = STEP[p.at - 1] / STEP[p.at]
         let fits = if p.timer && p.gpu > 0.0 { p.gpu * k * k < may * 0.66 } else { p.slow_ms < may * 1.04 }
         p.room = if fits && p.late == 0.0 { p.room + took } else { 0.0 }
@@ -244,6 +262,29 @@ pub fn Pace.adapt(mut p: Pace, took: f32, may: f32) {
     }
     if p.since > 60000.0 { p.calm = std.f32.max(5000.0, p.calm * 0.999) }
 }
+/// How warm the phone is, and seconds since it last said. Goes down at once, and up again only after half a minute in the cool,
+/// so that it doesn't swing. True when the player should be told.
+pub fn Pace.warmth(mut p: Pace, h: i32, secs: f32, pick: i32) -> bool {
+    p.heat = h
+    if h > 0 { p.cool = 0.0
+        let tell = !p.warm && pick == 2
+        p.warm = true
+        return tell }
+    if p.warm { p.cool += secs
+        if p.cool > 30.0 { p.warm = false } }
+    false
+}
+/// Pictures a second to aim at while driving. A screen that beats 100 times a second or more can also do 40.
+pub fn Pace.drive(p: Pace, pick: i32) -> i32 {
+    if pick == 0 { return 30 }
+    let f: i32 = if pick == 2 && (p.warm || p.less > 0) { 60 } else if pick == 2 { 120 } else { 60 }
+    let bear: i32 = if pick == 2 { 1 } else { 0 }
+    if p.heat > 1 || p.less > bear { p.low() } else { f }
+}
+priv fn Pace.low(p: Pace) -> i32 { if p.beat < 10.5 { 40 } else { 30 } }
+/// How long one picture may take, in ms: whole beats of the screen.
+pub fn Pace.may(p: Pace, fps: i32) -> f32 { let one = 1000.0 / fps.to_f32()
+    std.f32.max(one, std.f32.max(1.0, std.f32.floor(one / p.beat + 0.5)) * p.beat) }
 /// One picture more: counted by the clock, twice a second.
 priv fn Pace.count(mut p: Pace, ns: u64) {
     if p.from == 0 || ns < p.from || ns - p.from > 3000000000 { p.from = ns
@@ -296,6 +337,8 @@ pub struct Play {
     mud_on: f32, snow_on: f32, wet_on: f32, stuck_t: f32, msg: str, msg_t: f32
     /// the car drives itself forward, for the automatic test
     pub demo: bool, demo_t: f32
+    /// started again after a bad end: the simplest picture
+    pub safe: bool
     /// set when the picture setting or frame rate was changed
     pub changed: bool
     /// a line of words that is put together afresh in every picture
@@ -339,7 +382,7 @@ pub fn Play.new(move w: world.World) -> Play {
         own: [0; 12], px: [0.0; 12], py: [0.0; 12], dx0: [0.0; 12]
         steer_t: 0.0, steer: 0.0, gas_t: 0.0, gas: 0.0, brk_t: 0.0, brk: 0.0, hand: false, lamps: true, bar: false, ped: Pedals {}, k: [false; 4]
         off_yaw: 0.0, off_pitch: 0.0, off_idle: 9.0, cam_yaw: 0.0, cam_init: false, cl: [0.0; 3], was: [0.0; 4], shake: 0.0
-        mud_on: 0.0, snow_on: 0.0, wet_on: 0.0, stuck_t: 0.0, msg: "", msg_t: 0.0, demo: false, demo_t: 0.0, changed: false
+        mud_on: 0.0, snow_on: 0.0, wet_on: 0.0, stuck_t: 0.0, msg: "", msg_t: 0.0, demo: false, demo_t: 0.0, safe: false, changed: false
         pad: pad.Pad {}
         hands: padplay.Hands {}
         sound: sound.Sound {}
@@ -391,9 +434,17 @@ pub fn Play.say(mut p: Play, s: str, t: f32) { p.msg.clear()
     p.msg_t = t }
 
 /// The picture setting as it is drawn at the chosen frame rate.
-pub fn Play.quality(p: Play) -> view.Quality { view.at(match p.set.qual { 0 => view.low(), 1 => view.medium(), _ => view.high() }, p.set.rate()) }
-/// Pictures a second the player wants.
-pub fn Play.rate(p: Play) -> i32 { p.set.rate() }
+pub fn Play.quality(p: Play) -> view.Quality { view.at(match p.set.qual { 0 => if p.safe { view.safest() } else { view.low() }, 1 => view.medium(), _ => view.high() }, p.set.rate()) }
+/// Pictures a second wanted just now, ANY for as many as the screen shows. No page needs more than 60, a page that stands still half of that.
+pub fn Play.rate(p: Play) -> i32 {
+    if p.state == TRAVEL || p.state == LOADING { return ANY }
+    let f = p.pace.drive(p.set.pick)
+    if p.state == DRIVE { return f }
+    let g = std.num.min(60, f)
+    if p.set.pick == 2 { return g }
+    if p.state == MAP || p.state == MENU || p.state == JOBS { 30 } else if p.state == GARAGE { std.num.min(g, p.pace.low()) } else { g }
+}
+pub const ANY: i32 = 240
 
 /// Sets off for the next place; the land there is made first, with a loading bar.
 pub fn Play.go(mut p: Play) {
@@ -621,9 +672,9 @@ priv fn Play.tap_compare(mut p: Play, x: f32, y: f32) -> bool {
     else { p.go() }
     true
 }
-/// A keyboard or a pad's cross: 0 left, 1 right, 2 gas, 3 brake, 4 handbrake, 5 camera.
+/// A keyboard at a desk: 0 left, 1 right, 2 gas, 3 brake; and only while driving 4 handbrake, 5 camera.
 pub fn Play.key(mut p: Play, code: i32, down: bool) {
-    if code >= 0 && code < 4 { p.k[code.to_u64()] = down } else if down && code == 4 { p.hand = !p.hand } else if down && code == 5 { p.next_cam() }
+    if code >= 0 && code < 4 { p.k[code.to_u64()] = down } else if p.state != DRIVE { return } else if down && code == 4 { p.hand = !p.hand } else if down && code == 5 { p.next_cam() }
 }
 /// Puts the car back on its wheels at the best spot close by.
 pub fn Play.recover(mut p: Play) {
@@ -677,7 +728,7 @@ pub fn Play.frame(mut p: Play, dt: f32, left: u64) {
 }
 /// Draws, and then puts the car back to where the physics left it.
 pub fn Play.draw(mut p: Play, mut v: view.View, w: i32, h: i32) needs { gl.Gl } {
-    if p.state == DRIVE && p.sc.dt > 0.0 && !p.demo { p.pace.adapt(p.sc.dt * 1000.0, 1000.0 / p.rate().to_f32()) }
+    if p.state == DRIVE && p.sc.dt > 0.0 && !p.demo { p.pace.adapt(p.sc.dt * 1000.0, p.pace.may(p.rate())) }
     v.dyn_scale = p.pace.scale
     std.mem.swap(mut p.air.a, mut p.sc.puffs)
     v.draw(mut p.w, p.sim.cars, p.sc, w, h)
@@ -1183,4 +1234,21 @@ pub fn Pace.note(mut p: Pace, t0: u64, t1: u64, t2: u64, choosing: f32) {
     p.count(t0)
     p.calc += (ms(t0, t1) + choosing - p.calc) * 0.05
     p.draw += (ms(t1, t2) - choosing - p.draw) * 0.05
+}
+
+test "fewer pictures on a warm phone and on pages" {
+    let p = Pace {}
+    assert p.drive(0) == 30 && p.drive(1) == 60 && p.drive(2) == 120
+    assert p.warmth(1, 2.0, 2)
+    assert !p.warmth(1, 2.0, 2) && p.drive(2) == 60
+    assert !p.warmth(2, 2.0, 2) && p.drive(2) == 30
+    p.beat = 8.333
+    assert p.drive(1) == 40
+    for i in 0..16 { assert !p.warmth(0, 2.0, 2) }
+    assert !p.warm && p.drive(2) == 120
+    // a screen of 60 can't show 120: that is no reason to draw fewer pixels
+    p.beat = 16.667
+    assert p.may(120) > 16.6 && p.may(30) > 33.3 && p.may(60) < 16.7
+    p.beat = 11.111
+    assert p.may(60) < 16.7 || p.may(60) > 22.2
 }

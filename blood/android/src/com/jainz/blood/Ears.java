@@ -23,7 +23,7 @@ final class Ears extends Thread {
         android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_URGENT_AUDIO); long mixer = 0; AudioTrack t = null; ParcelFileDescriptor[] pipe = null; InputStream in = null;
         try {
             int rate = AudioTrack.getNativeOutputSampleRate(AudioManager.STREAM_MUSIC); if (rate < 16000 || rate > 96000) rate = 48000; final int block = rate / 100; byte[] b = new byte[block * 4];
-            pipe = ParcelFileDescriptor.createPipe(); in = new ParcelFileDescriptor.AutoCloseInputStream(pipe[0]); mixer = Native.mixer(rate, box); if (mixer == 0) return; int size = 0, late = 0, faded = 0, broken = 0;
+            pipe = ParcelFileDescriptor.createPipe(); in = new ParcelFileDescriptor.AutoCloseInputStream(pipe[0]); mixer = Native.mixer(rate, box); if (mixer == 0) { Main.log("sound off: no mixer"); return; } int size = 0, late = 0, faded = 0, broken = 0;
             while (!end()) {
                 boolean q = away(); faded = q ? faded + 1 : 0;
                 if (faded > 25) { if (t != null) { t.pause(); t.flush(); } synchronized (this) { while (away && !end) wait(); } faded = 0; if (t != null && !end()) t.play(); continue; }

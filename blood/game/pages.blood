@@ -784,6 +784,13 @@ pub fn menu_side(mut p: play.Play, i: i32) {
         let g = garage_near(p, p.sim.cars[0].p[0], p.sim.cars[0].p[2])
         to_garage(mut p, g) }
 }
+/// A keyboard at a desk: 6 (M) opens and closes the map, 7 (J) the jobs.
+pub fn desk_key(mut p: play.Play, code: i32) {
+    if code == 6 && p.state == MAP || code == 7 && p.state == JOBS { close(mut p)
+        p.state = play.DRIVE }
+    else if p.state != play.DRIVE { return }
+    else if code == 6 { open_map(mut p) } else { jobpage.open(mut p) }
+}
 /// Android's way back. The shell closes the game when `wants` says LEAVE.
 pub fn back(mut p: play.Play) {
     let s = p.state

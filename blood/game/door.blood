@@ -17,6 +17,7 @@ pub extern service In {
     fn state(env: u64, cls: u64, game: u64) -> i32 = "offroad_state"
     fn edges(env: u64, cls: u64, game: u64, l: f32, r: f32, corner: f32) = "offroad_edges"
     fn demo(env: u64, cls: u64, game: u64) = "offroad_demo"
+    fn safe(env: u64, cls: u64, game: u64) = "offroad_safe"
     fn pause(env: u64, cls: u64, game: u64) = "offroad_pause"
     fn resume(env: u64, cls: u64, game: u64) = "offroad_resume"
     fn close(env: u64, cls: u64, game: u64) = "offroad_close"
@@ -153,3 +154,6 @@ pub fn mute(env: u64, cls: u64, mixer: u64) { provide { In, sys.C } { In.mute(en
 pub fn report(env: u64, cls: u64, fd: i32, seq: i32, gas: u64, brake: u64, heavy: i32, light: i32) -> i32 { provide { In, sys.C } { let r = In.report(env, cls, fd, seq, gas, brake, heavy, light)
         why("report")
         r } }
+@export("Java_com_jainz_blood_Native_safe")
+pub fn safe(env: u64, cls: u64, game: u64) { provide { In, sys.C } { In.safe(env, cls, game)
+        why("safe") } }

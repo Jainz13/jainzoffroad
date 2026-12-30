@@ -66,6 +66,9 @@ pub fn Prog.new(pack: sys.Pack, name: str, vert: str, frag: str, common: bool, d
     Prog { id, name: name.clone(), vs, fs, at: Map.new(), rows: Map.new(), cells: [], ready: false }
 }
 
+/// None at all, for what the simplest picture leaves out.
+pub fn Prog.none(name: str) -> Prog { Prog { id: 0, name: name.clone(), vs: 0, fs: 0, at: Map.new(), rows: Map.new(), cells: [], ready: false } }
+
 priv fn words(b: [u8], n: i32) -> str { std.text.from_utf8_slice(b[0..std.num.min(std.num.max(n, 0).to_u64(), b.len())]) ?? "?" }
 
 /// Waits for the program, and finds all its inputs.

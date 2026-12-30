@@ -17,7 +17,7 @@ pub struct Shell {
 }
 
 /// Things the shell has to do now, asked after every picture: 1 tilt sensor on, 2 stiff triggers on, 4 the player asked for them just now,
-/// 8 motors past Android too, 16 a 16:9 part of the screen, 32 to the other screen, 64 type a plate, 128 sound is on.
+/// 8 motors past Android too, 16 a 16:9 part of the screen, 32 to the other screen, 64 type a plate, 128 sound is on, 256 and 512 the chosen frame rate: 0 for 30, 1 for 60, 2 for 120.
 @export("offroad_wish")
 pub fn wish(env: u64, cls: u64, game: u64) -> i32 { let _ = env ^ cls
     std.hot.try_with_box_mut<app.Game, i32>(game) { mut g => let n: i32 = 0
@@ -30,6 +30,7 @@ pub fn wish(env: u64, cls: u64, game: u64) -> i32 { let _ = env ^ cls
             if p.shell.move_over { n |= 32 }
             if p.shell.plate { n |= 64 }
             if p.sound.on { n |= 128 }
+            n |= p.set.pick << 8
             p.shell.ask = false
             p.shell.move_over = false
             p.shell.plate = false
@@ -41,11 +42,15 @@ pub fn feel_now(env: u64, cls: u64, game: u64, which: i32) -> u64 { let _ = env 
     std.hot.try_with_box<app.Game, u64>(game) { g => if g.play.len() == 0 { return if which == 2 { 0 } else { padreport.off() } }
         let o = g.play[0].feel.out
         match which { 0 => o.gas_bits(), 1 => o.brake_bits(), _ => o.motors().to_u64() } } ?? 0 }
-/// The phone tells: 0 it can feel how it is held, 1 other screens (Shell.screens), 2 the most pictures a second.
+/// The phone tells: 0 it can feel how it is held, 1 other screens (Shell.screens), 2 the most pictures a second,
+/// 3 how warm it is (0 cool, 1 warm, 2 hot) + 4 * milliseconds since it last said, 4 one beat of the screen in thousandths of a ms.
 @export("offroad_tell")
 pub fn tell(env: u64, cls: u64, game: u64, what: i32, v: i32) { let _ = env ^ cls
     let _ = std.hot.try_with_box_mut<app.Game, bool>(game) { mut g => for p in mut g.play {
-            match what { 0 => { p.shell.can_tilt = v != 0 }, 1 => { p.shell.screens = v }, 2 => { p.shell.hertz = v }, _ => {} } }
+            match what { 0 => { p.shell.can_tilt = v != 0 }, 1 => { p.shell.screens = v }, 2 => { p.shell.hertz = v }
+                3 => { if p.pace.warmth(v & 3, (v >> 2).to_f32() / 1000.0, p.set.pick) && p.state == play.DRIVE { p.say("The phone is warm, so 60 pictures a second until it cools", 4.0) } }
+                4 => { if v > 2500 && v < 50000 { p.pace.beat = v.to_f32() / 1000.0 } }
+                _ => {} } }
         true } }
 /// Letters, up to eight in one number, the first in the lowest byte. part 0 begins, 1 goes on, 2 is the last one.
 /// what: 0 the typed plate, 1 the pad's name, 2 3 4 the words of the feel page, 5 the version, 6 the phone.

@@ -3,14 +3,17 @@ namespace view
 
 /// What each picture setting switches on.
 @derive(Copy)
-pub struct Quality { pub scale: f32, pub shadow: i32, pub taps: i32, pub grid: i32, pub reflect: i32, pub vol: i32, pub motion: i32, pub grass: i32, pub flakes: i32, pub ao: i32, pub trees: f32, pub lush: f32, pub meadow: f32, pub dense: f32 }
+pub struct Quality { pub scale: f32, pub shadow: i32, pub taps: i32, pub grid: i32, pub reflect: i32, pub vol: i32, pub motion: i32, pub grass: i32, pub flakes: i32, pub ao: i32, pub trees: f32, pub lush: f32, pub meadow: f32, pub dense: f32
+    /// after a bad end: nothing a phone's graphics could stumble over
+    pub safe: bool = false }
+pub fn safest() -> Quality { Quality { scale: 540.0, shadow: 512, taps: 1, grid: 32, reflect: 0, vol: 0, motion: 0, grass: 0, flakes: 0, ao: 0, trees: 22.0, lush: 0.0, meadow: 0.0, dense: 0.0, safe: true, ..low() } }
 pub fn low() -> Quality { Quality { scale: 720.0, shadow: 1024, taps: 4, grid: 48, reflect: 0, vol: 6, motion: 0, grass: 0, flakes: 350, ao: 0, trees: 34.0, lush: 25.0, meadow: 62.0, dense: 0.30 } }
 pub fn medium() -> Quality { Quality { scale: 900.0, shadow: 1536, taps: 6, grid: 64, reflect: 3, vol: 9, motion: 5, grass: 1400, flakes: 700, ao: 0, trees: 48.0, lush: 26.0, meadow: 110.0, dense: 0.75 } }
 pub fn high() -> Quality { Quality { scale: 1080.0, shadow: 2048, taps: 8, grid: 80, reflect: 2, vol: 14, motion: 8, grass: 2600, flakes: 1200, ao: 1, trees: 64.0, lush: 33.0, meadow: 158.0, dense: 1.0 } }
 
 /// The same setting at another frame rate: a picture drawn twice as often gets half the time, so the costly extras go first. Motion blur isn't missed at 120.
 pub fn at(q: Quality, fps: i32) -> Quality {
-    if fps == 60 { return q }
+    if fps == 60 || q.safe { return q }
     if fps < 60 { return Quality { scale: q.scale * 1.08, ..q } }
     Quality { scale: q.scale * 0.9, taps: std.num.max(4, q.taps - 2), vol: std.num.max(4, q.vol * 6 / 10), motion: 0, grass: q.grass * 6 / 10, flakes: q.flakes * 7 / 10, ao: 0, lush: q.lush * 0.85, meadow: q.meadow * 0.9, dense: q.dense * 0.8, ..q }
 }
@@ -81,7 +84,7 @@ priv fn empty(q: Quality) -> frame.Frame {
 pub fn View.new(pack: sys.Pack, w: world.World, q: Quality, log: i32) -> View needs { gl.Gl, sys.C } fails { sys.Stop } {
     glx.calm()
     let t = glx.Target.new(8, 8, .{ color: gl.RGBA16F, fmt: gl.RGBA, kind: gl.HALF_FLOAT, depth: gl.DEPTH_COMPONENT24 })
-    let hdr = t.ok
+    let hdr = t.ok && !q.safe
     t.free()
     let small = false
     if hdr { let s = glx.Target.new(8, 8, .{ color: gl.R11F_G11F_B10F, fmt: gl.RGB, kind: gl.UNSIGNED_INT_10F_11F_11F_REV, mips: true })
@@ -92,7 +95,7 @@ pub fn View.new(pack: sys.Pack, w: world.World, q: Quality, log: i32) -> View ne
     let cube = glx.Prog.new(pack, "cube", "skycube.vert", "skycube.frag", true, ["+sky.glsl"])?
     let dep = glx.Prog.new(pack, "depth", "model.vert", "depth.frag", false, [])?
     let flake = glx.Prog.new(pack, "flakes", "flakes.vert", "flakes.frag", true, [])?
-    let after = post.Post.new(pack)?
+    let after = post.Post.new(pack, q.safe)?
     let noise = glx.image_tex(pack, "tex/noise.png", gl.LINEAR_MIPMAP_LINEAR, gl.REPEAT)?
     let branch = branches(pack)?
     let half = q.scale < 800.0

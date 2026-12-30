@@ -11,10 +11,10 @@ import android.widget.FrameLayout;
 /** The window on whatever screen it is shown: phone, monitor, glasses or a DeX window. Keeps the picture in the chosen shape, clear of a title bar, full screen where that is possible, and at a rate that divides evenly.
  *  The picture itself is one view; the 16:9 shape only makes that view smaller, so touches and mouse clicks need no sums. */
 final class Screen {
-    private final Activity a; private final View pic, box; private int shape, asked, display = -1, want = 60; /** the most pictures a second this screen offers */ volatile int most; /** pixels left free at each side */ volatile int bar; /** 0 one screen, 1 there is another one, 2 shown on the other one */ volatile int others; private final DisplayManager dm; private final DisplayManager.DisplayListener watch;
+    private final Activity a; private final View pic, box; private final Beat beat; private float rate; private int shape, asked, display = -1, want = 60; /** the most pictures a second this screen offers */ volatile int most; /** pixels left free at each side */ volatile int bar; /** 0 one screen, 1 there is another one, 2 shown on the other one */ volatile int others; private final DisplayManager dm; private final DisplayManager.DisplayListener watch;
 
-    Screen(Activity a, View pic) {
-        this.a = a; this.pic = pic; dm = (DisplayManager) a.getSystemService(Activity.DISPLAY_SERVICE); watch = new DisplayManager.DisplayListener() { public void onDisplayAdded(int i) { count(); } public void onDisplayRemoved(int i) { count(); } public void onDisplayChanged(int i) { count(); if (i == display) changed(); } }; dm.registerDisplayListener(watch, new Handler(Looper.getMainLooper())); box = a.findViewById(android.R.id.content); pic.setDefaultFocusHighlightEnabled(false);
+    Screen(Activity a, View pic, Beat b) {
+        this.a = a; this.pic = pic; beat = b; dm = (DisplayManager) a.getSystemService(Activity.DISPLAY_SERVICE); watch = new DisplayManager.DisplayListener() { public void onDisplayAdded(int i) { count(); } public void onDisplayRemoved(int i) { count(); } public void onDisplayChanged(int i) { count(); if (i == display) changed(); } }; dm.registerDisplayListener(watch, new Handler(Looper.getMainLooper())); box = a.findViewById(android.R.id.content); pic.setDefaultFocusHighlightEnabled(false);
         box.addOnLayoutChangeListener(new View.OnLayoutChangeListener() { public void onLayoutChange(View v, int l, int t, int r, int b, int ol, int ot, int or, int ob) { if (r - l != or - ol || b - t != ob - ot) later(); } }); changed();
     }
     private void later() { box.post(new Runnable() { public void run() { fit(); } }); }
@@ -31,7 +31,7 @@ final class Screen {
     void changed() {
         try {
             Display d = a.getWindowManager().getDefaultDisplay(); if (d.getDisplayId() != display) { display = d.getDisplayId(); Display.Mode m = d.getMode(); Main.log("screen " + display + " " + d.getName() + ", " + m.getPhysicalWidth() + "x" + m.getPhysicalHeight() + " at " + Math.round(d.getRefreshRate()) + " Hz"); even(d, m); count(); }
-            later();
+            if (Math.abs(d.getRefreshRate() - rate) > .5f) { rate = d.getRefreshRate(); beat.rate(rate); } later();
         } catch (Throwable e) { Main.log("screen " + e); }
     }
     /** the player wants this many pictures a second */
@@ -49,14 +49,12 @@ final class Screen {
         int id = 0; float top = 0, best = 0; for (Display.Mode x : d.getSupportedModes()) if (x.getPhysicalWidth() == m.getPhysicalWidth() && x.getPhysicalHeight() == m.getPhysicalHeight()) { float r = x.getRefreshRate(), good = r > 119 && whole(r / 2) ? 1000 - r : r; top = Math.max(top, r); if (want > 60 && r > 61 && good > best) { best = good; id = x.getModeId(); } } most = Math.round(top);
         if (want <= 60 && !whole(m.getRefreshRate())) for (Display.Mode x : d.getSupportedModes()) if (x.getPhysicalWidth() == m.getPhysicalWidth() && x.getPhysicalHeight() == m.getPhysicalHeight() && whole(x.getRefreshRate())) id = x.getModeId();
         WindowManager.LayoutParams p = a.getWindow().getAttributes(); if (p.preferredDisplayModeId != id) { Main.log("asks for mode " + id + ", " + want + " a second, the screen has up to " + most); p.preferredDisplayModeId = id; a.getWindow().setAttributes(p); }
-        if (Build.VERSION.SDK_INT >= 30 && pic instanceof SurfaceView) New.rate(((SurfaceView) pic).getHolder().getSurface(), want);
     }
     private static boolean whole(float r) { float k = r / 60; return k > .9f && Math.abs(k - Math.round(k)) < .02f * k; }
     /** a desktop such as DeX may open the game in a window: ask for the whole screen, once at the start and once more at the first press, as some versions only allow it then. After that the window is the player's */
     void used() { if (Build.VERSION.SDK_INT < 34 || asked > 1 || !a.hasWindowFocus()) return; if (!a.isInMultiWindowMode()) return; asked++; Full.ask(a, this); }
 
     private static final class New {
-        static void rate(Surface s, int fps) { if (s != null && s.isValid()) s.setFrameRate(fps, Surface.FRAME_RATE_COMPATIBILITY_DEFAULT); }
         static int title(WindowInsets i) { try { return i.getInsets(WindowInsets.Type.captionBar()).top; } catch (Throwable e) { return 0; } }
         static void hide(Window w) { try { WindowInsetsController c = w.getInsetsController(); if (c == null) return; c.setSystemBarsBehavior(WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE); c.hide(WindowInsets.Type.systemBars()); } catch (Throwable e) { /* the bars stay */ } }
     }

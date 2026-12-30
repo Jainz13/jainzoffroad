@@ -12,12 +12,12 @@ pub struct Post {
 pub fn light(hdr: bool, small: bool) -> (i32, u32, u32) {
     if small { (gl.R11F_G11F_B10F, gl.RGB, gl.UNSIGNED_INT_10F_11F_11F_REV) } else if hdr { (gl.RGBA16F, gl.RGBA, gl.HALF_FLOAT) } else { (gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE) }
 }
-pub fn Post.new(pack: sys.Pack) -> Post needs { gl.Gl, sys.C } fails { sys.Stop } {
+pub fn Post.new(pack: sys.Pack, safe: bool) -> Post needs { gl.Gl, sys.C } fails { sys.Stop } {
     let none = glx.Target.none()
     Post {
-        vol: glx.Prog.new(pack, "vol", "full.vert", "vol.frag", true, [])?, vol_ok: false
-        ao: glx.Prog.new(pack, "ao", "full.vert", "ssao.frag", false, [])?, ao_ok: false
-        mot: glx.Prog.new(pack, "motion", "full.vert", "final.frag", false, ["MOTION"])?, mot_ok: false
+        vol: if safe { glx.Prog.none("vol") } else { glx.Prog.new(pack, "vol", "full.vert", "vol.frag", true, [])? }, vol_ok: false
+        ao: if safe { glx.Prog.none("ao") } else { glx.Prog.new(pack, "ao", "full.vert", "ssao.frag", false, [])? }, ao_ok: false
+        mot: if safe { glx.Prog.none("motion") } else { glx.Prog.new(pack, "motion", "full.vert", "final.frag", false, ["MOTION"])? }, mot_ok: false
         down: glx.Prog.new(pack, "down", "full.vert", "down.frag", false, [])?, up: glx.Prog.new(pack, "up", "full.vert", "up.frag", false, [])?
         fin: glx.Prog.new(pack, "final", "full.vert", "final.frag", false, [])?, fxaa: glx.Prog.new(pack, "fxaa", "full.vert", "fxaa.frag", false, [])?
         t_scene: none, t_fin: none, t_vol: none, t_ao: none, bloom: [none; 5], eye: 1.0
@@ -29,6 +29,7 @@ pub fn Post.check(mut p: Post, log: i32) needs { gl.Gl, sys.C } fails { sys.Stop
     p.up.check()?
     p.fin.check()?
     p.fxaa.check()?
+    if p.vol.id == 0 { return }
     p.vol_ok = may(mut p.vol, log)
     p.ao_ok = may(mut p.ao, log)
     p.mot_ok = may(mut p.mot, log)

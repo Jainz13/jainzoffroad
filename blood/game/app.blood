@@ -5,7 +5,7 @@ namespace app
 
 /// How far starting has come: letters, island, picture, then driving.
 struct Game {
-    log: i32, pack: sys.Pack, mail: u64, edge: [f32; 3], w: i32, demo: bool
+    log: i32, pack: sys.Pack, mail: u64, edge: [f32; 3], w: i32, demo: bool, safe: bool
     ui: Vec<ui.Ui>, play: Vec<play.Play>, view: Vec<view.View>
     step: i32, left: u64, told: f32
     /// pieces of memory asked for on this thread, for the test: a picture should ask for hardly any
@@ -24,7 +24,7 @@ pub fn open(env: u64, cls: u64, fd: i32, base: i64, log: i32) -> u64 {
         sys.log(log, "data: ${pack.files.len()} files")
         if mail == 0 { sys.log(log, "STOP: no room for the second thread's mail")
             return 0 }
-        match std.hot.try_box_new(Game { log, pack, mail, edge: [0.0; 3], w: 1280, demo: false, ui: [], play: [], view: [], step: 0, left: 0, told: 0.0, asked: 0, shown: 0, fd: -1, flag: [0.0; 2], lies: false }) { .Ok(h) => h, .Err(_) => 0 }
+        match std.hot.try_box_new(Game { log, pack, mail, edge: [0.0; 3], w: 1280, demo: false, safe: false, ui: [], play: [], view: [], step: 0, left: 0, told: 0.0, asked: 0, shown: 0, fd: -1, flag: [0.0; 2], lies: false }) { .Ok(h) => h, .Err(_) => 0 }
     }
 }
 /// The box both threads share, for `crew`.
@@ -53,7 +53,7 @@ pub fn start(env: u64, cls: u64, game: u64) -> i32 {
     }
 }
 
-/// One picture. Gives how many a second the player wants, 0 when the game can't go on.
+/// One picture. Gives how many a second are wanted just now (240: as many as the screen shows), 0 when the game can't go on.
 @export("offroad_frame")
 pub fn frame(env: u64, cls: u64, game: u64, w: i32, h: i32, dt: f32) -> i32 {
     let _ = env ^ cls
@@ -78,7 +78,9 @@ priv fn begin(mut g: Game, w: i32, h: i32) needs { gl.Gl, sys.C } fails { sys.St
         let p = play.Play.new(world.World.new(work.island(g.pack)?))
         p.pace.fresh()
         p.demo = g.demo
+        p.safe = g.safe
         if g.fd >= 0 { p.set = save.read(g.fd) }
+        if g.safe { p.set.qual = 0 }
         p.shell.wide = p.set.shape == 1
         p.sound.on = p.set.sound
         pages.start(mut p)
@@ -102,7 +104,7 @@ priv fn one(mut g: Game, w: i32, h: i32, dt: f32) -> i32 needs { gl.Gl, sys.C } 
     let t0 = std.perf.now_ns()
     g.w = w
     if g.step < 4 { begin(mut g, w, h)?
-        return 60 }
+        return play.ANY }
     let many = g.play[0].state == play.TRAVEL
     let left = work.trade(g.mail, mut g.play[0].w, if many { 12 } else { 2 })
     if left >= 0 { g.left = left.to_u64() }
@@ -162,10 +164,10 @@ pub fn touch(env: u64, cls: u64, game: u64, id: i32, action: i32, x: f32, y: f32
         for p in mut g.play { for u in g.ui { pages.touch(mut p, u, id, action, u.x(x), u.y(y)) } }
         true }
 }
-/// 0 left, 1 right, 2 gas, 3 brake, 4 handbrake, 5 camera.
+/// 0 left, 1 right, 2 gas, 3 brake, 4 handbrake, 5 camera, 6 map, 7 jobs; from 998 on see hands.key.
 @export("offroad_key")
 pub fn key(env: u64, cls: u64, game: u64, code: i32, down: i32) { let _ = env ^ cls
-    let _ = std.hot.try_with_box_mut<Game, bool>(game) { mut g => for p in mut g.play { if !hands.key(mut p, code, down != 0) { p.key(code, down != 0) } }
+    let _ = std.hot.try_with_box_mut<Game, bool>(game) { mut g => for p in mut g.play { if code == 6 || code == 7 { if down != 0 { pages.desk_key(mut p, code) } } else if !hands.key(mut p, code, down != 0) { p.key(code, down != 0) } }
         true } }
 /// A pad's stick or trigger: 0 steering -1..1, 1 gas 0..1, 2 brake 0..1.
 @export("offroad_axis")
@@ -197,6 +199,11 @@ pub fn state(env: u64, cls: u64, game: u64) -> i32 { let _ = env ^ cls
 @export("offroad_edges")
 pub fn edges(env: u64, cls: u64, game: u64, l: f32, r: f32, corner: f32) { let _ = env ^ cls
     let _ = std.hot.try_with_box_mut<Game, bool>(game) { mut g => g.edge = [l, r, corner]
+        true } }
+/// The last start ended badly: the simplest picture this time. Before the first picture.
+@export("offroad_safe")
+pub fn safe(env: u64, cls: u64, game: u64) { let _ = env ^ cls
+    let _ = std.hot.try_with_box_mut<Game, bool>(game) { mut g => g.safe = true
         true } }
 /// The car drives itself, and how fast it runs is logged every second.
 @export("offroad_demo")
