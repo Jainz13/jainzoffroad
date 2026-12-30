@@ -6,8 +6,8 @@ javac -nowarn -d "$O/cls" -cp "$L/*" $(find "$R/src" -name '*.java') Drive.java 
 (cd ../game; BLOOD_CC="$B/../ndk/clang" blood build bench.main -o "$O/bench")
 cd "$R"; java_() { java -Dnoside=${NOSIDE:-false} "$@"; }
 for k in 1 2 3; do
-  java_ -cp "$O/cls:$L/*" com.jainz.offroad.Drive run "$B/drives.txt" 9 > "$O/java$k.txt"; "$O/bench" assets/world.bin assets/rocks.bin "$B/drives.txt" 9 > "$O/blood$k.txt"
-  java_ -cp "$O/cls:$L/*" com.jainz.offroad.Drive run "$B/drives.txt" 9 keep > "$O/java_keep$k.txt"; "$O/bench" assets/world.bin assets/rocks.bin "$B/drives.txt" 9 keep > "$O/blood_keep$k.txt"
+  java_ -cp "$O/cls:$L/*" com.jainz.offroad.Drive run "$B/drives.txt" 8 > "$O/java$k.txt"; "$O/bench" assets/world.bin assets/rocks.bin "$B/drives.txt" 8 > "$O/blood$k.txt"
+  java_ -cp "$O/cls:$L/*" com.jainz.offroad.Drive run "$B/drives.txt" 8 keep > "$O/java_keep$k.txt"; "$O/bench" assets/world.bin assets/rocks.bin "$B/drives.txt" 8 keep > "$O/blood_keep$k.txt"
 done
 java_ -Dgrains=5 -cp "$O/cls:$L/*" com.jainz.offroad.Drive run "$B/drives.txt" 1 > "$O/java_grains.txt"
 echo "== Java and Blood"; python3 "$B/compare.py" path "$O/java1.txt" "$O/blood1.txt"
