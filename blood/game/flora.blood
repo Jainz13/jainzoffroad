@@ -1,20 +1,702 @@
 /// Trees, bushes, grass, twigs and rocks: what stands near is drawn whole, what is far as a small picture taken once. The Java Meadow and the plant parts of the Java Renderer.
 namespace flora
 
-pub struct Flora { pub draws: i32, pub tris: i32 }
+const KINDS: u64 = 26
+/// Kinds whose size on the picture sheet is written down in BOX; the others are measured.
+const OLD: u64 = 9
+const ROCKS: u64 = 8
+const RMAX: u64 = 1400
+const IMPW: u64 = 13
+const BOX: [[f32; 3]; 9] = [[3.3, -0.3, 13.0], [2.8, -0.3, 15.0], [3.2, -0.3, 11.6], [1.3, -0.3, 5.7], [1.9, -0.3, 4.5], [3.3, -0.3, 12.6], [3.4, -0.3, 11.8], [1.15, -0.1, 1.5], [3.6, -0.3, 8.4]]
+/// Where the full trees start to turn into pictures, and where the last is one, in parts of the setting.
+const TA: f32 = 0.85
+const TB: f32 = 1.36
+/// most trees in one list; steps of distance within a kind; kinds times two (full and simple)
+const GMAX: u64 = 6000
+const GB: u64 = 16
+const GK: u64 = 56
+const TSLOTS: u64 = 256
+/// `land.TCAP` and `land.RCAP` as places in a list.
+const TCAP: u64 = 700
+const RCAP: u64 = 64
 
-pub fn Flora.new(pack: sys.Pack, w: world.World, branch: u32, log: i32) -> Flora needs { gl.Gl, sys.C } fails { sys.Stop } { let _ = pack.fd + log + branch.to_i32()
-    let _ = w.cx
-    Flora { draws: 0, tris: 0 } }
+/// A tree's shape. Behind its list of corners lies a simpler one, `low` long: a bent branch becomes a straight one. The last two are undergrowth and pebbles.
+@derive(Copy)
+struct Shape { geo: glx.Geo, low: i32 }
+
+/// A list of trees, put in order of kind and distance without making garbage.
+struct Pile { n: u64, raw: Vec<[f32; 6]>, out: Vec<[f32; 6]>, key: Vec<u16>, at: [u64; 57], fill: [u64; 897] }
+priv fn Pile.new() -> Pile { Pile { n: 0, raw: Vec.filled(GMAX, [0.0; 6]), out: Vec.filled(GMAX, [0.0; 6]), key: Vec.filled(GMAX, 0), at: [0; 57], fill: [0; 897] } }
+@inline
+priv fn Pile.put(mut p: Pile, v: [f32; 6], group: u64, dist: f32) {
+    p.raw[p.n] = v
+    p.key[p.n] = (group * GB + std.num.clamp((dist * 16.0).to_i32_sat(), 0, 15).to_u64()).to_u16()
+    p.n += 1
+}
+priv fn Pile.order(mut p: Pile) {
+    p.fill = [0; 897]
+    for i in 0..p.n { let k = p.key[i].to_u64() + 1
+        p.fill[k] = p.fill[k] + 1 }
+    for i in 1..GK * GB + 1 { p.fill[i] = p.fill[i] + p.fill[i - 1] }
+    for i in 0..GK + 1 { p.at[i] = p.fill[i * GB] }
+    for i in 0..p.n { let k = p.key[i].to_u64()
+        let to = p.fill[k]
+        p.out[to] = p.raw[i]
+        p.fill[k] = to + 1 }
+}
+
+/// Blocks of trees that a camera or lamp can see, nearest first.
+struct Slots { n: u64, at: [u64; 256], d: [f32; 256] }
+
+pub struct Flora {
+    pub draws: i32, pub tris: i32
+    grass: glx.Prog, rock: glx.Prog, tree: glx.Prog, bill: glx.Prog, dep_i: glx.Prog, dep_t: glx.Prog
+    car_at: [i32; 8]
+    branch: u32, sheet: glx.Target, box: [f32; 104]
+    shapes: Vec<Shape>, stones: Vec<glx.Geo>
+    tree_vbo: u32, bill_vao: u32, near_vbo: u32, far_vbo: u32, rock_vbo: u32, grass_vbo: u32
+    up: Vec<f32>, slots: Slots
+    pile: Pile
+    /// what the camera sees of the near trees, and whether it is in the buffer now
+    near: Vec<[f32; 6]>, near_at: [u64; 57], near_n: u64, near_ready: bool
+    /// the list for the wide shadow, drawn bit by bit
+    far_at: [u64; 57], far_n: u64, far_listed: bool
+    rock_i: Vec<u64>, rock_g: Vec<u8>, rock_out: Vec<[f32; 6]>
+    /// none on settings without grass
+    meadow: Vec<meadow.Meadow>, meadow_sent: bool, press: [f32; 32]
+}
+
+priv fn bytes_of(v: [[f32; 6]]) -> i64 { v.len().to_i64() * 24 }
+priv fn send(vbo: u32, room: u64, v: [[f32; 6]]) needs { gl.Gl } {
+    gl.Gl.bind_buffer(gl.ARRAY_BUFFER, vbo)
+    gl.Gl.buffer_data(gl.ARRAY_BUFFER, room.to_i64() * 24, .None, gl.DYNAMIC_DRAW)
+    if v.len() > 0 { gl.Gl.buffer_sub_data_six(gl.ARRAY_BUFFER, 0, bytes_of(v), v) }
+}
+@inline
+priv fn attr(i: u32, n: i32, stride: i32, off: u64, each: u32) needs { gl.Gl } {
+    gl.Gl.enable_vertex_attrib_array(i)
+    gl.Gl.vertex_attrib_pointer(i, n, gl.FLOAT, false, stride, off)
+    gl.Gl.vertex_attrib_divisor(i, each)
+}
+/// A shape, once for each entry of a list from `start` on.
+priv fn many(g: glx.Geo, vbo: u32, start: u64) needs { gl.Gl } {
+    gl.Gl.bind_vertex_array(g.vao)
+    gl.Gl.bind_buffer(gl.ARRAY_BUFFER, vbo)
+    attr(4, 4, 24, start * 24, 1)
+    attr(5, 2, 24, start * 24 + 16, 1)
+}
+priv fn room_for(places: u64) -> u32 needs { gl.Gl } { let b = glx.gen_buffer()
+    gl.Gl.bind_buffer(gl.ARRAY_BUFFER, b)
+    gl.Gl.buffer_data(gl.ARRAY_BUFFER, places.to_i64() * 24, .None, gl.DYNAMIC_DRAW)
+    b }
+
+/// Two triangles that make a leaf or a flat piece of branch: a, a+1, a+3, a, a+3, a+2.
+priv fn leaf(x: [u32], k: u64) -> bool { k + 6 <= x.len() && x[k + 1] == x[k] + 1 && x[k + 2] == x[k] + 3 && x[k + 3] == x[k] && x[k + 4] == x[k] + 3 && x[k + 5] == x[k] + 2 }
+
+priv fn name_at(b: [u8], o: u64) -> str { let n: u64 = 0
+    while n < 16 && b[o + n] != 0 { n += 1 }
+    std.text.from_utf8_slice(b[o..o + n]) ?? "" }
+
+priv fn load_trees(pack: sys.Pack, mut box: [f32; 104]) -> Vec<Shape> needs { gl.Gl, sys.C } fails { sys.Stop } {
+    let b = pack.read("trees.bin")?
+    let none = Shape { geo: glx.Geo { vao: 0, vbo: 0, ibo: 0, count: 0 }, low: 0 }
+    let out: Vec<Shape> = Vec.filled(KINDS + 2, none)
+    let o: u64 = 8
+    for _i in 0..sys.u32_at(b, 4) {
+        let name = name_at(b, o)
+        let nv = sys.u32_at(b, o + 16).to_u64()
+        let ni = sys.u32_at(b, o + 20).to_u64()
+        let v = o + 24
+        o = v + nv * 36
+        let x: Vec<u32> = Vec.with_capacity(ni * 2)
+        for k in 0..ni { x.push(sys.u32_at(b, o + k * 4)) }
+        o += ni * 4
+        let low: Vec<u32> = []
+        let k: u64 = 0
+        while k < ni {
+            if leaf(x, k) && leaf(x, k + 6) && x[k + 6] == x[k] + 2 { let a = x[k]
+                for d in [0u32, 1, 5, 0, 5, 4] { low.push(a + d) }
+                k += 12
+            } else { let n: u64 = if leaf(x, k) { 6 } else { 3 }
+                for j in k..k + n { low.push(x[j]) }
+                k += n }
+        }
+        for c in low { x.push(c) }
+        let t = if name == "tuft" { KINDS } else if name == "pebble" { KINDS + 1 } else { std.num.parse_u64(name[4..name.len()]) catch { _ => fail sys.Stop { what: "trees.bin: $name" } } }
+        if t >= OLD && t < KINDS {
+            let a: f32 = 0.0
+            let c: f32 = 0.0
+            for j in 0..nv { a = std.f32.max(a, sys.f32_at(b, v + j * 36).abs())
+                c = std.f32.max(c, sys.f32_at(b, v + j * 36 + 4)) }
+            box[t * 4] = a + 0.05
+            box[t * 4 + 1] = -0.3
+            box[t * 4 + 2] = c + 0.05
+        }
+        let geo = glx.Geo.new(b[v..v + nv * 36], x, 36, [glx.Attr { i: 0, n: 3, kind: gl.FLOAT, off: 0 }, glx.Attr { i: 1, n: 3, kind: gl.FLOAT, off: 12 }, glx.Attr { i: 2, n: 2, kind: gl.FLOAT, off: 24 }, glx.Attr { i: 3, n: 4, kind: gl.UNSIGNED_BYTE, off: 32 }])
+        geo.count = ni.to_i32()
+        out[t] = Shape { geo, low: low.len().to_i32() }
+    }
+    out
+}
+
+/// The rock shapes of models.bin, each followed by its simple one.
+priv fn load_stones(pack: sys.Pack) -> Vec<glx.Geo> needs { gl.Gl, sys.C } fails { sys.Stop } {
+    let b = pack.read("models.bin")?
+    let out: Vec<glx.Geo> = Vec.filled(ROCKS * 2, glx.Geo { vao: 0, vbo: 0, ibo: 0, count: 0 })
+    let tight = sys.u32_at(b, 0) == 0x324d4f4a
+    let o: u64 = 8
+    for _i in 0..sys.u32_at(b, 4) {
+        let nv = sys.u32_at(b, o + 16).to_u64()
+        let ni = sys.u32_at(b, o + 20).to_u64()
+        let short = tight && nv < 65536
+        let v = o + 24
+        let ix = v + nv * 32
+        let stone = b[o] == 'r' && b[o + 1] == 'o' && b[o + 2] == 'c' && b[o + 3] == 'k' && b[o + 4] >= '0' && b[o + 4] < '8' && (b[o + 5] == 0 || b[o + 5] == '.')
+        if stone {
+            let x: Vec<u32> = Vec.with_capacity(ni)
+            for k in 0..ni { x.push(if short { sys.u16_at(b, ix + k * 2) } else { sys.u32_at(b, ix + k * 4) }) }
+            let to = (b[o + 4] - '0').to_u64() * 2 + (if b[o + 5] == '.' { 1 } else { 0 })
+            out[to] = glx.Geo.new(b[v..ix], x, 32, [glx.Attr { i: 0, n: 3, kind: gl.FLOAT, off: 0 }, glx.Attr { i: 1, n: 3, kind: gl.FLOAT, off: 12 }, glx.Attr { i: 2, n: 4, kind: gl.UNSIGNED_BYTE, off: 24 }, glx.Attr { i: 3, n: 4, kind: gl.UNSIGNED_BYTE, off: 28 }])
+        }
+        o = ix + ni * (if short { 2 } else { 4 })
+    }
+    out
+}
+
+pub fn Flora.new(pack: sys.Pack, w: world.World, branch: u32, log: i32) -> Flora needs { gl.Gl, sys.C } fails { sys.Stop } {
+    // all on their way first, so that a phone can build them side by side
+    let grass = glx.Prog.new(pack, "grass", "grass.vert", "tree.frag", true, ["GRASS"])?
+    let rock = glx.Prog.new(pack, "rock", "model.vert", "model.frag", true, ["INST", "ROCK"])?
+    let tree = glx.Prog.new(pack, "tree", "tree.vert", "tree.frag", true, [])?
+    let bake = glx.Prog.new(pack, "bake", "tree.vert", "tree.frag", true, ["BAKE"])?
+    let bill = glx.Prog.new(pack, "bill", "bill.vert", "bill.frag", true, [])?
+    let dep_i = glx.Prog.new(pack, "depthI", "model.vert", "depth.frag", false, ["INST"])?
+    let dep_t = glx.Prog.new(pack, "depthT", "tree.vert", "depth.frag", false, ["TREE"])?
+    let box: [f32; 104] = [0.0; 104]
+    for i in 0..OLD { for k in 0..3 { box[i * 4 + k] = BOX[i][k] } }
+    let shapes = load_trees(pack, mut box)?
+    let stones = load_stones(pack)?
+    grass.check()?
+    rock.check()?
+    tree.check()?
+    bake.check()?
+    bill.check()?
+    dep_i.check()?
+    dep_t.check()?
+    // these never change, so they are said once
+    bill.use()
+    bill.row4("uBox", box)
+    let car_at: [i32; 8] = [-1; 8]
+    for i in 0..8 { car_at[i] = grass.loc("uCar[$i]") }
+    let quad = glx.gen_buffer()
+    gl.Gl.bind_buffer(gl.ARRAY_BUFFER, quad)
+    gl.Gl.buffer_data_f32(gl.ARRAY_BUFFER, 32, [-1.0, 0.0, 1.0, 0.0, -1.0, 1.0, 1.0, 1.0], gl.STATIC_DRAW)
+    let tree_vbo = room_for(TSLOTS * TCAP)
+    let bill_vao = glx.gen_vao()
+    gl.Gl.bind_vertex_array(bill_vao)
+    gl.Gl.bind_buffer(gl.ARRAY_BUFFER, quad)
+    attr(0, 2, 8, 0, 0)
+    gl.Gl.bind_buffer(gl.ARRAY_BUFFER, tree_vbo)
+    attr(4, 4, 24, 0, 1)
+    attr(5, 2, 24, 16, 1)
+    gl.Gl.bind_vertex_array(0)
+    let near_vbo = room_for(GMAX)
+    let sheet = photograph(bake, shapes, box, branch, near_vbo)
+    let f = Flora {
+        draws: 0, tris: 0, grass, rock, tree, bill, dep_i, dep_t, car_at, branch, sheet, box, shapes, stones
+        tree_vbo, bill_vao, near_vbo, far_vbo: room_for(GMAX), rock_vbo: room_for(RMAX), grass_vbo: glx.gen_buffer()
+        up: Vec.filled(TCAP * 6, 0.0), slots: Slots { n: 0, at: [0; 256], d: [0.0; 256] }, pile: Pile.new()
+        near: Vec.filled(GMAX, [0.0; 6]), near_at: [0; 57], near_n: 0, near_ready: false
+        far_at: [0; 57], far_n: 0, far_listed: false
+        rock_i: Vec.filled(RMAX, 0), rock_g: Vec.filled(RMAX, 0), rock_out: Vec.filled(RMAX, [0.0; 6])
+        meadow: [], meadow_sent: false, press: [0.0; 32]
+    }
+    // blocks that came before there were graphics
+    for q in 0..std.num.min(w.tree_n.len(), TSLOTS) { if w.tree_n[q] > 0 { f.upload(w, q) } }
+    let e = gl.Gl.get_error()
+    if e != 0 { sys.log(log, "GL ERROR $e at plants") }
+    glx.calm()
+    f
+}
+
+/// Photographs each tree once, for the ones far away.
+priv fn photograph(bake: glx.Prog, shapes: [Shape], box: [f32; 104], branch: u32, vbo: u32) -> glx.Target needs { gl.Gl } {
+    let t = glx.Target.new(IMPW.to_i32() * 256, 1024, .{ color: gl.RGBA8, fmt: gl.RGBA, kind: gl.UNSIGNED_BYTE, depth: gl.DEPTH_COMPONENT24, mips: true })
+    t.bind()
+    gl.Gl.disable(gl.BLEND)
+    gl.Gl.disable(gl.CULL_FACE)
+    gl.Gl.enable(gl.DEPTH_TEST)
+    gl.Gl.depth_mask(true)
+    gl.Gl.clear_color(0.0, 0.0, 0.0, 0.0)
+    gl.Gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT)
+    bake.use()
+    bake.tex("uBr", 5, branch)
+    bake.f4("uClip", 0.0, 0.0, 0.0, 0.0)
+    bake.f2("uFade", 1000000.0, 2000000.0)
+    // a little from above, so flat branches show
+    let see = m4.look([0.0, 0.0, 0.0], [0.0, -0.287, -0.958], [0.0, 1.0, 0.0])
+    for i in 0..KINDS {
+        gl.Gl.bind_buffer(gl.ARRAY_BUFFER, vbo)
+        gl.Gl.buffer_sub_data_f32(gl.ARRAY_BUFFER, 0, 24, [0.0, 0.0, 0.0, 1.0, 0.0, i.to_f32()])
+        many(shapes[i].geo, vbo, 0)
+        gl.Gl.viewport((i % IMPW).to_i32() * 256, (i / IMPW).to_i32() * 512, 256, 512)
+        bake.m("uVP", m4.mul(m4.ortho(-box[i * 4], box[i * 4], box[i * 4 + 1], box[i * 4 + 2], -20.0, 20.0), see))
+        gl.Gl.draw_elements_instanced(gl.TRIANGLES, shapes[i].geo.count, gl.UNSIGNED_INT, 0, 1)
+    }
+    gl.Gl.invalidate_framebuffer(gl.FRAMEBUFFER, 1, [gl.DEPTH_ATTACHMENT])
+    gl.Gl.bind_framebuffer(gl.FRAMEBUFFER, 0)
+    gl.Gl.active_texture(gl.TEXTURE0)
+    gl.Gl.bind_texture(gl.TEXTURE_2D, t.color)
+    gl.Gl.generate_mipmap(gl.TEXTURE_2D)
+    gl.Gl.bind_vertex_array(0)
+    t
+}
+
 /// The picture with all trees seen from the side, for `frame.Tex.imp`.
-pub fn Flora.imp(f: Flora) -> u32 { f.draws.to_u32() * 0 }
+pub fn Flora.imp(f: Flora) -> u32 { f.sheet.color }
+
+/// One block's trees go to the graphics memory, empty places too, so that blocks can be drawn together.
+priv fn Flora.upload(mut f: Flora, w: world.World, q: u64) needs { gl.Gl } {
+    let n = w.tree_n[q].to_u64() * 6
+    let b = q * TCAP * 6
+    let i: u64 = 0
+    while i < n {
+        f.up[i] = w.trees[b + i]
+        f.up[i + 1] = w.trees[b + i + 5]
+        f.up[i + 2] = w.trees[b + i + 1]
+        f.up[i + 3] = w.trees[b + i + 2]
+        f.up[i + 4] = w.trees[b + i + 3]
+        f.up[i + 5] = w.trees[b + i + 4]
+        i += 6
+    }
+    while i < TCAP * 6 { f.up[i] = 0.0
+        i += 1 }
+    gl.Gl.bind_buffer(gl.ARRAY_BUFFER, f.tree_vbo)
+    gl.Gl.buffer_sub_data_f32(gl.ARRAY_BUFFER, (q * TCAP * 24).to_i64(), TCAP.to_i64() * 24, f.up)
+}
+
+@inline
+priv fn block_key(bx: i32, bz: i32) -> i32 { (bz + 64) * 1024 + bx + 64 }
+@inline
+priv fn block_slot(bx: i32, bz: i32) -> u64 { ((bz.cast_unsigned() & 15) * 16 + (bx.cast_unsigned() & 15)).to_u64() }
+priv fn block_of(v: f32) -> i32 { std.f32.floor(v / 128.0 + 0.5).to_i32() }
+
+priv fn Slots.find(mut s: Slots, w: world.World, p: [f32; 24], cx: f32, cz: f32, r: f32) {
+    s.n = 0
+    if w.tree_n.len() < TSLOTS || w.t_have.len() < TSLOTS { return }
+    let c = block_of(w.cx)
+    let d = block_of(w.cz)
+    let h = land.TB / 2
+    for bz in d - h..d + h { for bx in c - h..c + h {
+        let q = block_slot(bx, bz)
+        if w.tree_n[q] == 0 || w.t_have[q] != block_key(bx, bz) { continue }
+        let x0 = bx.to_f32() * 128.0
+        let z0 = bz.to_f32() * 128.0
+        if x0 > cx + r || x0 + 128.0 < cx - r || z0 > cz + r || z0 + 128.0 < cz - r { continue }
+        if !m4.sees(p, [x0 - 5.0, w.t_lo[q], z0 - 5.0], [x0 + 133.0, w.t_hi[q], z0 + 133.0]) { continue }
+        let ex = x0 + 64.0 - cx
+        let ez = z0 + 64.0 - cz
+        let v = ex * ex + ez * ez
+        let i = s.n
+        s.n += 1
+        while i > 0 && s.d[i - 1] > v { s.at[i] = s.at[i - 1]
+            s.d[i] = s.d[i - 1]
+            i -= 1 }
+        s.at[i] = q
+        s.d[i] = v
+    } }
+}
+
 /// Before anything is drawn: takes over new scatter (`w.scattered`, cleared here) and decides what of it this camera sees.
-pub fn Flora.gather(mut f: Flora, mut w: world.World, fr: frame.Frame) needs { gl.Gl } { let _ = fr.n + f.draws
+pub fn Flora.gather(mut f: Flora, mut w: world.World, fr: frame.Frame) needs { gl.Gl } {
+    f.draws = 0
+    f.tris = 0
+    for i in 0..w.scattered.len() { let q = w.scattered[i]
+        f.upload(w, q) }
     w.scattered.clear()
-    glx.calm() }
+    f.gather_near(mut w, fr)
+    let q = fr.q
+    let old = false
+    for m in f.meadow { old = m.full != q.lush || m.reach != q.meadow || m.dense != q.dense }
+    if old || q.meadow <= 0.0 { f.meadow.clear() }
+    if f.meadow.len() == 0 && q.meadow > 0.0 { f.meadow.push(meadow.Meadow.new(q.lush, q.meadow, q.dense)) }
+    for m in mut f.meadow {
+        m.tend(w, fr.cam.at[0], fr.cam.at[2], fr.dt)
+        m.gather(fr.planes, fr.cam.at[0], fr.cam.at[2])
+    }
+    f.meadow_sent = false
+}
+
+priv fn Flora.gather_near(mut f: Flora, mut w: world.World, fr: frame.Frame) {
+    let r = fr.q.trees * TB
+    let plain = fr.q.trees * 0.42
+    let cam = fr.cam.at
+    let pl = fr.planes
+    f.pile.n = 0
+    f.slots.find(w, pl, cam[0], cam[2], r)
+    let vx: f32 = 0.0
+    let vz: f32 = 0.0
+    let vl: f32 = 0.0
+    if fr.own { vx = fr.body.m[12] - cam[0]
+        vz = fr.body.m[14] - cam[2]
+        vl = std.f32.sqrt(vx * vx + vz * vz) + 0.01 }
+    for s in 0..f.slots.n {
+        let q = f.slots.at[s]
+        let b0 = q * TCAP * 6
+        let t6 = w.trees[b0..b0 + w.tree_n[q].to_u64() * 6]
+        let k: u64 = 0
+        while k + 6 <= t6.len() && f.pile.n < 3000 {
+            let a = t6[k]
+            let d = t6[k + 1]
+            let ts = t6[k + 2]
+            let yaw = t6[k + 3]
+            let kind = t6[k + 4]
+            let y = t6[k + 5]
+            k += 6
+            let dx = a - cam[0]
+            let dz = d - cam[2]
+            let dd = dx * dx + dz * dz
+            if dd > r * r || !m4.sees(pl, [a - 5.0, y, d - 5.0], [a + 5.0, y + 20.0, d + 5.0]) { continue }
+            let t = kind.to_i32()
+            let little = ts < 0.62
+            let sh = if little { plain * 0.4 } else { plain }
+            if ts < 0.75 && t != 7 && fr.own {
+                let al = (dx * vx + dz * vz) / vl
+                let la = (dx * vz - dz * vx).abs() / vl
+                if al > -1.0 && al < vl - fr.own_len * 0.35 { ts *= std.f32.clamp((la - 1.0) / 1.1, 0.0, 1.0)
+                    if ts < 0.03 { continue } }
+            }
+            // a tree the camera stands in would hide the car
+            if dd < 20.0 && ts >= 0.75 && t < 21 && fr.own && dx * vx + dz * vz > -0.5 * vl { ts *= std.f32.clamp((std.f32.sqrt(dd) - 2.9) / 1.5, 0.0, 1.0)
+                if ts < 0.05 { continue } }
+            dd = std.f32.sqrt(dd)
+            let v: [f32; 6] = [a, y, d, ts, yaw, if little { t.to_f32() + 0.4 } else { t.to_f32() }]
+            if dd < sh * 1.25 { f.pile.put(v, t.to_u64() * 2, dd / r) }
+            if dd > sh * 0.85 { f.pile.put(v, t.to_u64() * 2 + 1, dd / r) }
+        }
+    }
+    if fr.q.grass > 0 { f.undergrowth(mut w, fr) }
+    f.pile.order()
+    f.near_at = f.pile.at
+    f.near_n = f.pile.n
+    std.mem.swap(mut f.near, mut f.pile.out)
+    f.near_ready = false
+}
+
+/// Pebbles and twigs closest to the camera; grass is in the meadow.
+priv fn Flora.undergrowth(mut f: Flora, mut w: world.World, fr: frame.Frame) {
+    let gr: f32 = 13.0
+    let cl: f32 = 0.9
+    let cam = fr.cam.at
+    let gx = std.f32.floor((cam[0] - gr) / cl).to_i32()
+    let gz = std.f32.floor((cam[2] - gr) / cl).to_i32()
+    let n = (2.0 * gr / cl).to_i32() + 1
+    for a in gz..gz + n { for b in gx..gx + n {
+        if f.pile.n >= GMAX - 1 { break }
+        let h = meadow.scramble(b, a)
+        if (h & 15) > 12 || (h & 3) > 1 { continue }
+        let x = (b.to_f32() + ((h >> 4) & 255).to_f32() / 255.0) * cl
+        let z = (a.to_f32() + ((h >> 12) & 255).to_f32() / 255.0) * cl
+        let dx = x - cam[0]
+        let dz = z - cam[2]
+        let dd = dx * dx + dz * dz
+        if dd > gr * gr || dx * fr.cam.dir[0] + dz * fr.cam.dir[2] < -1.0 || !w.ready(x, z) { continue }
+        let k = ((h >> 20) & 255).to_f32() / 255.0
+        let pk = world.at(w.packed, x, z)
+        if pk >= 0.98 || world.at(w.tar, x, z) > 0.02 || world.at(w.ice, x, z) > 0.1 || world.at(w.snow, x, z) * 0.75 >= 0.05 || world.at(w.sand, x, z) >= 0.75 { continue }
+        if k >= 0.12 + world.at(w.rock, x, z) * 1.2 + (if pk > 0.2 && pk < 0.95 { 0.22 } else { 0.0 }) + w.land.plane(land.P_DENS, x, z) * 0.35 || w.pressed(x, z) >= 0.02 { continue }
+        f.pile.put([x, w.ground(x, z), z, 0.7 + k, (h & 1023).to_f32() * 0.01, 0.0], KINDS * 2 + 2, std.f32.sqrt(dd) / gr)
+    } }
+}
+
 /// Into a shadow map that is bound and set up: everything that can throw a shadow within `r` of a spot. Only parts a..b of c when a long list is spread over several frames.
-pub fn Flora.shadow(mut f: Flora, w: world.World, fr: frame.Frame, light: m4.Mat, at: [f32; 3], r: f32, part: [i32; 3]) needs { gl.Gl } { let _ = w.cx + light.m[0] + at[0] + r + fr.time + part[0].to_f32() + f.draws.to_f32()
-    glx.calm() }
+/// Part 0 makes the list and draws the rocks; ask for 0..0 of c first to do only that, and for the trees in later frames.
+pub fn Flora.shadow(mut f: Flora, w: world.World, fr: frame.Frame, light: m4.Mat, at: [f32; 3], r: f32, part: [i32; 3]) needs { gl.Gl } {
+    let far = part[2] > 1
+    if part[0] == 0 && !(far && f.far_listed && part[1] > 0) {
+        f.rocks(w, fr, light, true)
+        f.list(w, fr, light, at[0], at[2], r)
+        if far { f.far_at = f.pile.at
+            f.far_n = f.pile.n
+            if f.far_n > 0 { send(f.far_vbo, GMAX, f.pile.out[0..f.far_n]) }
+        } else {
+            if f.pile.n > 0 { send(f.near_vbo, GMAX, f.pile.out[0..f.pile.n]) }
+            f.near_ready = false
+        }
+    }
+    f.far_listed = far && part[1] == 0
+    if part[1] <= part[0] { return }
+    if far { let n = f.far_n
+        let c = part[2].to_u64()
+        f.depth_range(fr, light, f.far_vbo, f.far_at, n * part[0].to_u64() / c, n * part[1].to_u64() / c)
+    } else if f.pile.n > 0 { f.depth_range(fr, light, f.near_vbo, f.pile.at, 0, f.pile.n) }
+}
+
+/// Trees that can throw a shadow into a round area, whichever way the camera looks.
+priv fn Flora.list(mut f: Flora, w: world.World, fr: frame.Frame, light: m4.Mat, cx: f32, cz: f32, r: f32) {
+    let p = m4.planes(light)
+    let sun = fr.env.sun
+    let reach = std.f32.min(90.0, 14.0 / std.f32.max(0.1, sun[1])) + r
+    let half = reach + 20.0
+    f.pile.n = 0
+    f.slots.find(w, p, cx, cz, reach)
+    for j in 0..f.slots.n {
+        let q = f.slots.at[j]
+        let b = q * TCAP * 6
+        let t6 = w.trees[b..b + w.tree_n[q].to_u64() * 6]
+        let k: u64 = 0
+        while k + 6 <= t6.len() && f.pile.n < GMAX {
+            let a = t6[k]
+            let d = t6[k + 1]
+            let y = t6[k + 5]
+            if (a - cx).abs() <= reach && (d - cz).abs() <= reach && m4.sees(p, [a - 5.0, y, d - 5.0], [a + 5.0, y + 20.0, d + 5.0]) {
+                let away = 1.0 - ((a - cx) * sun[0] + (d - cz) * sun[2] + half) / (2.0 * half)
+                f.pile.put([a, y, d, t6[k + 2], t6[k + 3], t6[k + 4]], t6[k + 4].to_u64() * 2 + 1, away)
+            }
+            k += 6
+        }
+    }
+    f.pile.order()
+}
+
+/// The trees from..to of a list, as shadow makers.
+priv fn Flora.depth_range(mut f: Flora, fr: frame.Frame, light: m4.Mat, vbo: u32, at: [u64; 57], from: u64, to: u64) needs { gl.Gl } {
+    f.dep_t.use()
+    f.dep_t.m("uVP", light)
+    f.dep_t.tex("uBr", 5, f.branch)
+    f.dep_t.f("uTime", fr.time)
+    f.dep_t.f2("uFade", 1000000.0, 2000000.0)
+    f.dep_t.v3("uCam", fr.cam.at)
+    for t in 0..KINDS {
+        let a = std.num.max(from, at[t * 2 + 1])
+        let b = std.num.min(to, at[t * 2 + 2])
+        if b > a { f.trees(t, true, vbo, a, b - a) }
+    }
+}
+
+priv fn Flora.trees(mut f: Flora, t: u64, simple: bool, vbo: u32, start: u64, n: u64) needs { gl.Gl } {
+    let e = f.shapes[t]
+    let c = if simple { e.low } else { e.geo.count }
+    many(e.geo, vbo, start)
+    gl.Gl.draw_elements_instanced(gl.TRIANGLES, c, gl.UNSIGNED_INT, if simple { e.geo.count.to_u64() * 4 } else { 0 }, n.to_i32())
+    f.draws += 1
+    f.tris += c / 3 * n.to_i32()
+}
+
 /// Into the scene: rocks, near trees and grass, then the far pictures. `looks` flatten the grass under cars.
-pub fn Flora.draw(mut f: Flora, w: world.World, fr: frame.Frame, looks: [view.Look]) needs { gl.Gl } { let _ = w.cx + fr.time + f.draws.to_f32() + looks.len().to_f32()
-    glx.calm() }
+pub fn Flora.draw(mut f: Flora, w: world.World, fr: frame.Frame, looks: [view.Look]) needs { gl.Gl } {
+    gl.Gl.enable(gl.CULL_FACE)
+    gl.Gl.cull_face(if fr.mirror { gl.FRONT } else { gl.BACK })
+    f.rock_look(fr)
+    f.rocks(w, fr, fr.vp, false)
+    gl.Gl.disable(gl.CULL_FACE)
+    f.trees_near(fr)
+    f.grassy(w, fr, looks)
+    f.trees_far(w, fr)
+    gl.Gl.bind_vertex_array(0)
+}
+
+/// What model.frag wants to know, for rocks.
+priv fn Flora.rock_look(f: Flora, fr: frame.Frame) needs { gl.Gl } {
+    let p = f.rock
+    fr.common(p)
+    p.tex_of("uGA", 10, gl.TEXTURE_2D_ARRAY, fr.tex.ga)
+    p.tex_of("uGN", 11, gl.TEXTURE_2D_ARRAY, fr.tex.gn)
+    p.tex_of("uBd", 14, gl.TEXTURE_2D_ARRAY, fr.tex.bd)
+    p.f4("uPaint", 0.5, 0.1, 0.04, 0.0)
+    p.f("uMask", 1.0)
+    p.f("uInMap", 1.0)
+    p.f("uTurn", 0.0)
+    p.f("uGlass", 0.0)
+    p.f4("uDirt", 0.0, 0.0, 0.0, 0.0)
+    p.f4("uDust", 0.0, 0.0, 0.0, 0.0)
+    p.f4("uLampOn", 0.0, 0.0, 0.0, 0.0)
+    p.f("uBar", 0.0)
+    p.f4("uArch", 0.0, 0.0, 0.0, 0.1)
+    // light coming off the ground, for the lower half of its reflections
+    let bare: [f32; 3] = [0.16, 0.132, 0.098]
+    let white: [f32; 3] = [0.62, 0.66, 0.72]
+    let up = std.f32.max(0.0, fr.env.sun[1]) * 0.32 * (1.0 - 0.9 * fr.env.storm)
+    let g: [f32; 3] = [0.0; 3]
+    for i in 0..3 { g[i] = std.f32.max(0.0, fr.sh[i] * 0.282095 + fr.sh[3 + i] * 0.488603 + up * fr.env.sun_col[i]) * (bare[i] + (white[i] - bare[i]) * fr.snow_here) }
+    p.v3("uGround", g)
+}
+
+priv fn Flora.rocks(mut f: Flora, w: world.World, fr: frame.Frame, m: m4.Mat, depth: bool) needs { gl.Gl } {
+    if w.t_have.len() < TSLOTS || w.rock_n.len() < TSLOTS { return }
+    let r: f32 = if depth { 55.0 } else { 230.0 }
+    let near: f32 = if depth { 14.0 } else if fr.q.scale > 1000.0 { 60.0 } else { 38.0 }
+    let pl = if depth { m4.planes(m) } else { fr.planes }
+    let cam = fr.cam.at
+    let n: u64 = 0
+    let c = block_of(w.cx)
+    let d = block_of(w.cz)
+    let cnt: [u64; 16] = [0; 16]
+    for bz in d - 3..d + 3 { for bx in c - 3..c + 3 {
+        let q = block_slot(bx, bz)
+        if w.t_have[q] != block_key(bx, bz) { continue }
+        let b = q * RCAP
+        for i in b..b + w.rock_n[q].to_u64() {
+            if n >= RMAX { break }
+            let k = i * 5
+            let x = w.rocks[k]
+            let z = w.rocks[k + 1]
+            let s = w.rocks[k + 2]
+            let y = w.rock_y[i]
+            let dx = x - cam[0]
+            let dz = z - cam[2]
+            let dd = dx * dx + dz * dz
+            if dd > r * r * std.f32.min(1.0, s * s) || !m4.sees(pl, [x - s, y - s, z - s], [x + s, y + s, z + s]) { continue }
+            let g = w.rocks[k + 4].to_u64() * 2 + (if dd > near * near * std.f32.max(0.3, s * s) { 1 } else { 0 })
+            cnt[g] = cnt[g] + 1
+            f.rock_i[n] = i
+            f.rock_g[n] = g.to_u8()
+            n += 1
+        }
+    } }
+    if n == 0 { return }
+    let off: [u64; 16] = [0; 16]
+    let at: u64 = 0
+    for v in 0..ROCKS * 2 { off[v] = at
+        at += cnt[v] }
+    let fill = off
+    for j in 0..n {
+        let i = f.rock_i[j]
+        let k = i * 5
+        let g = f.rock_g[j].to_u64()
+        let x = w.rocks[k]
+        let z = w.rocks[k + 1]
+        let rs = w.rocks[k + 2]
+        if !depth { let rx = x - cam[0]
+            let rz = z - cam[2]
+            let e = (1.0 - std.f32.sqrt(rx * rx + rz * rz) / (r * std.f32.min(1.0, rs))) / 0.4
+            rs *= if e >= 1.0 { 1.0 } else if e < 0.0 { 0.0 } else { e * e * (3.0 - 2.0 * e) } }
+        f.rock_out[fill[g]] = [x, w.rock_y[i], z, rs, w.rocks[k + 3], (i % 7).to_f32()]
+        fill[g] = fill[g] + 1
+    }
+    if depth { f.dep_i.use()
+        f.dep_i.m("uVP", m) } else { f.rock.use() }
+    send(f.rock_vbo, RMAX, f.rock_out[0..n])
+    for v in 0..ROCKS * 2 {
+        if cnt[v] == 0 { continue }
+        let g = f.stones[v]
+        many(g, f.rock_vbo, off[v])
+        gl.Gl.draw_elements_instanced(gl.TRIANGLES, g.count, gl.UNSIGNED_INT, 0, cnt[v].to_i32())
+        f.draws += 1
+        f.tris += g.count / 3 * cnt[v].to_i32()
+    }
+}
+
+priv fn Flora.trees_near(mut f: Flora, fr: frame.Frame) needs { gl.Gl } {
+    if !f.near_ready { send(f.near_vbo, GMAX, f.near[0..f.near_n])
+        f.near_ready = true }
+    fr.common(f.tree)
+    f.tree.tex("uBr", 5, f.branch)
+    f.tree.f2("uFade", fr.q.trees * TA, fr.q.trees * TB)
+    let pn = fr.q.trees * 0.42
+    for k in 0..GK {
+        let n = f.near_at[k + 1] - f.near_at[k]
+        if n == 0 { continue }
+        let ug = k / 2 >= KINDS
+        f.tree.f("uGrass", if ug { 1.0 } else { 0.0 })
+        f.tree.f3("uShape", pn * 0.85, pn * 1.25, if ug { 0.0 } else if k % 2 == 0 { 1.0 } else { -1.0 })
+        if ug { f.tree.f2("uFade", 7.0, 13.0) }
+        f.trees(k / 2, k % 2 == 1, f.near_vbo, f.near_at[k], n)
+    }
+}
+
+/// Where the grass lies flat: up to four vehicles nearby, place, direction and half sizes.
+priv fn flat(w: world.World, fr: frame.Frame, looks: [view.Look]) -> [f32; 32] {
+    let o: [f32; 32] = [0.0; 32]
+    let k: u64 = 0
+    for l in looks {
+        if k >= 32 { break }
+        if l.car < 0 || l.car >= 16 { continue }
+        let s = fr.sizes[l.car.to_u64()]
+        if s[1] <= 0.0 { continue }
+        let m = l.m.m
+        let dx = m[12] - fr.cam.at[0]
+        let dz = m[14] - fr.cam.at[2]
+        if dx * dx + dz * dz > 45.0 * 45.0 { continue }
+        let len = std.f32.hypot(m[8], m[10])
+        if len < 0.3 || m[13] - w.base(m[12], m[14]) > 3.0 { continue }
+        let mid = s[0] + s[1] * 0.5
+        o[k] = m[12] + m[8] * mid
+        o[k + 1] = m[14] + m[10] * mid
+        o[k + 4] = m[8] / len
+        o[k + 5] = m[10] / len
+        o[k + 6] = s[1] * 0.5
+        o[k + 7] = s[2] * 0.5
+        k += 8
+    }
+    o
+}
+
+priv fn Flora.grassy(mut f: Flora, w: world.World, fr: frame.Frame, looks: [view.Look]) needs { gl.Gl } {
+    if f.meadow.len() == 0 || f.meadow[0].all == 0 { return }
+    let n = f.meadow[0].all
+    let near = f.meadow[0].near
+    if !f.meadow_sent {
+        gl.Gl.bind_buffer(gl.ARRAY_BUFFER, f.grass_vbo)
+        gl.Gl.buffer_data_f32(gl.ARRAY_BUFFER, n.to_i64() * 24, f.meadow[0].out, gl.DYNAMIC_DRAW)
+        f.meadow_sent = true
+        f.press = flat(w, fr, looks)
+    }
+    let p = f.grass
+    fr.common(p)
+    p.tex("uBr", 5, f.branch)
+    p.f("uGrass", 1.0)
+    p.f4("uGr", f.meadow[0].full, f.meadow[0].reach, f.meadow[0].clock, 0.0)
+    p.tex("uFine", 6, fr.tex.fine)
+    p.v4("uFineP", fr.fine_p)
+    for i in 0..8 { if f.car_at[i] >= 0 { let k = i * 4
+        gl.Gl.uniform_4f(f.car_at[i], f.press[k], f.press[k + 1], f.press[k + 2], f.press[k + 3]) } }
+    let e = f.shapes[KINDS].geo
+    if near > 0 { many(e, f.grass_vbo, 0)
+        gl.Gl.draw_elements_instanced(gl.TRIANGLES, 18, gl.UNSIGNED_INT, 0, near.to_i32())
+        f.draws += 1
+        f.tris += 6 * near.to_i32() }
+    if n > near { many(e, f.grass_vbo, near)
+        gl.Gl.draw_elements_instanced(gl.TRIANGLES, 12, gl.UNSIGNED_INT, 0, (n - near).to_i32())
+        f.draws += 1
+        f.tris += 4 * (n - near).to_i32() }
+}
+
+priv fn Flora.trees_far(mut f: Flora, w: world.World, fr: frame.Frame) needs { gl.Gl } {
+    let p = f.bill
+    fr.common(p)
+    p.tex("uImp", 5, f.sheet.color)
+    p.f2("uFade", fr.q.trees * TA, fr.q.trees * TB)
+    let far: f32 = if fr.q.scale < 800.0 { 600.0 } else { 1000.0 }
+    p.f("uReach", far * 0.93)
+    gl.Gl.bind_vertex_array(f.bill_vao)
+    gl.Gl.bind_buffer(gl.ARRAY_BUFFER, f.tree_vbo)
+    f.slots.find(w, fr.planes, fr.cam.at[0], fr.cam.at[2], far)
+    // in the order they lie in memory, so that neighbours can be drawn together
+    let on: [bool; 256] = [false; 256]
+    for i in 0..f.slots.n { on[f.slots.at[i]] = true }
+    let i: u64 = 0
+    while i < TSLOTS {
+        if !on[i] { i += 1
+            continue }
+        let a = i
+        let last = w.tree_n[i].to_u64()
+        i += 1
+        while i < TSLOTS && on[i] && last > TCAP / 4 { last = w.tree_n[i].to_u64()
+            i += 1 }
+        let all = (i - 1 - a) * TCAP + last
+        gl.Gl.vertex_attrib_pointer(4, 4, gl.FLOAT, false, 24, a * TCAP * 24)
+        gl.Gl.vertex_attrib_pointer(5, 2, gl.FLOAT, false, 24, a * TCAP * 24 + 16)
+        gl.Gl.draw_arrays_instanced(gl.TRIANGLE_STRIP, 0, 4, all.to_i32())
+        f.draws += 1
+        f.tris += 2 * all.to_i32()
+    }
+}
+
+/// For checks: the near list, the grass, and where each kind starts.
+pub fn Flora.seen(f: Flora) -> (Vec<[f32; 6]>, Vec<f32>, [u64; 57]) {
+    let g: Vec<f32> = []
+    for m in f.meadow { for i in 0..m.all * 6 { g.push(m.out[i]) } }
+    (f.near[0..f.near_n].to_vec(), move g, f.near_at)
+}
+pub fn Flora.sheet_fbo(f: Flora) -> u32 { f.sheet.fbo }

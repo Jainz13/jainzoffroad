@@ -19,6 +19,10 @@ pub struct Frame {
     pub own: bool, pub body: m4.Mat, pub own_len: f32
     pub lamp_pos: [f32; 6], pub lamp_dir: [f32; 3], pub lamp: f32, pub tail: [f32; 4]
     pub lit_on: f32, pub lit: [f32; 24]
+    /// the fine layer's picture (`tex.fine`) as grass.vert wants it: middle x and z in m, half size, 1 / its width. As it stands here there is none.
+    pub fine_p: [f32; 4] = [1000000.0, 1000000.0, 1.0, 1.0]
+    /// for each vehicle in the list (`Look.car`): where its back is, length, width. Grass is pressed flat under them; no length, no pressing.
+    pub sizes: [[f32; 3]; 16] = [[0.0; 3]; 16]
 }
 
 /// Starts a program with everything it may want from the frame. The Java Renderer's common().
