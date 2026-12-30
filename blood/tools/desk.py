@@ -20,7 +20,7 @@ class Desk:
     def end(s): s.stop = True; s.hand.join(20)
     def frame(s, dt=1 / 60):
         r = s.go('frame', C.c_int(s.w), C.c_int(s.h), C.c_float(dt))
-        if not r: s.call('why', None, C.c_int(2)); sys.exit('frame failed')
+        if not r: sys.exit('frame failed')
         return r
     def touch(s, finger, action, x=0, y=0): s.go('touch', C.c_int(finger), C.c_int(action), C.c_float(x), C.c_float(y), res=None)
     def arrive(s, most=120):
@@ -40,7 +40,7 @@ class Desk:
     def call(s, name, res, *a):
         f = getattr(s.l, 'Java_com_jainz_blood_Native_' + name); f.restype = res; r = f(C.c_uint64(0), C.c_uint64(0), *a)
         c = s.l.blood_last_trap_code; c.restype = C.c_int
-        if c() and name != "why": m = s.l.blood_last_trap_msg; m.restype = C.c_char_p; s.call("why", None, C.c_int(2)); sys.exit("TRAP in %s: %s" % (name, m()))
+        if c(): m = s.l.blood_last_trap_msg; m.restype = C.c_char_p; sys.exit('TRAP in %s: %s' % (name, m()))
         return r
     def go(s, name, *a, res=C.c_int): return s.call(name, res, C.c_uint64(s.game), *a)
     def context(s, w, h):

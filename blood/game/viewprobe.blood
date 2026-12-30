@@ -1,8 +1,12 @@
-/// The whole picture on a computer without a phone, at a place and with a vehicle standing as the Java version's test wrote them down (tools in tools/view_test.py).
+/// The whole picture on a computer without a phone, at a place and with a vehicle standing as the Java version's test wrote them down (tools/view_test.py).
 namespace viewprobe
 
 struct Sight { v: view.View, w: world.World, cars: Vec<veh.Vehicle>, sc: view.Scene, log: i32 }
 
+/// so many metres ahead of the vehicle and to its left, on the ground
+priv fn near(w: world.World, t: [f32; 64], a: f32, b: f32) -> [f32; 3] { let x = t[4] + t[13] * a + t[7] * b
+    let z = t[6] + t[15] * a + t[9] * b
+    [x, w.base(x, z), z] }
 priv fn make(fd: i32, tape: i32, log: i32) -> Sight needs { gl.Gl, sys.C, std.sys.Clock } fails { sys.Stop } {
     let pack = sys.Pack.open(fd, 0)?
     let raw: Vec<u8> = Vec.filled(256, 0)
@@ -28,6 +32,15 @@ priv fn make(fd: i32, tape: i32, log: i32) -> Sight needs { gl.Gl, sys.C, std.sy
     let v = view.View.new(pack, w, q, log)?
     gl.Gl.finish()
     let t2 = std.sys.Clock.now()
+    if t[53] > 0.5 {
+        v.put(props.Prop { model: "tent", at: near(w, t, 18.0, -3.0), yaw: 0.4, far: 400.0, snow: true })
+        v.put(props.Prop { model: "container", at: near(w, t, 24.0, 4.0), yaw: 1.0, far: 400.0, snow: true })
+        v.put(props.Prop { model: "tw_shop", at: near(w, t, 45.0, -12.0), yaw: 2.0, far: 700.0, snow: true })
+        let rail: Vec<[f32; 6]> = []
+        for i in 0..20 { let a = near(w, t, 10.0 + i.to_f32() * 3.0, 9.0)
+            rail.push([a[0], a[1], a[2], 1.0, std.f32.atan2(t[13], t[15]), 0.0]) }
+        v.put_row(props.Row { model: "rd_rail", at: rail, far: 230.0, tall: 1.0 })
+    }
     sys.log(log, "land ${(t1 - t0) / 1000000} ms, picture ${(t2 - t1) / 1000000} ms")
     let e = env.of(t[2].to_i32()).under(t[32], t[33])
     let k = view.Look { car: 0, m, paint: [t[36], t[37], t[38], t[39]], lamps: t[40] > 0.5, brake: t[41] > 0.5, mud: t[42], snow: t[43], wet: t[44] }
@@ -58,11 +71,25 @@ pub fn test_view_draw(env: u64, cls: u64, game: u64, w: i32, h: i32, n: i32, for
     provide { gl.Gl, sys.C, std.sys.Clock.Live } {
         std.hot.try_with_box_mut<Sight, i32>(game) { mut g =>
             let t0 = std.sys.Clock.now()
+            let worst: u64 = 0
             for _i in 0..n { g.sc.time += g.sc.dt
-                for k in 0..3 { g.sc.cam.at[k] = g.sc.cam.at[k] + g.sc.cam.dir[k] * forward }
-                g.v.draw(mut g.w, g.cars, g.sc, w, h) }
+                // the car goes along with the camera, over the land that is here
+                let dx = g.sc.cam.dir[0] * forward
+                let dz = g.sc.cam.dir[2] * forward
+                g.sc.cam.at[0] += dx
+                g.sc.cam.at[2] += dz
+                g.cars[0].p[0] += dx
+                g.cars[0].p[2] += dz
+                g.sc.looks[0].m.m[12] += dx
+                g.sc.looks[0].m.m[14] += dz
+                for k in 0..4 { g.cars[0].cx[k] = g.cars[0].p[0]
+                    g.cars[0].cz[k] = g.cars[0].p[2]
+                    g.cars[0].touch[k] = true }
+                let one = std.sys.Clock.now()
+                g.v.draw(mut g.w, g.cars, g.sc, w, h)
+                worst = std.num.max(worst, std.sys.Clock.now() - one) }
             let t1 = std.sys.Clock.now()
-            if n > 0 { sys.log(g.log, "$n frames, ${(t1 - t0) / 1000 / n.to_u64()} us each, draws ${g.v.draws} tris ${g.v.tris}") }
+            if n > 0 { sys.log(g.log, "$n frames, ${(t1 - t0) / 1000 / n.to_u64()} us each, longest ${worst / 1000} us, draws ${g.v.draws} tris ${g.v.tris}") }
             1
         } ?? 0
     }

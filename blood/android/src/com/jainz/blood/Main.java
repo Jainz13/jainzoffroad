@@ -68,7 +68,7 @@ public final class Main extends Activity implements GLSurfaceView.Renderer, Chor
         static int round(WindowInsets i) { int r = 0; for (int k = 0; k < 4; k++) { RoundedCorner c = i.getRoundedCorner(k); if (c != null) r = Math.max(r, c.getRadius()); } return r; }
     }
 
-    // ---- fingers: noted here, handed over by the drawing thread. Five numbers each
+    // ---- fingers: noted here, handed over by the drawing thread. Four numbers each
     private final float[] note = new float[4 * 512], mine = new float[4 * 512]; private int notes;
     private void note(int finger, int action, float x, float y) { synchronized (note) { if (notes + 4 > note.length) return; note[notes++] = finger; note[notes++] = action; note[notes++] = x; note[notes++] = y; } }
     @Override public boolean onTouch(View v, MotionEvent e) {
@@ -103,9 +103,9 @@ public final class Main extends Activity implements GLSurfaceView.Renderer, Chor
         if (!told && Native.state(game) == 2) { told = true; Log.i(TAG, "driving"); }
         frames++; long t = System.nanoTime(); if (since == 0) since = t; if (t - since > 1000000000L) { Log.i(TAG, "frames " + Math.round(frames * 1e9f / (t - since)) + " fps, " + w + " x " + h + ", graphics error " + gl.glGetError()); frames = 0; since = t; }
     }
-    /** a message instead of a black picture. On the thread where it happened, as only that one knows the reason */
+    /** a message instead of a black picture */
     private void fail(String s) {
-        ok = false; over = true; try { if (logFd != null) Native.why(logFd.getFd()); } catch (Throwable t) { /* the library itself is missing */ } tell(); Log.e(TAG, "stopped: " + s); final String all = s + (stop == null ? "" : "\n" + stop) + "\nPlease send a picture of this.";
+        ok = false; over = true; tell(); Log.e(TAG, "stopped: " + s); final String all = s + (stop == null ? "\nA fault in the game's own code." : "\n" + stop) + "\nPlease send a picture of this.";
         runOnUiThread(new Runnable() { public void run() { text.setText(all); text.setVisibility(View.VISIBLE); } });
     }
     /** what the game wrote down goes to the phone's log */

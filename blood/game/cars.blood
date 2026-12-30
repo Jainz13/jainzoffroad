@@ -138,6 +138,14 @@ priv fn stuck(p: glx.Prog, mut n: [i32; 2], g: glx.Geo, k: view.Look) needs { gl
     n[1] += g.count / 3
     gl.Gl.disable(gl.POLYGON_OFFSET_FILL)
 }
+/// Buildings and the like, drawn with the same program as other people's vehicles.
+pub fn Cars.fixed(c: Cars, mut p: props.Props, f: frame.Frame) needs { gl.Gl } {
+    gl.Gl.enable(gl.CULL_FACE)
+    gl.Gl.cull_face(if f.mirror { gl.FRONT } else { gl.BACK })
+    inputs(c.inst, f)
+    p.fixed(c.shapes, c.inst, f, .None)
+    gl.Gl.disable(gl.CULL_FACE)
+}
 /// Into a shadow map: everything on wheels near the camera.
 pub fn Cars.shadow(mut c: Cars, p: glx.Prog, f: frame.Frame, all: [veh.Vehicle], sc: view.Scene) needs { gl.Gl } {
     for k in sc.looks {

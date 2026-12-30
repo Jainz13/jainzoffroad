@@ -205,7 +205,7 @@ pub struct Play {
     pub w: world.World, pub sim: sim.Sim, pub sc: view.Scene, pub pace: Pace, pub state: i32
     smooth: Smooth, acc: f32, tick: u64, time: f32
     /// where the car goes, and which of GO is next
-    to: [f32; 3], next: u64, most: u64
+    to: [f32; 3], stay: bool, next: u64, most: u64
     /// 0 low, 1 medium, 2 high; 0 dusk, 1 night, 2 day; pictures a second
     pub qual: i32, pub tod: i32, pub rate: i32
     /// the page: room at the left and the right
@@ -227,7 +227,7 @@ pub fn Play.new(move w: world.World) -> Play {
     let cam = view.Camera { at: [0.0, 100.0, 0.0], dir: [0.0, 0.0, 1.0], up: [0.0, 1.0, 0.0], fov: 52.0 }
     let sc = view.Scene { cam, env: env.dusk(), time: 0.0, dt: 0.0, speed: 0.0, looks: [], own: 0 }
     let p = Play { w, sim: sim.Sim { cars: [veh.Vehicle.new(spec.own())] }, sc, pace: Pace {}, state: TRAVEL, smooth: Smooth { one: [] }, acc: 0.0, tick: 0, time: 0.0
-        to: [0.0, 0.0, 0.0], next: 0, most: 1, qual: 1, tod: 0, rate: 60, l: 34.0, r: 1246.0
+        to: [0.0, 0.0, 0.0], stay: false, next: 0, most: 1, qual: 1, tod: 0, rate: 60, l: 34.0, r: 1246.0
         own: [0; 12], px: [0.0; 12], py: [0.0; 12], dx0: [0.0; 12]
         steer_t: 0.0, steer: 0.0, gas_t: 0.0, gas: 0.0, brk_t: 0.0, brk: 0.0, hand: false, lamps: true, bar: false, ped: Pedals {}, k: [false; 4]
         cam_mode: 0, off_yaw: 0.0, off_pitch: 0.0, off_idle: 9.0, cam_yaw: 0.0, cam_init: false, cl: [0.0; 3], was: [0.0; 4], shake: 0.0
@@ -271,22 +271,38 @@ pub fn Play.go(mut p: Play) {
     if spot(p.w.land, GO[i]) is .Some(at) { p.to = [at[0], at[1], at[2]] } else { p.say("${GO[i]} is not on the map", 3.0)
         if p.state == DRIVE { return } }
     p.state = TRAVEL
+    p.stay = false
     p.most = 1
     p.calm()
 }
+/// The picture memory was lost, so the land is made and sent again; the car stays where it is.
+pub fn Play.again(mut p: Play) {
+    p.calm()
+    p.pace.timer = false
+    p.changed = false
+    if p.state == DRIVE { p.to = [p.sim.cars[0].p[0], p.sim.cars[0].p[2], 0.0]
+        p.stay = true }
+    p.state = TRAVEL
+    p.most = 1
+    p.tick = 0
+    p.w.fresh.clear()
+    p.w.forget()
+}
 priv fn Play.arrive(mut p: Play) {
     let t = p.to
+    p.state = DRIVE
+    p.tick = 0
+    p.cam_init = false
+    if p.stay { p.stay = false
+        return }
     p.sim.cars[0].place(mut p.w, t[0], t[1], t[2])
     p.sim.cars[0].gear_mode = 1
     p.sim.cars[0].help = true
     p.sim.cars[0].fuel = p.sim.cars[0].s.fuel_l
     p.sim.cars[0].damage = 0.0
     for _i in 0..120 { p.sim.cars[0].step(mut p.w) }
-    p.cam_init = false
     p.acc = 0.0
-    p.tick = 0
     p.smooth.one.clear()
-    p.state = DRIVE
 }
 /// Lets go of everything.
 pub fn Play.calm(mut p: Play) { p.own = [0; 12]

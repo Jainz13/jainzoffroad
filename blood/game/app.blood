@@ -12,8 +12,6 @@ struct Game {
     asked: u64, shown: u64
 }
 
-extern service Rt { fn trap_text() -> Option<std.ffi.CStr> = "blood_last_trap_msg" }
-
 @export("Java_com_jainz_blood_Native_open")
 pub fn open(env: u64, cls: u64, fd: i32, base: i64, log: i32) -> u64 {
     let _ = env ^ cls
@@ -43,8 +41,8 @@ pub fn start(env: u64, cls: u64, game: u64) -> i32 {
             g.step = 0
             match try ui.Ui.new(g.pack) {
                 .Ok(u) => { g.ui.push(u)
-                    for p in mut g.play { p.pace.fresh()
-                        p.calm() }
+                    for p in mut g.play { p.again()
+                        p.pace.fresh() }
                     1 }
                 .Err(e) => { sys.log(g.log, "STOP: ${e.what}")
                     0 }
@@ -177,12 +175,6 @@ pub fn resume(env: u64, cls: u64, game: u64) { let _ = env ^ cls
 @export("Java_com_jainz_blood_Native_close")
 pub fn close(env: u64, cls: u64, game: u64) { let _ = env ^ cls
     let _ = std.hot.try_box_drop<Game>(game) }
-
-/// After a 0: writes down what broke. On the same thread, before anything else is called.
-@export("Java_com_jainz_blood_Native_why")
-pub fn why(env: u64, cls: u64, log: i32) { let _ = env ^ cls
-    provide { sys.C, Rt } { if Rt.trap_text() is .Some(t) { let s = t.to_str() ?? "?"
-        if s.len() > 0 { sys.log(log, "STOP: $s") } } } }
 
 // ---------------------------------------------------------------- the thread that makes land
 
