@@ -16,10 +16,14 @@ pub struct Soil {
     pub tar: f32 = 0.0, pub steep: f32 = 0.0, pub gx: f32 = 0.0, pub gz: f32 = 0.0, pub loose: f32 = 0.0
 }
 
-/// 16 x 16 m of the fine layer.
+/// 16 x 16 m of the fine layer, TS x TS cells: bumps, how far pressed down (both in steps of land.Q), how churned.
 pub struct Tile { pub det: Vec<i16>, pub comp: Vec<i16>, pub churn: Vec<u8>, pub used: bool, pub stamp: i32 }
 
-/// A wall, rail or post the car can run into: the shapes are listed in the Java Roadside.
+/// Trees and rocks are found by 8 m squares, GC x GC of them, going round.
+pub const GC: i32 = 256
+const WM: i32 = 1023
+const NOWHERE: f32 = -1.0e9
+
 pub struct World {
     pub land: land.Land
     /// middle of the window
@@ -31,49 +35,442 @@ pub struct World {
     pub trees: Vec<f32>, pub tree_n: Vec<i32>, pub t_have: Vec<i32>, pub t_lo: Vec<f32>, pub t_hi: Vec<f32>
     /// x,z,size,yaw,shape; RCAP places per block
     pub rocks: Vec<f32>, pub rock_n: Vec<i32>, pub rock_y: Vec<f32>
+    priv tree_cell: Vec<Vec<i32>>, priv rock_cell: Vec<Vec<i32>>
     /// posts and walls of buildings: x, z, radius
     pub solids: Vec<[f32; 3]>
     /// The graphics side reads these after a frame and clears them: fine cells touched (packed z<<16|x
     /// of 32 x 32 pieces), blocks that arrived, places of scatter that changed.
     pub changed: Vec<u32>, pub fresh: Vec<land.Block>, pub scattered: Vec<u64>
+    /// Switch off where nobody draws: blocks are then not kept in `fresh`, nor touches in `changed`.
+    pub drawn: bool
+    /// 0..1, how wet the rain has made everything
+    pub rain_wet: f32
+    /// Fine pieces: `tile_at` says where in `tiles` a place's piece is, -1 none; `tile_free` are places to use again.
+    priv tile_at: Vec<i32>, priv tiles: Vec<Tile>, priv tile_free: Vec<i32>, priv clock: i32, priv seed: u32
 }
 
+fn bytes() -> Vec<u8> { Vec.filled(1048576, 0) }
 pub fn World.new(move l: land.Land) -> World {
-    World { land: l, cx: -1000000.0, cz: -1000000.0, h: [], snow: [], mud: [], rock: [], packed: [], ice: [], ao: [], sun: [], thaw: [], sand: [], grass: [], tar: [], have: [], trees: [], tree_n: [], t_have: [], t_lo: [], t_hi: [], rocks: [], rock_n: [], rock_y: [], solids: [], changed: [], fresh: [], scattered: [] }
+    World { land: l, cx: -1000000.0, cz: -1000000.0, h: Vec.filled(1048576, 0.0), snow: bytes(), mud: bytes(), rock: bytes(), packed: bytes(), ice: bytes(), ao: bytes(), sun: bytes(), thaw: bytes(), sand: bytes(), grass: bytes(), tar: bytes(), have: Vec.filled(64, -1)
+        trees: Vec.filled(1075200, 0.0), tree_n: Vec.filled(256, 0), t_have: Vec.filled(256, -1), t_lo: Vec.filled(256, 1.0e9), t_hi: Vec.filled(256, -1.0e9), rocks: Vec.filled(81920, 0.0), rock_n: Vec.filled(256, 0), rock_y: Vec.filled(16384, 0.0)
+        tree_cell: Vec.filled(65536, []), rock_cell: Vec.filled(65536, []), solids: [], changed: [], fresh: [], scattered: [], drawn: true, rain_wet: 0.0
+        tile_at: Vec.filled(262144, -1), tiles: [], tile_free: [], clock: 0, seed: 7919 }
 }
+
+// ------------------------------------------------------------------ sliding along with the player
+@inline fn key(bx: i32, bz: i32) -> i32 { (bz + 64) * 1024 + bx + 64 }
+@inline fn slot(bx: i32, bz: i32) -> u64 { ((bz & 7) * 8 + (bx & 7)).to_u64() }
+@inline fn t_slot(bx: i32, bz: i32) -> u64 { ((bz & 15) * 16 + (bx & 15)).to_u64() }
 /// Moves the window to the player. With `wait` everything needed is made here and now; otherwise what
 /// is missing is listed by `wanted` for the second thread.
-pub fn World.centre(mut w: World, x: f32, z: f32, wait: bool) { if wait { w.cx = x
-    w.cz = z } }
-/// Blocks (kind 0) and scatter (kind 1) still missing, nearest first.
-pub fn World.wanted(w: World) -> Vec<(i32, i32, i32)> { let _ = w.cx
-    [] }
-pub fn World.put_block(mut w: World, move b: land.Block) { w.fresh.push(b) }
-pub fn World.put_scatter(mut w: World, move s: land.Scatter) { w.scattered.push(s.n.to_u64()) }
-pub fn World.ready(w: World, x: f32, z: f32) -> bool { w.cx + x + z > 0.0 }
+pub fn World.centre(mut w: World, x: f32, z: f32, wait: bool) {
+    w.cx = x
+    w.cz = z
+    if !wait { return }
+    for n in w.wanted() {
+        if n.2 == 0 { w.put_block(w.land.make(n.0, n.1)) } else { w.put_scatter(w.land.grow(n.0, n.1)) }
+    }
+}
+/// Blocks (kind 0) and scatter (kind 1) still missing, as (bx, bz, kind), nearest first. What another thread is
+/// already making is listed too: whoever hands out the work must remember that.
+pub fn World.wanted(w: World) -> Vec<(i32, i32, i32)> {
+    let c = land.fl(w.cx / 128.0 + 0.5)
+    let d = land.fl(w.cz / 128.0 + 0.5)
+    let need: Vec<(i32, (i32, i32, i32))> = []
+    for bz in d - 4..d + 4 { for bx in c - 4..c + 4 { if w.have[slot(bx, bz)] != key(bx, bz) { need.push(((bx - c) * (bx - c) + (bz - d) * (bz - d), (bx, bz, 0))) } } }
+    for bz in d - 8..d + 8 { for bx in c - 8..c + 8 { if w.t_have[t_slot(bx, bz)] != key(bx, bz) { need.push(((bx - c) * (bx - c) + (bz - d) * (bz - d) + 3, (bx, bz, 1))) } } }
+    if need.len() == 0 { return [] }
+    need.sort_by { a, b => a.0.cmp(b.0) }
+    [n.1 for n in need]
+}
+/// Is the detailed land here yet?
+pub fn World.ready(w: World, x: f32, z: f32) -> bool {
+    let bx = land.fl(x / 128.0)
+    let bz = land.fl(z / 128.0)
+    w.have[slot(bx, bz)] == key(bx, bz)
+}
+/// The picture memory was lost: everything is wanted again.
+pub fn World.forget(mut w: World) {
+    for v in mut w.have { v = -1 }
+    for v in mut w.t_have { v = -1 }
+}
+fn lay(mut to: Vec<u8>, from: Vec<u8>, at: u64) { for z in 0..128 { let _ = std.slice.copy_from(mut to.items.slice_mut(at + z * 1024, 128), from.view_of()[z * 128..z * 128 + 128]) } }
+/// A finished block goes into the window, unless the player has moved on.
+pub fn World.put_block(mut w: World, move b: land.Block) {
+    let c = land.fl(w.cx / 128.0 + 0.5)
+    let d = land.fl(w.cz / 128.0 + 0.5)
+    if b.bx < c - 4 || b.bx >= c + 4 || b.bz < d - 4 || b.bz >= d + 4 { return }
+    let at = ((b.bz * 128 & WM) * 1024 + (b.bx * 128 & WM)).to_u64()
+    for z in 0..128 { let _ = std.slice.copy_from(mut w.h.items.slice_mut(at + z * 1024, 128), b.h.view_of()[z * 128..z * 128 + 128]) }
+    lay(mut w.snow, b.p[0], at)
+    lay(mut w.mud, b.p[1], at)
+    lay(mut w.rock, b.p[2], at)
+    lay(mut w.packed, b.p[3], at)
+    lay(mut w.ice, b.p[4], at)
+    lay(mut w.thaw, b.p[5], at)
+    lay(mut w.sand, b.p[6], at)
+    lay(mut w.grass, b.p[7], at)
+    lay(mut w.tar, b.p[8], at)
+    lay(mut w.ao, b.p[9], at)
+    lay(mut w.sun, b.p[10], at)
+    w.have[slot(b.bx, b.bz)] = key(b.bx, b.bz)
+    // fine pieces made before this land was here; those with ruts stay
+    for z in b.bz * 8..b.bz * 8 + 8 { for x in b.bx * 8..b.bx * 8 + 8 {
+        if x < 0 || z < 0 || x >= 512 || z >= 512 { continue }
+        let k = (z * 512 + x).to_u64()
+        let t = w.tile_at[k]
+        if t >= 0 && !w.tiles[t.to_u64()].used { w.drop_tile(k) }
+    } }
+    if w.drawn { w.fresh.push(b) }
+}
+pub fn World.put_scatter(mut w: World, move s: land.Scatter) {
+    let c = land.fl(w.cx / 128.0 + 0.5)
+    let d = land.fl(w.cz / 128.0 + 0.5)
+    if s.bx < c - 8 || s.bx >= c + 8 || s.bz < d - 8 || s.bz >= d + 8 { return }
+    let p = t_slot(s.bx, s.bz)
+    w.t_have[p] = key(s.bx, s.bz)
+    w.tree_n[p] = s.n
+    w.rock_n[p] = s.rn
+    let _ = std.slice.copy_from(mut w.trees.items.slice_mut(p * 4200, s.t.len()), s.t)
+    let _ = std.slice.copy_from(mut w.rocks.items.slice_mut(p * 320, s.r.len()), s.r)
+    let _ = std.slice.copy_from(mut w.rock_y.items.slice_mut(p * 64, s.ry.len()), s.ry)
+    let lo: f32 = 1.0e9
+    let hi: f32 = -1.0e9
+    let i: u64 = 0
+    while i < s.t.len() {
+        lo = land.mn(lo, s.t[i + 5] - 1.0)
+        hi = land.mx(hi, s.t[i + 5] + 22.0)
+        i += 6
+    }
+    w.t_lo[p] = lo
+    w.t_hi[p] = hi
+    for z in s.bz * 16..s.bz * 16 + 16 { for x in s.bx * 16..s.bx * 16 + 16 {
+        w.tree_cell[cell_of(x, z)].clear()
+        w.rock_cell[cell_of(x, z)].clear()
+    } }
+    i = 0
+    while i < s.t.len() {
+        w.tree_cell[cell_of(land.fl(s.t[i] / 8.0), land.fl(s.t[i + 1] / 8.0))].push((p * 4200 + i).to_i32())
+        i += 6
+    }
+    i = 0
+    while i < s.r.len() {
+        let q = s.r[i + 2] * 1.2
+        for gz in land.fl((s.r[i + 1] - q) / 8.0)..land.fl((s.r[i + 1] + q) / 8.0) + 1 { for gx in land.fl((s.r[i] - q) / 8.0)..land.fl((s.r[i] + q) / 8.0) + 1 { w.rock_cell[cell_of(gx, gz)].push((p * 320 + i).to_i32()) } }
+        i += 5
+    }
+    if w.drawn { w.scattered.push(p) }
+}
+@inline fn cell_of(x: i32, z: i32) -> u64 { ((z & 255) * 256 + (x & 255)).to_u64() }
+
+// ------------------------------------------------------------------ the 1 m layer
 /// One of the window's planes at a spot, 0..1.
-pub fn at(p: [u8], x: f32, z: f32) -> f32 { p.len().to_f32() * 0.0 * (x + z) }
+@inline @overflow(wrap) pub fn at(p: [u8], x: f32, z: f32) -> f32 {
+    let ix = land.fl(x)
+    let iz = land.fl(z)
+    let fx = x - ix.to_f32()
+    let fz = z - iz.to_f32()
+    let a = (iz.to_u32() & 1023).to_u64() * 1024
+    let c = ((iz + 1).to_u32() & 1023).to_u64() * 1024
+    let i = (ix.to_u32() & 1023).to_u64()
+    let j = ((ix + 1).to_u32() & 1023).to_u64()
+    ((p[a + i].to_f32() * (1.0 - fx) + p[a + j].to_f32() * fx) * (1.0 - fz) + (p[c + i].to_f32() * (1.0 - fx) + p[c + j].to_f32() * fx) * fz) * (1.0 / 255.0)
+}
+@inline @overflow(wrap) fn at_h(h: [f32], x: f32, z: f32) -> f32 {
+    let ix = land.fl(x)
+    let iz = land.fl(z)
+    let fx = x - ix.to_f32()
+    let fz = z - iz.to_f32()
+    let a = (iz.to_u32() & 1023).to_u64() * 1024
+    let c = ((iz + 1).to_u32() & 1023).to_u64() * 1024
+    let i = (ix.to_u32() & 1023).to_u64()
+    let j = ((ix + 1).to_u32() & 1023).to_u64()
+    (h[a + i] * (1.0 - fx) + h[a + j] * fx) * (1.0 - fz) + (h[c + i] * (1.0 - fx) + h[c + j] * fx) * fz
+}
 /// Ground without the fine layer.
-pub fn World.base(w: World, x: f32, z: f32) -> f32 { w.land.wild(x, z) }
-/// Ground with ruts and small bumps. Makes the fine piece if it is not there yet.
-pub fn World.ground(mut w: World, x: f32, z: f32) -> f32 { w.land.wild(x, z) }
-/// How far the soft layer has been pressed down here, m.
-pub fn World.pressed(mut w: World, x: f32, z: f32) -> f32 { w.cx * 0.0 * (x + z) }
-pub fn World.press(mut w: World, x: f32, z: f32, amount: f32, churn: f32) { let _ = w.cx + x + z + amount + churn }
-pub fn World.soil(mut w: World, x: f32, z: f32) -> Soil { let _ = w.cx + x + z
-    Soil {} }
-pub fn World.water_depth(mut w: World, x: f32, z: f32) -> f32 { w.land.water_at(x, z) - w.ground(x, z) }
-/// Places in `rocks` of the rocks around a spot (times five), and the top of one there.
-pub fn World.rocks_near(w: World, x: f32, z: f32) -> [i32] { let _ = x + z
-    w.rock_n[0..0] }
-pub fn World.rock_at(w: World, i: i32, x: f32, z: f32) -> f32 { w.cx + i.to_f32() + x + z }
-/// Places in `trees` (times six) of the trees in one 8 m square.
-pub fn World.trees_in(w: World, cx: i32, cz: i32) -> [i32] { let _ = cx + cz
-    w.tree_n[0..0] }
-/// How thick the trunk of tree `i` is; 0 for bushes.
-pub fn World.tree_radius(w: World, i: u64) -> f32 { w.trees[i + 2] * 0.0 }
+pub fn World.base(w: World, x: f32, z: f32) -> f32 { at_h(w.h, x, z) }
+
+// ------------------------------------------------------------------ the fine layer
+priv fn World.drop_tile(mut w: World, k: u64) {
+    w.tile_free.push(w.tile_at[k])
+    w.tile_at[k] = -1
+}
+@overflow(wrap) fn World.make_tile(w: World, tx: i32, tz: i32, mut det: Vec<i16>) {
+    let list: [u32; 64] = [0; 64]
+    let n = w.land.near_tile(tx, tz, mut list)
+    let noise: [f32] = w.land.det_noise
+    for z in 0..land.TS {
+        let wz = tz.to_f32() * 16.0 + z.to_f32() / 8.0
+        let gz = tz * land.TS + z
+        for x in 0..land.TS {
+            let wx = tx.to_f32() * 16.0 + x.to_f32() / 8.0
+            let gx = tx * land.TS + x
+            let s = at(w.snow, wx, wz) * 0.75
+            let m = at(w.mud, wx, wz)
+            let p = land.mx(at(w.packed, wx, wz), at(w.tar, wx, wz) * 1.3)
+            let ic = at(w.ice, wx, wz)
+            let rk = at(w.rock, wx, wz)
+            let sa = at(w.sand, wx, wz)
+            let n1 = noise[((gz & 511) * 512 + (gx & 511)).to_u64()]
+            let n2 = noise[((gz * 3 & 511) * 512 + (gx * 3 + 77 & 511)).to_u64()]
+            let a = n1 * (0.022 + 0.07 * s + 0.02 * sa) * (1.0 - 0.75 * p) * (1.0 - ic) + n1 * 0.06 * m + n2 * 0.05 * rk + ic * (land.mx(0.0, n1) * s * 0.12)
+            if n > 0 {
+                let e = w.land.worn(list[0..n], wx, wz, rk)
+                if e != 0.0 { a = a * 0.6 + e }
+            }
+            det[(z * land.TS + x).to_u64()] = (a / land.Q).to_i32().to_i16()
+        }
+    }
+}
+/// Where in `tiles` the fine piece is, made if missing; below 0 outside the island.
+@inline fn World.piece(mut w: World, tx: i32, tz: i32) -> i32 {
+    if tx < 0 || tz < 0 || tx >= 512 || tz >= 512 { return -1 }
+    let k = (tz * 512 + tx).to_u64()
+    let t = w.tile_at[k]
+    if t < 0 { t = w.new_piece(tx, tz, k) }
+    w.clock += 1
+    w.tiles[t.to_u64()].stamp = w.clock
+    t
+}
+@inline(never) fn World.new_piece(mut w: World, tx: i32, tz: i32, k: u64) -> i32 {
+    if w.tiles.len() - w.tile_free.len() > 1600 { w.evict() }
+    let i: u64 = w.tiles.len()
+    if w.tile_free.len() > 0 {
+        i = w.tile_free[w.tile_free.len() - 1].to_u64()
+        w.tile_free.truncate(w.tile_free.len() - 1)
+        w.tiles[i].used = false
+        for v in mut w.tiles[i].comp { v = 0 }
+        for v in mut w.tiles[i].churn { v = 0 }
+    } else { w.tiles.push(Tile { det: Vec.filled(16384, 0), comp: Vec.filled(16384, 0), churn: Vec.filled(16384, 0), used: false, stamp: 0 }) }
+    let det = std.mem.take(mut w.tiles[i].det)
+    w.make_tile(tx, tz, mut det)
+    w.tiles[i].det = det
+    w.tile_at[k] = i.to_i32()
+    i.to_i32()
+}
+/// Keep memory in check: drop the oldest pieces, untouched ones first.
+fn World.evict(mut w: World) {
+    for pass in 0..2 {
+        let lim = w.clock - (if pass == 0 { 400 } else { 2000 })
+        for k in 0..w.tile_at.len() {
+            if w.tiles.len() - w.tile_free.len() <= 1300 { return }
+            let t = w.tile_at[k]
+            if t < 0 { continue }
+            let i = t.to_u64()
+            if w.tiles[i].stamp < lim && (pass == 1 || !w.tiles[i].used) { w.drop_tile(k) }
+        }
+    }
+}
 /// The fine piece, made if missing.
-pub fn World.tile(mut w: World, tx: i32, tz: i32) -> Option<view Tile> { let _ = w.cx + (tx + tz).to_f32()
-    .None }
+pub fn World.tile(mut w: World, tx: i32, tz: i32) -> Option<view Tile> {
+    let t = w.piece(tx, tz)
+    if t < 0 { return .None }
+    w.tiles.get_view(t.to_u64())
+}
+/// Is the fine piece made already? (For drawing, which can wait for it.)
+pub fn World.has_tile(w: World, tx: i32, tz: i32) -> bool { tx >= 0 && tz >= 0 && tx < 512 && tz < 512 && w.tile_at[(tz * 512 + tx).to_u64()] >= 0 }
 /// Forgets all ruts.
-pub fn World.wipe(mut w: World) { w.changed.clear() }
+pub fn World.wipe(mut w: World) {
+    for k in 0..w.tile_at.len() { if w.tile_at[k] >= 0 { w.drop_tile(k) } }
+    w.changed.clear()
+}
+
+fn World.fine(mut w: World, ix: i32, iz: i32) -> f32 {
+    let t = w.piece(ix >> 7, iz >> 7)
+    if t < 0 { return 0.0 }
+    let i = t.to_u64()
+    let k = ((iz & 127) * 128 + (ix & 127)).to_u64()
+    (w.tiles[i].det[k].to_i32() - w.tiles[i].comp[k].to_i32()).to_f32()
+}
+@inline fn four(d: [i16], c: [i16], k: u64, fx: f32, fz: f32) -> f32 {
+    let a0 = (d[k].to_i32() - c[k].to_i32()).to_f32()
+    let a1 = (d[k + 1].to_i32() - c[k + 1].to_i32()).to_f32()
+    let b0 = (d[k + 128].to_i32() - c[k + 128].to_i32()).to_f32()
+    let b1 = (d[k + 129].to_i32() - c[k + 129].to_i32()).to_f32()
+    (a0 * (1.0 - fx) + a1 * fx) * (1.0 - fz) + (b0 * (1.0 - fx) + b1 * fx) * fz
+}
+/// Ground with ruts and small bumps. Makes the fine piece if it is not there yet.
+pub fn World.ground(mut w: World, x: f32, z: f32) -> f32 {
+    let ax = x * land.FINE
+    let az = z * land.FINE
+    let ix = land.fl(ax)
+    let iz = land.fl(az)
+    let fx = ax - ix.to_f32()
+    let fz = az - iz.to_f32()
+    let lx = ix & 127
+    let lz = iz & 127
+    let b = at_h(w.h, x, z)
+    if lx < 127 && lz < 127 {
+        let t = w.piece(ix >> 7, iz >> 7)
+        if t < 0 { return b }
+        let i = t.to_u64()
+        return b + four(w.tiles[i].det, w.tiles[i].comp, (lz * 128 + lx).to_u64(), fx, fz) * land.Q
+    }
+    let f = (w.fine(ix, iz) * (1.0 - fx) + w.fine(ix + 1, iz) * fx) * (1.0 - fz) + (w.fine(ix, iz + 1) * (1.0 - fx) + w.fine(ix + 1, iz + 1) * fx) * fz
+    b + f * land.Q
+}
+/// How far the soft layer has been pressed down here, m.
+pub fn World.pressed(mut w: World, x: f32, z: f32) -> f32 {
+    let ix = land.fl(x * land.FINE + 0.5)
+    let iz = land.fl(z * land.FINE + 0.5)
+    let t = w.piece(ix >> 7, iz >> 7)
+    if t < 0 { return 0.0 }
+    w.tiles[t.to_u64()].comp[((iz & 127) * 128 + (ix & 127)).to_u64()].to_f32() * land.Q
+}
+/// Presses (or with a negative amount, raises) the ground around a point.
+pub fn World.press(mut w: World, x: f32, z: f32, amount: f32, churn: f32) {
+    let ax = x * land.FINE
+    let az = z * land.FINE
+    let ix = land.fl(ax)
+    let iz = land.fl(az)
+    let fx = ax - ix.to_f32()
+    let fz = az - iz.to_f32()
+    w.cell(ix, iz, amount * (1.0 - fx) * (1.0 - fz), churn)
+    w.cell(ix + 1, iz, amount * fx * (1.0 - fz), churn)
+    w.cell(ix, iz + 1, amount * (1.0 - fx) * fz, churn)
+    w.cell(ix + 1, iz + 1, amount * fx * fz, churn)
+}
+@inline fn World.rnd(mut w: World) -> f32 {
+    let s = w.seed
+    s = s ^ (s << 13)
+    s = s ^ (s >> 17)
+    s = s ^ (s << 5)
+    w.seed = s
+    (s >> 8).to_f32() * (1.0 / 16777216.0)
+}
+fn World.cell(mut w: World, ix: i32, iz: i32, a: f32, churn: f32) {
+    let t = w.piece(ix >> 7, iz >> 7)
+    if t < 0 { return }
+    let i = t.to_u64()
+    let k = ((iz & 127) * 128 + (ix & 127)).to_u64()
+    let iv = land.fl(a / land.Q + w.rnd())   // dither, so slow sinking isn't lost to rounding
+    let was = w.tiles[i].comp[k].to_i32()
+    let c = was.saturating_add(iv)
+    if c < -2000 { c = std.num.min(-2000, was) }
+    if c > 9000 { c = 9000 }
+    let old = w.tiles[i].churn[k].to_i32()
+    let ch = std.num.min(255, old + (churn * 255.0 + w.rnd()).to_i32())
+    if c == was && ch == old { return }
+    w.tiles[i].comp[k] = c.to_i16()
+    w.tiles[i].churn[k] = ch.to_u8()
+    w.tiles[i].used = true
+    if w.drawn { w.touch((iz >> 5).to_u32() << 16 | (ix >> 5).to_u32()) }
+}
+/// Notes a changed 32 x 32 piece, once if it was among the last few.
+fn World.touch(mut w: World, v: u32) {
+    let n = w.changed.len()
+    let i = if n > 24 { n - 24 } else { 0 }
+    while i < n {
+        if w.changed[i] == v { return }
+        i += 1
+    }
+    if n < 65536 { w.changed.push(v) }
+}
+
+// ------------------------------------------------------------------ what the ground is like
+@inline fn lerp(a: f32, b: f32, t: f32) -> f32 { a + (b - a) * t }
+pub fn World.soil(mut w: World, x: f32, z: f32) -> Soil {
+    let s = Soil {}
+    let ta = at(w.tar, x, z)
+    let sd = at(w.snow, x, z) * 0.75
+    let m = at(w.mud, x, z)
+    let p = land.mx(at(w.packed, x, z), ta)
+    let ic = at(w.ice, x, z)
+    let rk = at(w.rock, x, z)
+    let th = if m > 0.01 { at(w.thaw, x, z) } else { 0.0 }
+    let sa = at(w.sand, x, z)
+    s.mud = m
+    s.snow = land.mn(1.0, sd / 0.12) * (1.0 - m)
+    s.ice = ic
+    s.rock = rk
+    s.packed = p
+    s.sand = sa * (1.0 - m)
+    s.tar = ta
+    // slope and hump of the land under the wheel
+    let y0 = at_h(w.h, x, z)
+    let e0 = at_h(w.h, x + 1.5, z)
+    let e1 = at_h(w.h, x - 1.5, z)
+    let e2 = at_h(w.h, x, z + 1.5)
+    let e3 = at_h(w.h, x, z - 1.5)
+    s.gx = (e0 - e1) / 3.0
+    s.gz = (e2 - e3) / 3.0
+    s.steep = std.f32.sqrt(s.gx * s.gx + s.gz * s.gz)
+    let hump = land.mx(0.0, 4.0 * y0 - e0 - e1 - e2 - e3)
+    s.water_y = w.land.water_at(x, z)
+    s.water = land.mx(0.0, s.water_y - y0)
+    if ic > 0.3 { s.water = 0.0 }
+    let md = m * (0.13 + 0.31 * th) * (1.0 - 0.5 * p) + land.mn(s.water, 0.5) * 0.12 * (1.0 - rk)
+    let sn = sd * 0.8 * (1.0 - 0.45 * p)
+    let sg = sa * 0.24 * (1.0 - 0.8 * p)
+    let gd = 0.025 * (1.0 - p)
+    s.t = land.mx(land.mx(md, sn), land.mx(sg, gd)) * (1.0 - 0.97 * ta)
+    let wm = md / (md + sn + sg + 0.01)
+    let wg = sg / (md + sn + sg + 0.01)
+    let soak = 1.0 - 0.3 * land.mn(1.0, s.water * 2.0)
+    // every loose ground has a slope from which it shears off under a tyre: snow first, then sand, mud and turf
+    let hold = lerp(lerp(lerp(0.62, 0.85, land.mx(p, rk)), 0.36, s.snow), 0.40, m)
+    hold = lerp(hold, 0.33, s.sand * (1.0 - p))
+    s.loose = land.mx(0.0, land.mn(1.0, (s.steep - hold) / 0.16)) * (1.0 - ta)
+    let weak = 1.0 - 0.45 * s.loose - 0.35 * land.mn(1.0, hump * 1.6) * s.sand * (1.0 - p)   // just below a crest the sand lies loosest
+    s.p0 = lerp(lerp(7.0e3 + 50.0e3 * p, 16.0e3, wg), 10.0e3 * soak, wm) * weak
+    s.p1 = lerp(lerp(190.0e3 + 150.0e3 * p, 175.0e3, wg), 125.0e3 * soak, wm) * weak
+    s.eta = lerp(lerp(1.0e4, 1.6e4, wg), 2.4e4, wm)
+    let hard = lerp(lerp(0.80, 0.98, p), 0.92, rk)
+    hard = lerp(hard, 1.02, ta)
+    let g = lerp(hard, lerp(0.65, 0.52, p), land.mn(1.0, sd / 0.05))
+    g = lerp(g, 0.57, sa * (1.0 - 0.6 * p))
+    s.mu = lerp(g, 0.60 * soak + 0.02, m)
+    s.mu *= 1.0 - (0.18 - 0.08 * ta) * w.rain_wet * (1.0 - s.snow) * (1.0 - 0.5 * s.sand) * (1.0 - 0.5 * m)   // rain takes some grip away
+    s.mu *= 1.0 - 0.22 * s.loose
+    s.mu = lerp(s.mu, 0.14 + 0.9 * land.mn(0.13, sd), ic)
+    s.slip_gain = 0.26 * m + (0.05 * s.snow + 0.16 * s.sand) * (1.0 - ic) + 0.10 * s.loose * (1.0 - rk) * (1.0 - p)
+    s
+}
+pub fn World.water_depth(mut w: World, x: f32, z: f32) -> f32 { if at(w.ice, x, z) > 0.3 { 0.0 } else { land.mx(0.0, w.land.water_at(x, z) - w.ground(x, z)) } }
+
+// ------------------------------------------------------------------ rocks and trees
+/// Places in `rocks` of the rocks around a spot (they count in steps of five), and the top of one there.
+pub fn World.rocks_near(w: World, x: f32, z: f32) -> [i32] { w.rock_cell[cell_of(land.fl(x / 8.0), land.fl(z / 8.0))] }
+/// Top of one rock at a point, or -1e9 when it isn't there.
+pub fn World.rock_at(w: World, at: i32, x: f32, z: f32) -> f32 {
+    let i = at.to_u64()
+    let s = w.rocks[i + 2]
+    let dx = (x - w.rocks[i]) / s
+    let dz = (z - w.rocks[i + 1]) / s
+    if dx * dx + dz * dz > 1.4 { return NOWHERE }
+    let (sn, c) = std.f32.sin_cos(w.rocks[i + 3])
+    let lx = dx * c - dz * sn   // inverse of the drawing rotation
+    let lz = dx * sn + dz * c
+    let u = (lx / 1.2 * 0.5 + 0.5) * 47.0
+    let v = (lz / 1.2 * 0.5 + 0.5) * 47.0
+    if u < 0.0 || v < 0.0 || u >= 47.0 || v >= 47.0 { return NOWHERE }
+    let iu = u.to_u64()
+    let iv = v.to_u64()
+    u -= iu.to_f32()
+    v -= iv.to_f32()
+    let t: [f32] = w.land.rock_top[w.rocks[i + 4].to_u64()]
+    let k = iv * 48 + iu
+    let a0 = t[k]
+    let a1 = t[k + 1]
+    let b0 = t[k + 48]
+    let b1 = t[k + 49]
+    if a0 < -5.0 || a1 < -5.0 || b0 < -5.0 || b1 < -5.0 { return NOWHERE }
+    w.rock_y[i / 5] + s * ((a0 * (1.0 - u) + a1 * u) * (1.0 - v) + (b0 * (1.0 - u) + b1 * u) * v)
+}
+/// Places in `trees` (they count in steps of six) of the trees in one 8 m square.
+pub fn World.trees_in(w: World, cx: i32, cz: i32) -> [i32] { w.tree_cell[cell_of(cx, cz)] }
+// kinds 9..25: old spruce, bowed young spruce, larch, pine, old spruce in snow, alder, willow, oak, maple, leaning palm, date palm, acacia, desert broom, fallen trunk, stump, reeds, juniper
+const THICK: [f32; 13] = [0.27, 0.10, 0.21, 0.22, 0.27, 0.24, 0.33, 0.33, 0.19, 0.16, 0.26, 0.19, 0.0]
+/// How thick the trunk of tree `i` is; 0 for bushes.
+pub fn World.tree_radius(w: World, i: u64) -> f32 {
+    let s = w.trees[i + 2]
+    let kd = w.trees[i + 4].to_i32()
+    if kd > 8 { return if kd == 22 { 0.30 } else if kd == 23 { 0.26 * s } else if kd == 21 || kd > 23 || s < 0.55 { 0.0 } else { THICK[(kd - 9).to_u64()] * s } }
+    if s < 0.61 { return 0.0 }
+    match kd { 2 | 6 => 0.14 * s, 3 => 0.15 * s, 4 => 0.07 * s, 7 => 0.0, 8 => 0.17 * s, _ => 0.19 * s }
+}
+/// Strong enough for the winch rope?
+pub fn World.holds(w: World, i: u64) -> bool {
+    let k = w.trees[i + 4].to_i32()
+    k != 4 && k != 7 && k != 10 && k < 21 && w.trees[i + 2] >= 0.61
+}
