@@ -724,6 +724,9 @@ priv fn Play.drive(mut p: Play, dt: f32) {
     if n >= 14 { p.acc = 0.0 }
 
     let at = p.sim.cars[0].p
+    // soft posts fall under the bumper
+    let (nose, wide) = (p.sim.cars[0].point(0.0, 0.0, p.sim.cars[0].s.length * 0.4), p.sim.cars[0].s.width * 0.62)
+    if p.w.side.knock(nose[0], nose[2], wide) { p.sound.hit(0.25) }
     let grass = p.quality().grass
     p.air.most = if grass > 2000 { 200 } else if grass > 0 { 110 } else { 0 }
     for i in 0..p.sim.cars.len() { let q = p.sim.cars[i].p
