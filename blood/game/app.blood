@@ -112,10 +112,12 @@ priv fn one(mut g: Game, w: i32, h: i32, dt: f32) -> i32 needs { gl.Gl, sys.C } 
         u.fit(w, h)
         p.fit(u, w, g.edge)
         if g.demo && p.state != play.TRAVEL { demo.step(mut g.show, mut p, dt, g.log) }
+        let going = p.state == play.TRAVEL
         let behind = pages.frame(mut p, u, dt, g.left)
         if p.set.stale { pages.save(mut p)
             if p.set.fd >= 0 && !p.set.write() { sys.log(g.log, "the save could not be written") } }
-        if p.state == play.TRAVEL { u.begin(w, h)
+        // on arriving the bar stays for this one picture: the island is drawn from the next one on
+        if p.state == play.TRAVEL || going { u.begin(w, h)
             pages.waiting(p, mut u, g.left)
             u.end()
             return p.rate() }
