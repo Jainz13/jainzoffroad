@@ -1,0 +1,115 @@
+/// The calls between the shell and what hands, ears and other screens need: the pad, triggers and motors, sound, tilt, words.
+/// Only numbers cross. All but `ears` runs on the drawing thread. What each number means stands here and in the shell's Native.java.
+namespace hands
+
+/// What the game wants of the phone, and what the phone says of itself.
+pub struct Shell {
+    /// steer by tilting: the sensor runs; draw on a 16:9 part only
+    pub tilt: bool = false, pub wide: bool = false
+    /// once each: the player switched stiff triggers on just now, so Android may ask; take the picture to the other screen; type a number plate
+    pub ask: bool = false, pub move_over: bool = false, pub plate: bool = false
+    /// the phone can feel how it is held; 0 one screen, 1 another one is there, 2 shown on the other one; most pictures a second
+    pub can_tilt: bool = false, pub screens: i32 = 0, pub hertz: i32 = 0
+    /// what was typed for the plate, "" when nothing new; and the words for the feel page: how triggers and motors are reached, the last answer
+    pub typed: str = "", pub info: Vec<str> = ["Only on a phone with a PS5 controller", "Only on a phone", "Nothing sent"], pub version: str = "", pub device: str = ""
+    pub lean: lean.Lean = lean.Lean {}
+    pad_name: str = "", word: std.bytes.Bytes = std.bytes.Bytes.new()
+}
+
+/// Things the shell has to do now, asked after every picture: 1 tilt sensor on, 2 stiff triggers on, 4 the player asked for them just now,
+/// 8 motors past Android too, 16 a 16:9 part of the screen, 32 to the other screen, 64 type a plate, 128 sound is on.
+@export("Java_com_jainz_blood_Native_wish")
+pub fn wish(env: u64, cls: u64, game: u64) -> i32 { let _ = env ^ cls
+    std.hot.try_with_box_mut<app.Game, i32>(game) { mut g => let n: i32 = 0
+        for p in mut g.play {
+            if p.shell.tilt { n |= 1 }
+            if p.feel.stiff > 0 { n |= 2 }
+            if p.shell.ask { n |= 4 }
+            if p.feel.vibe == 4 { n |= 8 }
+            if p.shell.wide { n |= 16 }
+            if p.shell.move_over { n |= 32 }
+            if p.shell.plate { n |= 64 }
+            if p.sound.on { n |= 128 }
+            p.shell.ask = false
+            p.shell.move_over = false
+            p.shell.plate = false
+        }
+        n } ?? 0 }
+/// What the hands should feel now: 0 the accelerator trigger, 1 the brake trigger, as `padreport` packs them; 2 the motors, heavy + 256 * light.
+@export("Java_com_jainz_blood_Native_feel")
+pub fn feel_now(env: u64, cls: u64, game: u64, which: i32) -> u64 { let _ = env ^ cls
+    std.hot.try_with_box<app.Game, u64>(game) { g => if g.play.len() == 0 { return if which == 2 { 0 } else { padreport.off() } }
+        let o = g.play[0].feel.out
+        match which { 0 => o.gas_bits(), 1 => o.brake_bits(), _ => o.motors().to_u64() } } ?? 0 }
+/// The phone tells: 0 it can feel how it is held, 1 other screens (Shell.screens), 2 the most pictures a second.
+@export("Java_com_jainz_blood_Native_tell")
+pub fn tell(env: u64, cls: u64, game: u64, what: i32, v: i32) { let _ = env ^ cls
+    let _ = std.hot.try_with_box_mut<app.Game, bool>(game) { mut g => for p in mut g.play {
+            match what { 0 => { p.shell.can_tilt = v != 0 }, 1 => { p.shell.screens = v }, 2 => { p.shell.hertz = v }, _ => {} } }
+        true } }
+/// Letters, up to eight in one number, the first in the lowest byte. part 0 begins, 1 goes on, 2 is the last one.
+/// what: 0 the typed plate, 1 the pad's name, 2 3 4 the words of the feel page, 5 the version, 6 the phone.
+@export("Java_com_jainz_blood_Native_word")
+pub fn word(env: u64, cls: u64, game: u64, what: i32, part: i32, eight: u64) { let _ = env ^ cls
+    let _ = std.hot.try_with_box_mut<app.Game, bool>(game) { mut g => for p in mut g.play {
+            if part == 0 { p.shell.word.clear() }
+            for i in 0..8 { let c = (eight >> (8 * i) & 255).to_u8()
+                if c >= 32 && c < 127 && p.shell.word.len() < 400 { p.shell.word.push_byte(c) } }
+            if part != 2 { continue }
+            let s = std.text.from_utf8_slice(p.shell.word.view_of()) ?? ""
+            if what == 0 { p.shell.typed = move s } else if what == 1 { p.shell.pad_name = move s } else if what < 5 { p.shell.info[(what - 2).to_u64()] = move s } else if what == 5 { p.shell.version = move s } else { p.shell.device = move s }
+        }
+        true } }
+/// One axis of a pad; a below 0 forgets those of the last one. Then `pad`.
+@export("Java_com_jainz_blood_Native_range")
+pub fn range(env: u64, cls: u64, game: u64, a: i32, min: f32, max: f32, flat: f32) { let _ = env ^ cls
+    let _ = std.hot.try_with_box_mut<app.Game, bool>(game) { mut g => for p in mut g.play { if a < 0 { p.pad.clear_ranges() } else { p.pad.range(a, min, max, flat) } }
+        true } }
+@export("Java_com_jainz_blood_Native_pad")
+pub fn plugged(env: u64, cls: u64, game: u64, vendor: i32, key_c: i32) { let _ = env ^ cls
+    let _ = std.hot.try_with_box_mut<app.Game, bool>(game) { mut g => for p in mut g.play { let n = p.shell.pad_name.clone()
+            p.pad.connect(n, vendor, key_c != 0) }
+        true } }
+/// The phone's sensor. kind 0 its attitude (x y z w), 1 which way is up (x y z); turn: how the picture is turned, in quarter turns.
+@export("Java_com_jainz_blood_Native_lean")
+pub fn leaning(env: u64, cls: u64, game: u64, kind: i32, x: f32, y: f32, z: f32, w: f32, turn: i32, dt: f32) { let _ = env ^ cls
+    let _ = std.hot.try_with_box_mut<app.Game, bool>(game) { mut g => for p in mut g.play {
+            if kind == 0 { p.shell.lean.attitude(x, y, z, w, turn, dt) } else if kind == 1 { p.shell.lean.gravity(x, y, z, turn, dt) } else { p.shell.lean.restart() } }
+        true } }
+/// The box between the game and the sound thread, for `mixer`; made at the first call.
+@export("Java_com_jainz_blood_Native_ears")
+pub fn ears(env: u64, cls: u64, game: u64) -> u64 { let _ = env ^ cls
+    std.hot.try_with_box_mut<app.Game, u64>(game) { mut g => if g.play.len() == 0 { return 0 }
+        if g.play[0].sound.box == 0 { g.play[0].sound.box = sound.shared() }
+        g.play[0].sound.box } ?? 0 }
+
+/// Keys from 1000 on are the pad's: 1000 + Android's number; 998 a click of the touch pad, 999 the pad went away. True when it was one.
+pub fn key(mut p: play.Play, code: i32, down: bool) -> bool {
+    if code >= 1000 { let _ = p.pad.key(code - 1000, down) } else if code == 999 { p.pad.gone() } else if code == 998 { p.pad.click() } else { return false }
+    true
+}
+/// Axes from 100 on are the pad's: 100 + Android's number, 199 the event is complete; 10 the angle of the phone in radians. True when it was one.
+pub fn axis(mut p: play.Play, id: i32, v: f32) -> bool {
+    if id == 199 { p.pad.axes_done() } else if id >= 100 { p.pad.axis(id - 100, v) } else if id == 10 { p.shell.lean.put(v) } else { return false }
+    true
+}
+
+/// Once a picture, when everything has moved: what there is to feel and to hear.
+pub fn after(mut p: play.Play, dt: f32) {
+    if p.state == play.DRIVE {
+        let c = p.sim.cars[0]
+        let tar = world.at(p.w.tar, c.p[0], c.p[2])
+        p.feel.update(p.sim.cars[0], tar, dt)
+        p.sound.car(p.sim.cars[0])
+    } else {
+        p.feel.rest()
+        if p.state == 9 { p.feel.page(dt) }
+        p.sound.idle()
+    }
+    p.sound.send()
+}
+/// The game lost the screen.
+pub fn away(mut p: play.Play) { p.pad.release()
+    p.feel.rest()
+    p.hands.pull = false
+    p.hands.out = false }

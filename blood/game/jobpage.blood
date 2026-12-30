@@ -97,22 +97,22 @@ fn missions_ui(mut p: play.Play, mut u: ui.Ui, x: f32) needs { gl.Gl } {
 
 pub fn tap(mut p: play.Play, u: ui.Ui, x: f32, y: f32) {
     let x0 = left(u)
-    if p.page.hit(x, y, x0 + 840.0, 14.0, 210.0, 86.0) { p.state = play.DRIVE
+    if p.hands.focus.hit(x, y, x0 + 840.0, 14.0, 210.0, 86.0) { p.state = play.DRIVE
         p.calm()
         return }
-    if p.jobs.has { if p.page.hit(x, y, x0, 316.0, 250.0, 90.0) { p.jobs.drop(mut p.sim)
+    if p.jobs.has { if p.hands.focus.hit(x, y, x0, 316.0, 250.0, 90.0) { p.jobs.drop(mut p.sim)
             pages.save(mut p)
             open(mut p) }
         return }
-    if p.page.hit(x, y, x0 + 410.0, 18.0, 140.0, 78.0) { p.page.heavy = false
+    if p.hands.focus.hit(x, y, x0 + 410.0, 18.0, 140.0, 78.0) { p.page.heavy = false
         p.state = pages.JOBS
         return }
-    if p.page.hit(x, y, x0 + 556.0, 18.0, 270.0, 78.0) { p.page.heavy = true
+    if p.hands.focus.hit(x, y, x0 + 556.0, 18.0, 270.0, 78.0) { p.page.heavy = true
         p.state = pages.MISSIONS
         return }
     if p.state == pages.MISSIONS { mission_tap(mut p, x, y, x0)
         return }
-    for i in 0..p.jobs.offers.len() { if p.page.hit(x, y, x0, 112.0 + i.to_f32() * 116.0, 1040.0, 108.0) {
+    for i in 0..p.jobs.offers.len() { if p.hands.focus.hit(x, y, x0, 112.0 + i.to_f32() * 116.0, 1040.0, 108.0) {
         p.jobs.take_offer(mut p.sim, p.w.land, i)
         begun(mut p)
         return } }
@@ -124,12 +124,12 @@ fn begun(mut p: play.Play) { p.tell_job()
     p.calm()
     pages.save(mut p) }
 fn mission_tap(mut p: play.Play, x: f32, y: f32, x0: f32) {
-    for i in 0..missions.COUNT { if p.page.hit(x, y, x0 + cx(i), cy(i), 254.0, 80.0) { p.page.pick = i.to_i32()
+    for i in 0..missions.COUNT { if p.hands.focus.hit(x, y, x0 + cx(i), cy(i), 254.0, 80.0) { p.page.pick = i.to_i32()
         return } }
     let k = p.page.pick.to_u64()
     if !p.jobs.big.open(k, p.jobs.free) { return }
     let two = missions.two(mut p.jobs, p.w.land, k)
-    for i in 0..(if two { 2u64 } else { 1u64 }) { if p.page.hit(x, y, x0 + 558.0 + i.to_f32() * 234.0, 536.0, if two { 222.0 } else { 456.0 }, 148.0) {
+    for i in 0..(if two { 2u64 } else { 1u64 }) { if p.hands.focus.hit(x, y, x0 + 558.0 + i.to_f32() * 234.0, 536.0, if two { 222.0 } else { 456.0 }, 148.0) {
         let j = missions.make(mut p.jobs, p.w.land, k, i == 1)
         p.jobs.take(mut p.sim, p.w.land, move j)
         // no question, no detour: the way is on the small map at once

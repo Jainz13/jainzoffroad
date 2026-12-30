@@ -31,22 +31,22 @@ pub fn draw(p: play.Play, mut u: ui.Ui) needs { gl.Gl } {
         u.text(s, x + f.b / 2.0, y + 24.0, pages.fit(u, s, 29.0, f.b - 20.0), 0, if on { ui.INK } else { ui.WHITE }, 1.0) }
     let y: f32 = 452.0
     for i in 0..3 { u.text(match i { 0 => "Triggers", 1 => "Vibration", _ => "Answer" }, f.x, y, 26.0, -1, ui.WHITE, 0.75)
-        y = pages.wrap(mut u, p.page.told[i], f.x + 130.0, y, 26.0, f.w - 130.0, 32.0, ui.AMBER, 1.0) + 10.0 }
+        y = pages.wrap(mut u, p.shell.info[i], f.x + 130.0, y, 26.0, f.w - 130.0, 32.0, ui.AMBER, 1.0) + 10.0 }
 }
 pub fn tap(mut p: play.Play, u: ui.Ui, x: f32, y: f32) {
     let f = form(u)
-    if p.page.hit(x, y, f.x + f.w - 190.0, 16.0, 210.0, 90.0) { close(mut p)
+    if p.hands.focus.hit(x, y, f.x + f.w - 190.0, 16.0, 210.0, 90.0) { close(mut p)
         return }
-    if p.page.hit(x, y, f.x, 112.0, f.h, 84.0) { p.set.stiff = (p.set.stiff + 1) % 4
+    if p.hands.focus.hit(x, y, f.x, 112.0, f.h, 84.0) { p.set.stiff = (p.set.stiff + 1) % 4
         p.feel.stiff = p.set.stiff
-        p.page.wants |= pages.TRIGGERS
+        p.shell.ask = true
         pages.save(mut p)
         return }
-    if p.page.hit(x, y, f.x + f.h + 14.0, 112.0, f.h, 84.0) { p.set.vibe = (p.set.vibe + 1) % 5
+    if p.hands.focus.hit(x, y, f.x + f.h + 14.0, 112.0, f.h, 84.0) { p.set.vibe = (p.set.vibe + 1) % 5
         p.feel.vibe = p.set.vibe
         pages.save(mut p)
         return }
     for i in 0..feel.TESTS.len() { let (bx, by) = f.at(i)
-        if p.page.hit(x, y, bx, by, f.b, 84.0) { p.feel.press(i.to_i32())
+        if p.hands.focus.hit(x, y, bx, by, f.b, 84.0) { p.feel.press(i.to_i32())
             return } }
 }

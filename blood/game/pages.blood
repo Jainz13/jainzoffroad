@@ -8,7 +8,6 @@ pub const MAP: i32 = 6
 pub const MENU: i32 = 7
 pub const MISSIONS: i32 = 8
 pub const FEEL: i32 = 9
-pub const PADS: i32 = 10
 
 /// What is done on arriving somewhere.
 const STAY: i32 = 0
@@ -18,20 +17,12 @@ const SPAWN: i32 = 3
 const TOWED: i32 = 4
 const DROP: i32 = 5
 
-/// What the shell is asked to do, see `Pages.wants`.
-pub const KEYBOARD: i32 = 1
-pub const LEAVE: i32 = 2
-pub const SCREEN: i32 = 4
-pub const TRIGGERS: i32 = 8
-
 /// `sure` holds the part or, with this, the vehicle that waits for a second tap.
 pub const CAR: i32 = 100
 
 pub struct Pages {
     /// where the menu goes back to
     pub back: i32 = 3
-    /// the box under the finger; a pad's highlight moves over the same boxes
-    pub focus: focus.Focus = focus.Focus {}
     pub tab: i32 = 0, pub note: str = "", sure: i32 = -1, sure_t: f32 = 0.0
     /// heavy missions were the last tab of the jobs page, and which one is looked at
     pub heavy: bool = false, pub pick: i32 = 0, list_done: i32 = -1
@@ -40,8 +31,8 @@ pub struct Pages {
     // on the way
     then: i32 = 0, to: i32 = 0, goal: [f32; 3] = [0.0; 3], text: str = "", most: u64 = 1, wait: i32 = 0, after: i32 = 2, lost_job: bool = false
     turn: f32 = 0.0, next: Vec<str> = []
-    // what the phone can do: other screens as in the Java Platform, the most pictures a second, tilt
-    pub wants: i32 = 0, pub told: [str; 3] = ["Only on a phone with a PS5 controller", "Only on a phone", "Nothing sent"], pub screens: i32 = 0, pub hertz: i32 = 0, pub can_tilt: bool = false, pub version: str = "0.7"
+    /// the garage was left with Android's way back: the shell closes the game
+    pub leave: bool = false
     since: f32 = 0.0
     /// what to do in the job, made anew only when that changes
     head: str = "", head_key: i32 = -1
@@ -302,7 +293,7 @@ fn garage(mut p: play.Play, dt: f32) {
 pub fn draw(mut p: play.Play, mut u: ui.Ui) needs { gl.Gl } {
     if p.state == GARAGE { garage_ui(p, mut u) } else if p.state == SHOP { shop_ui(p, mut u) }
     else if p.state == JOBS || p.state == MISSIONS { jobpage.draw(mut p, mut u) } else if p.state == MAP { map_ui(p, mut u) }
-    else if p.state == MENU { menu.draw(p, mut u) } else if p.state == FEEL { feelpage.draw(p, mut u) }
+    else if p.state == MENU { menu.draw(p, mut u) } else if p.state == FEEL { feelpage.draw(p, mut u) } else if p.state == padplay.PAGE { padplay.show(p, mut u) }
 }
 /// The loading bar.
 pub fn waiting(p: play.Play, mut u: ui.Ui, left: u64) needs { gl.Gl } {
@@ -600,17 +591,17 @@ fn map_tap(mut p: play.Play, u: ui.Ui, x: f32, y: f32) {
     let (x0, y0) = (p.l + 60.0, DOWN)
     let k = SIDE / land.SIZE
     let tx = x0 + SIDE + 34.0
-    if p.page.hit(x, y, tx - 8.0, 598.0, 286.0, 104.0) { p.state = if p.spawns.asking && p.spawns.home { GARAGE } else { play.DRIVE }
+    if p.hands.focus.hit(x, y, tx - 8.0, 598.0, 286.0, 104.0) { p.state = if p.spawns.asking && p.spawns.home { GARAGE } else { play.DRIVE }
         close(mut p)
         p.calm()
         return }
-    if p.spawns.pick >= 0 && p.page.hit(x, y, tx - 8.0, 414.0, 286.0, 90.0) { go(mut p)
+    if p.spawns.pick >= 0 && p.hands.focus.hit(x, y, tx - 8.0, 414.0, 286.0, 90.0) { go(mut p)
         return }
-    if p.map.waypoint() && !p.spawns.asking && p.page.hit(x, y, tx - 8.0, 504.0, 286.0, 90.0) { p.map.clear()
+    if p.map.waypoint() && !p.spawns.asking && p.hands.focus.hit(x, y, tx - 8.0, 504.0, 286.0, 90.0) { p.map.clear()
         p.map.stale = false
         save(mut p)
         return }
-    if !p.page.hit(x, y, x0, y0, SIDE, SIDE) { return }
+    if !p.hands.focus.hit(x, y, x0, y0, SIDE, SIDE) { return }
     let lb: i32 = -1
     let st: i32 = -1
     let sd: f32 = 26.0
@@ -639,12 +630,10 @@ pub fn open_map(mut p: play.Play) { close(mut p)
 
 // ---------------------------------------------------------------- fingers
 
-/// Is the finger in this box; while a pad's highlight looks for boxes, the box is noted.
-pub fn Pages.hit(mut g: Pages, x: f32, y: f32, bx: f32, by: f32, bw: f32, bh: f32) -> bool { g.focus.hit(x, y, bx, by, bw, bh) }
-
 /// Every finger comes here; which page gets it depends on the state. action 0 down, 1 moved, 2 up; x and y on the page.
 pub fn touch(mut p: play.Play, u: ui.Ui, id: i32, action: i32, x: f32, y: f32) {
     if id < 0 || id >= 12 || p.state == play.LOADING { return }
+    if action == 0 { padplay.touched(mut p) }
     if p.state == play.DRIVE { p.touch(id, action, x, y, u.w)
         return }
     let i = id.to_u64()
@@ -656,32 +645,35 @@ pub fn touch(mut p: play.Play, u: ui.Ui, id: i32, action: i32, x: f32, y: f32) {
     else { p.touch(id, action, x, y, u.w) }
 }
 /// Notes every box of the page shown, for a pad's highlight.
-pub fn probe(mut p: play.Play, u: ui.Ui) { p.page.focus.clear()
-    p.page.focus.asking = true
+pub fn probe(mut p: play.Play, u: ui.Ui) { p.hands.focus.clear()
+    p.hands.focus.asking = true
     if p.state != play.DRIVE && p.state != play.TRAVEL { tap(mut p, u, 11, -1.0e9, -1.0e9) }
-    p.page.focus.asking = false }
+    p.hands.focus.asking = false }
 /// A finger that came down on a page.
 pub fn tap(mut p: play.Play, u: ui.Ui, i: u64, x: f32, y: f32) {
     let s = p.state
     if s == GARAGE { garage_tap(mut p, i, x, y) } else if s == SHOP { shop_tap(mut p, x, y) }
     else if s == MAP { map_tap(mut p, u, x, y) } else if s == JOBS || s == MISSIONS { jobpage.tap(mut p, u, x, y) }
     else if s == MENU { menu.tap(mut p, u, x, y) } else if s == FEEL { feelpage.tap(mut p, u, x, y) }
+    else if s == padplay.PAGE { let d = padplay.tap(mut p, x, y)
+        if d.back { p.state = MENU }
+        if d.store || d.back { save(mut p) } }
 }
 fn garage_tap(mut p: play.Play, i: u64, x: f32, y: f32) {
     let (l, rr) = (p.l, p.r)
     let car = p.set.car.to_u64()
-    if p.page.hit(x, y, rr - 74.0, 10.0, 84.0, 84.0) { menu.open(mut p, GARAGE)
+    if p.hands.focus.hit(x, y, rr - 74.0, 10.0, 84.0, 84.0) { menu.open(mut p, GARAGE)
         return }
-    if p.shop.owned(car) && p.page.hit(x, y, rr - 146.0, 10.0, 72.0, 84.0) { p.state = MAP
+    if p.shop.owned(car) && p.hands.focus.hit(x, y, rr - 146.0, 10.0, 72.0, 84.0) { p.state = MAP
         p.page.way.clear()
         ask(mut p, true)
         return }
-    for k in 0..play.PAINTS.len() { if p.page.hit(x, y, l + 23.0 + k.to_f32() * 36.0, 624.0, 36.0, 66.0) { p.set.paints[car] = k.to_i32()
+    for k in 0..play.PAINTS.len() { if p.hands.focus.hit(x, y, l + 23.0 + k.to_f32() * 36.0, 624.0, 36.0, 66.0) { p.set.paints[car] = k.to_i32()
         save(mut p)
         return } }
-    if p.page.hit(x, y, l, 306.0, 330.0, 60.0) { p.page.wants |= KEYBOARD
+    if p.hands.focus.hit(x, y, l, 306.0, 330.0, 60.0) { p.shell.plate = true
         return }
-    let d: i32 = if p.page.hit(x, y, l + 446.0, 600.0, 90.0, 90.0) { -1 } else if p.page.hit(x, y, l + 540.0, 600.0, 92.0, 90.0) { 1 } else { 0 }
+    let d: i32 = if p.hands.focus.hit(x, y, l + 446.0, 600.0, 90.0, 90.0) { -1 } else if p.hands.focus.hit(x, y, l + 540.0, 600.0, 92.0, 90.0) { 1 } else { 0 }
     if d != 0 { p.page.sure = -1
         p.msg_t = 0.0
         p.set.car = (p.set.car + d + 9) % 9
@@ -689,31 +681,31 @@ fn garage_tap(mut p: play.Play, i: u64, x: f32, y: f32) {
         save(mut p)
         return }
     if !p.shop.owned(car) {
-        if p.page.hit(x, y, rr - 280.0, 540.0, 290.0, 160.0) { let c = p.shop.price_of(car)
+        if p.hands.focus.hit(x, y, rr - 280.0, 540.0, 290.0, 160.0) { let c = p.shop.price_of(car)
             if pay(mut p, CAR, c) && p.shop.buy_car(car, mut p.jobs) { save(mut p)
                 let name = shop.full(p.shop.base[car])
                 p.say("$name is yours", 4.0) }
             return }
-        if !p.page.focus.asking { p.page.sure = -1
+        if !p.hands.focus.asking { p.page.sure = -1
             p.own[i] = play.C_CAM }
         return }
-    if p.page.hit(x, y, rr - 540.0, 592.0, 256.0, 110.0) { open_shop(mut p)
+    if p.hands.focus.hit(x, y, rr - 540.0, 592.0, 256.0, 110.0) { open_shop(mut p)
         return }
     let can = can_resume(p)
-    if p.page.hit(x, y, rr - 280.0, 592.0, 290.0, 110.0) { start_drive(mut p, can)
+    if p.hands.focus.hit(x, y, rr - 280.0, 592.0, 290.0, 110.0) { start_drive(mut p, can)
         return }
-    if can && p.page.hit(x, y, rr - 280.0, 520.0, 290.0, 70.0) { start_drive(mut p, false)
+    if can && p.hands.focus.hit(x, y, rr - 280.0, 520.0, 290.0, 70.0) { start_drive(mut p, false)
         return }
-    if !p.page.focus.asking { p.own[i] = play.C_CAM }
+    if !p.hands.focus.asking { p.own[i] = play.C_CAM }
 }
 fn shop_tap(mut p: play.Play, x: f32, y: f32) {
     let car = p.set.car.to_u64()
-    if p.page.hit(x, y, p.r - 204.0, 8.0, 220.0, 90.0) { p.page.sure = -1
+    if p.hands.focus.hit(x, y, p.r - 204.0, 8.0, 220.0, 90.0) { p.page.sure = -1
         p.state = GARAGE
         return }
     for i in 0..shop.N { if p.shop.full(car, i) { continue }
         let (bx, by) = (shop_x(p, i) + shop_w(p) - 204.0, shop_y(i) + 8.0)
-        if !p.page.hit(x, y, bx, by, 200.0, 126.0) { continue }
+        if !p.hands.focus.hit(x, y, bx, by, 200.0, 126.0) { continue }
         let name = p.shop.name(car, i)
         let c = p.shop.price(car, i)
         if pay(mut p, i.to_i32(), c) && p.shop.buy(car, i, mut p.jobs) { spawn_garage(mut p)
@@ -721,7 +713,7 @@ fn shop_tap(mut p: play.Play, x: f32, y: f32) {
             save(mut p)
             p.say("$name fitted", 3.0) }
         return }
-    if !p.page.focus.asking { p.page.sure = -1 }
+    if !p.hands.focus.asking { p.page.sure = -1 }
 }
 /// The right side of the menu: 0 back to where we came from, then what helps on the road.
 pub fn menu_side(mut p: play.Play, i: i32) {
@@ -752,12 +744,12 @@ pub fn back(mut p: play.Play) {
     else if s == MAP || s == JOBS || s == MISSIONS { close(mut p)
         p.state = play.DRIVE }
     else if s == FEEL { feelpage.close(mut p) }
-    else if s == PADS { p.state = MENU }
+    else if s == padplay.PAGE { p.state = MENU }
     else if s == MENU { p.state = p.page.back }
     else if s == SHOP { p.page.sure = -1
         p.state = GARAGE }
     else if s == GARAGE { save(mut p)
-        p.page.wants |= LEAVE }
+        p.page.leave = true }
     p.calm()
 }
 /// What was typed for the plate: letters and digits are kept, eight at most.

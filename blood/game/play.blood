@@ -298,6 +298,10 @@ pub struct Play {
     pub changed: bool
     /// a line of words that is put together afresh in every picture
     line: str
+    pub pad: pad.Pad
+    pub hands: padplay.Hands
+    pub sound: sound.Sound
+    pub shell: hands.Shell
 }
 
 /// Storm and mist now, how the sky was last made, and lightning.
@@ -332,7 +336,11 @@ pub fn Play.new(move w: world.World) -> Play {
         own: [0; 12], px: [0.0; 12], py: [0.0; 12], dx0: [0.0; 12]
         steer_t: 0.0, steer: 0.0, gas_t: 0.0, gas: 0.0, brk_t: 0.0, brk: 0.0, hand: false, lamps: true, bar: false, ped: Pedals {}, k: [false; 4]
         off_yaw: 0.0, off_pitch: 0.0, off_idle: 9.0, cam_yaw: 0.0, cam_init: false, cl: [0.0; 3], was: [0.0; 4], shake: 0.0
-        mud_on: 0.0, snow_on: 0.0, wet_on: 0.0, stuck_t: 0.0, msg: "", msg_t: 0.0, demo: false, demo_t: 0.0, changed: false }
+        mud_on: 0.0, snow_on: 0.0, wet_on: 0.0, stuck_t: 0.0, msg: "", msg_t: 0.0, demo: false, demo_t: 0.0, changed: false
+        pad: pad.Pad {}
+        hands: padplay.Hands {}
+        sound: sound.Sound {}
+        shell: hands.Shell {} }
     p.sky(true)
     p.go()
     p
@@ -468,7 +476,8 @@ priv fn bx(w: f32, i: u64) -> f32 { w / 2.0 - 196.0 + i.to_f32() * 100.0 }
 pub fn Play.touch(mut p: Play, id: i32, action: i32, x: f32, y: f32, page: f32) {
     if id < 0 || id.to_u64() >= FINGERS { return }
     let i = id.to_u64()
-    if action == 0 { p.px[i] = x
+    if action == 0 { padplay.touched(mut p)
+        p.px[i] = x
         p.py[i] = y
         p.own[i] = C_NONE
         if p.state == DRIVE { p.tap(i, x, y, page) }
@@ -647,6 +656,7 @@ pub fn Play.recover(mut p: Play) {
 /// Everything up to drawing. `left` pieces of land are still being made.
 pub fn Play.frame(mut p: Play, dt: f32, left: u64) {
     p.time = p.time + dt
+    let _ = padplay.frame(mut p, dt)
     if p.state == TRAVEL { p.most = std.num.max(p.most, left)
         p.w.centre(p.to[0], p.to[1], false)
         if left == 0 && p.tick > 1 && p.w.ready(p.to[0], p.to[1]) { p.arrive() } else { p.tick += 1
@@ -658,6 +668,7 @@ pub fn Play.frame(mut p: Play, dt: f32, left: u64) {
     let _ = p.places.near(mut p.w, p.sim.cars[0].p[0], p.sim.cars[0].p[2])
     p.drive(dt)
     p.scene(dt)
+    hands.after(mut p, dt)
 }
 /// Draws, and then puts the car back to where the physics left it.
 pub fn Play.draw(mut p: Play, mut v: view.View, w: i32, h: i32) needs { gl.Gl } {
@@ -674,8 +685,10 @@ priv fn Play.drive(mut p: Play, dt: f32) {
     if lean != p.lean { p.lean = lean
         p.tilt.restart() }
     if lean { p.tilt.feel = p.set.tilt.to_u64()
+        if p.shell.lean.take() is .Some(a) { p.tilt.feed(a) }
         p.steer_t = p.tilt.step(dt) }
-    let arrows = p.set.steer == 1
+    padplay.pedals(mut p, dt)
+    let arrows = p.set.steer == 1 && !p.hands.on
     let st = if arrows { one(p.held(C_RIGHT) || p.k[1]) - one(p.held(C_LEFT) || p.k[0]) } else { p.steer_t }
     let keys = p.k[0] || p.k[1]
     if keys { st = one(p.k[1]) - one(p.k[0]) }
@@ -683,16 +696,17 @@ priv fn Play.drive(mut p: Play, dt: f32) {
     p.steer += std.f32.clamp(st - p.steer, -rate * dt, rate * dt)
     let gt = if p.k[2] { 1.0 } else { p.gas_t }
     let bt = if p.k[3] { 1.0 } else { p.brk_t }
-    p.gas += std.f32.clamp(gt - p.gas, -6.0 * dt, 2.6 * dt)
-    p.brk += std.f32.clamp(bt - p.brk, -8.0 * dt, 4.5 * dt)
+    p.gas += std.f32.clamp(gt - p.gas, -6.0 * dt, (if p.hands.on { 9.0 } else { 2.6 }) * dt)
+    p.brk += std.f32.clamp(bt - p.brk, -8.0 * dt, (if p.hands.on { 12.0 } else { 4.5 }) * dt)
     p.sim.cars[0].help = p.set.help
     p.sim.cars[0].fragile = p.set.damage
-    p.ped.step(mut p.sim.cars[0], p.gas, p.brk, p.pull || p.let_out || p.hand, dt)
+    let (pull, out) = (p.pull || p.hands.pull, p.let_out || p.hands.out)
+    p.ped.step(mut p.sim.cars[0], p.gas, p.brk, pull || out || p.hand, dt)
     p.sim.cars[0].steer_in = -p.steer
     p.sim.cars[0].throttle = p.ped.gas
     p.sim.cars[0].brake = p.ped.brake
     p.sim.cars[0].handbrake = p.hand
-    p.sim.cars[0].winch_cmd = if p.pull { 1 } else if p.let_out { -1 } else { 0 }
+    p.sim.cars[0].winch_cmd = if pull { 1 } else if out { -1 } else { 0 }
     if p.gas > 0.05 && p.hand && p.msg_t <= 0.0 { p.say("Handbrake is on", 1.5) }
 
     p.acc += dt
@@ -728,7 +742,8 @@ priv fn Play.drive(mut p: Play, dt: f32) {
         p.snow_on = std.f32.max(0.0, p.snow_on - wash * dt * 0.012) }
     p.wet_on = std.f32.max(0.0, p.wet_on - dt * 0.01)
     let hit = p.sim.cars[0].hit
-    if hit > 2.0 && p.shake < hit * 0.02 { p.shake = std.f32.min(0.22, hit * 0.022) }
+    if hit > 2.0 && p.shake < hit * 0.02 { p.shake = std.f32.min(0.22, hit * 0.022)
+        p.sound.hit(hit * 0.10) }
     p.search()
     p.hints(sp, dt)
     p.wheels.update(p.sim.cars[0], dt)
