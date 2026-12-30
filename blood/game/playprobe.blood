@@ -1,0 +1,90 @@
+/// For check/play.py: the game's own numbers and words, a car put somewhere, and time that passes without a picture.
+namespace playprobe
+
+/// Up to n pictures' worth of the game without drawing. Stops early when the land isn't there yet or another page came. Gives how many went by.
+@export("Java_com_jainz_blood_Native_testskip")
+pub fn testskip(env: u64, cls: u64, game: u64, n: i32, dt: f32) -> i32 { let _ = env ^ cls
+    std.hot.try_with_box_mut<app.Game, i32>(game) { mut g =>
+        let left = g.left
+        for i in 0..n {
+            for p in mut g.play {
+                if p.state != play.DRIVE { return i }
+                let l = work.trade(g.mail, mut p.w, 12)
+                if l >= 0 { left = l.to_u64() }
+                let at = p.sim.cars[0].p
+                for k in 0..4 { let (x, z) = (at[0] + (if k % 2 == 0 { -60.0 } else { 60.0 }), at[2] + (if k < 2 { -60.0 } else { 60.0 }))
+                    if !p.w.ready(x, z) { p.tick += 1
+                        if p.tick % 8 == 0 { p.w.centre(at[0], at[2], false) }
+                        return i } }
+                for u in g.ui { let _ = pages.frame(mut p, u, dt, left) }
+                p.w.fresh.clear()
+                p.hidden()
+                if p.set.stale { pages.save(mut p)
+                    provide { sys.C } { if p.set.fd >= 0 { let _ = p.set.write() } } }
+            }
+        }
+        g.left = left
+        n } ?? -1 }
+
+fn yes(b: bool) -> f32 { if b { 1.0 } else { 0.0 } }
+/// One number of the game; what each means stands in check/play.py.
+@export("Java_com_jainz_blood_Native_testplay")
+pub fn testplay(env: u64, cls: u64, game: u64, what: i32, i: i32) -> f32 { let _ = env ^ cls
+    std.hot.try_with_box_mut<app.Game, f32>(game) { mut g => if g.play.len() == 0 { return -1.0 }
+        if what == 95 { return yes(g.show.done) }
+        for p in mut g.play { return one(mut p, what, std.num.max(0, i).to_u64()) }
+        -1.0 } ?? -2.0 }
+fn one(mut p: play.Play, what: i32, i: u64) -> f32 {
+    let car = p.set.car.to_u64()
+    let c = p.sim.cars[0]
+    match what {
+        0 => p.state.to_f32(), 1 => p.set.car.to_f32(), 2 => p.set.paints[car].to_f32(), 3 => yes(p.shop.owned(i)), 4 => p.jobs.cash.to_f32(), 5 => p.jobs.done.to_f32(), 6 => yes(p.jobs.free)
+        7 => yes(p.jobs.has), 8 => p.jobs.stage.to_f32(), 9 => p.jobs.left, 10 => c.p[0], 11 => c.p[2], 12 => c.yaw(), 13 => c.speed(), 14 => c.fuel, 15 => c.damage, 16 => c.trailer.to_f32(), 17 => yes(c.winch_on)
+        18 => p.jobs.offers.len().to_f32(), 19 => yes(p.auto.cruise), 20 => yes(p.auto.auto), 21 => yes(p.map.waypoint()), 22 => p.set.weather.to_f32(), 23 => p.set.tod.to_f32(), 24 => p.set.qual.to_f32(), 25 => p.set.rate().to_f32(), 26 => yes(p.set.contact)
+        27 => p.set.cam.to_f32(), 28 => p.set.steer.to_f32(), 29 => p.shop.level[car][i].to_f32(), 30 => p.jobs.care, 31 => p.jobs.big.straps, 32 => yes(p.jobs.big.fallen), 33 => yes(p.hand), 34 => yes(p.set.help), 35 => yes(p.set.damage)
+        36 => p.places.all[i].bx, 37 => p.places.all[i].bz, 38 => p.places.all[i].yaw, 39 => p.places.all[i].px, 40 => p.places.all[i].pz, 41 => yes(p.places.all[i].pump), 42 => p.w.land.sites[i].kind.to_f32(), 43 => p.w.land.sites.len().to_f32()
+        44 => yes((p.set.found >> i.to_u32()) & 1 != 0), 45 => p.jobs.action(p.w.land, p.sim).to_f32(), 46 => p.jobs.job.x, 47 => p.jobs.job.z, 48 => p.jobs.route.tx, 49 => p.jobs.route.tz, 50 => p.jobs.job.kind.to_f32(), 51 => p.jobs.job.pay.to_f32()
+        52 => c.s.fuel_l, 53 => yes(c.engine_on), 54 => p.map.left, 55 => p.map.wx, 56 => p.map.wz, 57 => p.spawns.pick.to_f32(), 58 => yes(p.sc.contact), 59 => p.sc.rain, 60 => p.sc.mist, 61 => p.auto.set, 62 => p.shop.price_of(i).to_f32(), 63 => p.shop.price(car, i).to_f32()
+        64 => p.sim.cars.len().to_f32(), 65 => c.m[4], 66 => c.drive.to_f32(), 67 => yes(c.lockers), 68 => yes(p.jobs.helped), 69 => p.jobs.job.mission.to_f32(), 70 => p.w.land.sites[i].x, 71 => p.w.land.sites[i].z, 72 => p.jobs.job.to.to_f32(), 73 => p.jobs.job.from.to_f32()
+        74 => p.set.home.to_f32(), 75 => c.gear_mode.to_f32(), 76 => yes(p.map.set), 77 => p.msg_t, 78 => yes(may(p, i)), 79 => p.jobs.offers[i].pay.to_f32(), 80 => yes(p.jobs.offers[i].trailer), 81 => p.jobs.offers[i].kind.to_f32(), 82 => c.rope_now, 83 => c.cargo
+        84 => p.jobs.other.to_f32(), 85 => if p.jobs.other >= 0 { p.sim.cars[p.jobs.other.to_u64()].p[0] } else { 0.0 }, 86 => if p.jobs.other >= 0 { p.sim.cars[p.jobs.other.to_u64()].p[2] } else { 0.0 }
+        87 => yes(p.lamps), 88 => yes(p.set.fps), 89 => p.steer, 90 => c.gap_to(p.sim), 91 => p.jobs.offers[i].dist
+        92 => { let r: [f32] = p.w.land.roads[p.jobs.job.road.to_u64()]
+            r[p.jobs.job.pt.to_u64() * 3 + i] }
+        93 => { let r: [f32] = p.w.land.roads[p.jobs.job.road.to_u64()]
+            let k = p.jobs.job.pt.to_u64() * 3
+            std.f32.atan2(r[k + 3] - r[k - 3], r[k + 4] - r[k - 2]) }
+        94 => { let y: f32 = 0.0
+            for k in 1..p.sim.cars.len() { if p.sim.cars[k].passive { y = p.sim.cars[k].yaw() } }
+            y }
+        _ => -99.0
+    }
+}
+fn may(p: play.Play, i: u64) -> bool { pages.may(p, i.to_i32()) }
+/// Metres between our hitch and the trailer of the job.
+fn veh.Vehicle.gap_to(c: veh.Vehicle, s: sim.Sim) -> f32 { for i in 1..s.cars.len() { if s.cars[i].passive { return c.gap(s.cars[i].body()) } }
+    99.0 }
+/// Words, eight letters in a number, the first in the lowest byte. 0 what is said, 1 the job's name, 2 what to do in it, 3 the note of the menu, 4 the plate, 1000 + i the name of a place.
+@export("Java_com_jainz_blood_Native_testwords")
+pub fn testwords(env: u64, cls: u64, game: u64, what: i32, part: i32) -> u64 { let _ = env ^ cls
+    std.hot.try_with_box<app.Game, u64>(game) { g => if g.play.len() == 0 { return 0 }
+        let p = g.play[0]
+        let s = if what >= 1000 { p.w.land.sites[(what - 1000).to_u64()].name.clone() } else { match what { 0 => p.msg.clone(), 1 => p.jobs.job.title.clone(), 2 => p.jobs.head(p.w.land), 3 => p.page.note.clone(), _ => p.set.plate.clone() } }
+        let n: u64 = 0
+        for i in 0..8 { let k = part.to_u64() * 8 + i
+            if k < s.len() { n |= s.byte(k).to_u64() << (8 * i.to_u32()) } }
+        n } ?? 0 }
+/// 0 the car stands at a, b turned c, with its job; 1 fuel; 2 money; 3 the car is lifted by a; 4 damage; 5 thrown on its side.
+@export("Java_com_jainz_blood_Native_testput")
+pub fn testput(env: u64, cls: u64, game: u64, what: i32, a: f32, b: f32, c: f32) { let _ = env ^ cls
+    let _ = std.hot.try_with_box_mut<app.Game, bool>(game) { mut g => for p in mut g.play {
+            if what == 0 { pages.travel(mut p, a, b, c, "test", pages.PUT, 0) }
+            if what == 1 { p.sim.cars[0].fuel = a }
+            if what == 2 { p.jobs.cash = a.to_i32() }
+            if what == 3 { p.sim.cars[0].p[1] += a }
+            if what == 4 { p.sim.cars[0].damage = a }
+            if what == 5 { let y = p.sim.cars[0].yaw() / 2.0
+                let (s, k) = std.f32.sin_cos(y)
+                p.sim.cars[0].q = [0.7071 * s, 0.7071 * s, 0.7071 * k, 0.7071 * k]
+                p.sim.cars[0].p[1] += 1.0 } }
+        true } }
