@@ -1,0 +1,62 @@
+/// The whole picture on a computer without a phone, at a place and with a vehicle standing as the Java version's test wrote them down (tools in tools/view_test.py).
+namespace viewprobe
+
+struct Sight { v: view.View, w: world.World, cars: Vec<veh.Vehicle>, sc: view.Scene, log: i32 }
+
+priv fn make(fd: i32, tape: i32, log: i32) -> Sight needs { gl.Gl, sys.C, std.sys.Clock } fails { sys.Stop } {
+    let pack = sys.Pack.open(fd, 0)?
+    let raw: Vec<u8> = Vec.filled(256, 0)
+    let _ = sys.C.pread(tape, mut raw, 256, 0)
+    let t: [f32; 64] = [0.0; 64]
+    for i in 0..64 { t[i] = sys.f32_at(raw, i * 4) }
+    let t0 = std.sys.Clock.now()
+    let w = world.World.new(land.Land.load(pack.read("world.bin")?, pack.read("rocks.bin")?)?)
+    let all = spec.all()
+    let c = veh.Vehicle.new(all[t[0].to_u64()].clone())
+    let q = match t[1].to_i32() { 0 => view.low(), 1 => view.medium(), _ => view.high() }
+    q = view.at(q, t[3].to_i32())
+    let m = m4.id()
+    for i in 0..3 { c.p[i] = t[4 + i]
+        m.m[12 + i] = t[4 + i]
+        for k in 0..3 { c.m[k * 3 + i] = t[7 + k * 3 + i]
+            m.m[k * 4 + i] = t[7 + k * 3 + i] } }
+    for i in 0..4 { c.sus[i] = t[16 + i]
+        c.roll[i] = t[20 + i] }
+    c.steer = t[24]
+    w.centre(t[4], t[6], true)
+    let t1 = std.sys.Clock.now()
+    let v = view.View.new(pack, w, q, log)?
+    gl.Gl.finish()
+    let t2 = std.sys.Clock.now()
+    sys.log(log, "land ${(t1 - t0) / 1000000} ms, picture ${(t2 - t1) / 1000000} ms")
+    let e = env.of(t[2].to_i32()).under(t[32], t[33])
+    let k = view.Look { car: 0, m, paint: [t[36], t[37], t[38], t[39]], lamps: t[40] > 0.5, brake: t[41] > 0.5, mud: t[42], snow: t[43], wet: t[44] }
+    let sc = view.Scene { cam: view.Camera { at: [t[25], t[26], t[27]], dir: [t[28], t[29], t[30]], up: [0.0, 1.0, 0.0], fov: t[31] }, env: e, time: t[34], dt: 0.0333, speed: 0.0, looks: [k], own: 0, rain: t[45], wet: t[46], mist: t[47], snow_here: t[35], dust: [t[48], t[49], t[50], t[51]] }
+    Sight { v, w, cars: [move c], sc, log }
+}
+@export("Java_com_jainz_blood_Native_testView")
+pub fn test_view(env: u64, cls: u64, fd: i32, tape: i32, log: i32) -> u64 {
+    let _ = env ^ cls
+    provide { gl.Gl, sys.C, std.sys.Clock.Live } {
+        match try make(fd, tape, log) {
+            .Ok(s) => match std.hot.try_box_new(move s) { .Ok(h) => h, .Err(_) => 0 }
+            .Err(e) => { sys.log(log, "STOP: ${e.what}")
+                0 }
+        }
+    }
+}
+@export("Java_com_jainz_blood_Native_testViewDraw")
+pub fn test_view_draw(env: u64, cls: u64, game: u64, w: i32, h: i32, n: i32, forward: f32) -> i32 {
+    let _ = env ^ cls
+    provide { gl.Gl, sys.C, std.sys.Clock.Live } {
+        std.hot.try_with_box_mut<Sight, i32>(game) { mut g =>
+            let t0 = std.sys.Clock.now()
+            for _i in 0..n { g.sc.time += g.sc.dt
+                for k in 0..3 { g.sc.cam.at[k] = g.sc.cam.at[k] + g.sc.cam.dir[k] * forward }
+                g.v.draw(mut g.w, g.cars, g.sc, w, h) }
+            let t1 = std.sys.Clock.now()
+            if n > 0 { sys.log(g.log, "$n frames, ${(t1 - t0) / 1000 / n.to_u64()} us each, draws ${g.v.draws} tris ${g.v.tris}") }
+            1
+        } ?? 0
+    }
+}

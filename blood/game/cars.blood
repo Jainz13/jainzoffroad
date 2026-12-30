@@ -1,0 +1,203 @@
+/// The vehicles in the picture: bodies, wheels that turn, cabins, window panes, lamps and dirt.
+namespace cars
+
+/// Places in the list of shapes, -1 where a vehicle has no such part.
+@derive(Copy)
+priv struct Set { body: i32, fine: i32, glass: i32, axle_f: i32, axle_r: i32, wheel: i32, mud: i32, snork: i32, winch: i32, guard: i32 }
+
+pub struct Cars { pub shapes: models.Models, model: glx.Prog, inst: glx.Prog, ids: Vec<str>, sets: Vec<Set>, helm: i32
+    /// draw calls and triangles since the frame began
+    pub n: [i32; 2] }
+
+/// metres up to which cabins and small parts are drawn
+const FINE: f32 = 40.0
+const GND: [f32; 3] = [0.16, 0.132, 0.098]
+const SNW: [f32; 3] = [0.62, 0.66, 0.72]
+
+pub fn Cars.new(pack: sys.Pack) -> Cars needs { gl.Gl, sys.C } fails { sys.Stop } {
+    let model = glx.Prog.new(pack, "model", "model.vert", "model.frag", true, ["SELF"])?
+    let inst = glx.Prog.new(pack, "props", "model.vert", "model.frag", true, [])?
+    let shapes = models.load(pack)?
+    let helm = shapes.find("helm")
+    Cars { shapes, model, inst, ids: [], sets: [], helm, n: [0, 0] }
+}
+pub fn Cars.check(mut c: Cars) needs { gl.Gl } fails { sys.Stop } { c.model.check()?
+    c.inst.check()? }
+
+/// The shapes of one kind of vehicle; looked up by name only the first time it is seen.
+priv fn Cars.set(mut c: Cars, id: str) -> Set {
+    for i in 0..c.ids.len() { if c.ids[i].eq(id) { return c.sets[i] } }
+    let m = c.shapes
+    let s = Set { body: m.find("$id.body"), fine: m.find("$id.fine"), glass: m.find("$id.glass"), axle_f: m.find("$id.axleF"), axle_r: m.find("$id.axleR"), wheel: m.find("$id.wheel"), mud: m.find("$id.mud"), snork: m.find("$id.snork"), winch: m.find("$id.winch"), guard: m.find("$id.guard") }
+    c.ids.push(id.clone())
+    c.sets.push(s)
+    s
+}
+
+priv fn put(m: models.Models, mut n: [i32; 2], i: i32) needs { gl.Gl } {
+    if i < 0 { return }
+    let g = m.geos[i.to_u64()]
+    gl.Gl.bind_vertex_array(g.vao)
+    gl.Gl.draw_elements(gl.TRIANGLES, g.count, gl.UNSIGNED_INT, 0)
+    n[0] += 1
+    n[1] += g.count / 3
+}
+
+/// What a program that draws solid things wants besides the frame.
+pub fn inputs(p: glx.Prog, f: frame.Frame) needs { gl.Gl } {
+    f.common(p)
+    p.tex_of("uGA", 10, gl.TEXTURE_2D_ARRAY, f.tex.ga)
+    p.tex_of("uGN", 11, gl.TEXTURE_2D_ARRAY, f.tex.gn)
+    p.tex_of("uBd", 14, gl.TEXTURE_2D_ARRAY, f.tex.bd)
+    p.f("uMask", 1.0)
+    p.f("uInMap", 1.0)
+    p.f("uTurn", 0.0)
+    p.f("uGlass", 0.0)
+    p.f4("uDirt", 0.0, 0.0, 0.0, 0.0)
+    p.f4("uDust", 0.0, 0.0, 0.0, 0.0)
+    p.f4("uLampOn", 0.0, 0.0, 0.0, 0.0)
+    p.f("uBar", 0.0)
+    p.f4("uArch", 0.0, 0.0, 0.0, 0.1)
+    ground(p, f, f.snow_here)
+}
+/// light coming off the ground beside a vehicle, for the lower half of its reflections
+priv fn ground(p: glx.Prog, f: frame.Frame, s: f32) needs { gl.Gl } {
+    let up = std.f32.max(0.0, f.env.sun[1]) * 0.32 * (1.0 - 0.9 * f.env.storm)
+    let g: [f32; 3] = [0.0, 0.0, 0.0]
+    for i in 0..3 { g[i] = std.f32.max(0.0, f.sh[i] * 0.282095 + f.sh[3 + i] * 0.488603 + up * f.env.sun_col[i]) * (GND[i] + (SNW[i] - GND[i]) * s) }
+    p.v3("uGround", g)
+}
+/// what the shader needs to know about this one
+priv fn dress(p: glx.Prog, f: frame.Frame, w: world.World, k: view.Look, s: spec.Spec) needs { gl.Gl } {
+    ground(p, f, std.f32.min(1.0, w.land.plane(land.P_SNOW, k.m.m[12], k.m.m[14]) * 1.6))
+    p.f4("uArch", s.z_front, s.z_rear(), s.hub_y, s.r)
+}
+priv fn far(k: view.Look, f: frame.Frame) -> f32 { v3.len([k.m.m[12] - f.cam.at[0], k.m.m[13] - f.cam.at[1], k.m.m[14] - f.cam.at[2]]) * f.half_fov * 1.9 }
+priv fn seen(k: view.Look, f: frame.Frame) -> bool { let x = k.m.m[12]
+    let y = k.m.m[13]
+    let z = k.m.m[14]
+    m4.sees(f.planes, [x - 5.0, y - 3.0, z - 5.0], [x + 5.0, y + 4.0, z + 5.0]) }
+/// is the camera in this vehicle's cabin
+priv fn inside(k: view.Look, f: frame.Frame, s: spec.Spec) -> bool {
+    let m = k.m.m
+    let d: [f32; 3] = [f.cam.at[0] - m[12], f.cam.at[1] - m[13], f.cam.at[2] - m[14]]
+    v3.dot(d, [m[0], m[1], m[2]]).abs() < s.width * 0.44 && v3.dot(d, [m[4], m[5], m[6]]).abs() < 1.05 && v3.dot(d, [m[8], m[9], m[10]]).abs() < s.length * 0.4
+}
+/// the dust on a car: the player's own gathers it on the way, others carry a little
+priv fn dusty(p: glx.Prog, f: frame.Frame, own: bool, dust: [f32; 4]) needs { gl.Gl } {
+    if own { p.v4("uDust", dust) } else { p.f4("uDust", 0.33, 0.27, 0.19, 0.30 * (1.0 - f.snow_here)) }
+}
+
+pub fn Cars.draw(mut c: Cars, f: frame.Frame, w: world.World, all: [veh.Vehicle], sc: view.Scene) needs { gl.Gl } {
+    gl.Gl.enable(gl.CULL_FACE)
+    gl.Gl.cull_face(if f.mirror { gl.FRONT } else { gl.BACK })
+    let hitch: i32 = if sc.own >= 0 { all[sc.own.to_u64()].trailer } else { -1 }
+    for k in sc.looks {
+        let dx = k.m.m[12] - f.cam.at[0]
+        let dz = k.m.m[14] - f.cam.at[2]
+        if dx * dx + dz * dz > 380.0 * 380.0 || !seen(k, f) { continue }
+        let own = k.car == sc.own
+        let car = all[k.car.to_u64()]
+        let set = c.set(car.s.id)
+        let mask: f32 = if own || (sc.own >= 0 && hitch == k.car) { 0.0 } else { 1.0 }
+        if own { solid(c.model, c.shapes, mut c.n, f, w, k, car, set, own, mask, c.helm, sc.dust) } else { solid(c.inst, c.shapes, mut c.n, f, w, k, car, set, own, mask, c.helm, sc.dust) }
+    }
+    gl.Gl.disable(gl.CULL_FACE)
+}
+priv fn solid(p: glx.Prog, shapes: models.Models, mut n: [i32; 2], f: frame.Frame, w: world.World, k: view.Look, car: veh.Vehicle, set: Set, own: bool, mask: f32, helm: i32, dust: [f32; 4]) needs { gl.Gl } {
+    inputs(p, f)
+    p.v4("uPaint", k.paint)
+    p.f("uMask", mask)
+    p.f("uInMap", 0.6)
+    let lit = 1.0 / f.env.exposure
+    p.f4("uLampOn", if k.lamps { lit } else { 0.0 }, if k.brake { lit } else { 0.0 }, if k.lamps { lit } else { 0.0 }, if k.rev { lit } else { 0.0 })
+    p.f("uBar", if k.lamps && k.bar { lit } else { 0.0 })
+    dress(p, f, w, k, car.s)
+    dusty(p, f, own, dust)
+    parts(p, shapes, mut n, f, k, car, set, false, helm)
+}
+/// Into a shadow map: everything on wheels near the camera.
+pub fn Cars.shadow(mut c: Cars, p: glx.Prog, f: frame.Frame, all: [veh.Vehicle], sc: view.Scene) needs { gl.Gl } {
+    for k in sc.looks {
+        let dx = k.m.m[12] - f.cam.at[0]
+        let dz = k.m.m[14] - f.cam.at[2]
+        if dx * dx + dz * dz >= 60.0 * 60.0 { continue }
+        let car = all[k.car.to_u64()]
+        let set = c.set(car.s.id)
+        parts(p, c.shapes, mut c.n, f, k, car, set, true, c.helm)
+    }
+}
+
+priv fn parts(p: glx.Prog, m: models.Models, mut n: [i32; 2], f: frame.Frame, k: view.Look, v: veh.Vehicle, set: Set, depth: bool, helm: i32) needs { gl.Gl } {
+    let s = v.s
+    p.f("uTurn", 0.0)
+    p.f4("uDirt", k.mud, k.snow, k.wet, 0.0)
+    p.m("uM", k.m)
+    put(m, mut n, set.body)
+    if s.snorkel { put(m, mut n, set.snork) }
+    if s.big_winch { put(m, mut n, set.winch) }
+    if s.plate { put(m, mut n, set.guard) }
+    if !depth && set.glass >= 0 {
+        if !f.mirror && far(k, f) < FINE {
+            put(m, mut n, set.fine)
+            p.m("uM", m4.mul(k.m, m4.mul(m4.trans(s.helm[0], s.helm[1], s.helm[2]), m4.mul(m4.rx(-1.05), m4.ry(v.steer * 5.0)))))
+            put(m, mut n, helm)
+            p.m("uM", k.m)
+        } else { put(m, mut n, set.glass) }
+    }
+    p.f("uTurn", 0.55)
+    p.f4("uDirt", k.mud * 1.1, k.snow * 0.9, k.wet, 0.0)
+    for a in 0..2 {
+        let l = v.sus[a * 2]
+        let r = v.sus[a * 2 + 1]
+        let z = if a == 0 { s.z_front } else { s.z_rear() }
+        let roll = std.f32.atan2(l - r, s.track)
+        p.m("uM", m4.mul(k.m, m4.mul(m4.trans(0.0, s.hub_y + (l + r) / 2.0, z), m4.rz(roll))))
+        put(m, mut n, if a == 0 { set.axle_f } else { set.axle_r })
+        for side in 0..2 {
+            let i = a * 2 + side
+            let left = side == 0
+            let x = if left { s.track / 2.0 } else { -s.track / 2.0 }
+            let t = m4.mul(m4.trans(x, s.hub_y + v.sus[i], z), m4.rz(roll))
+            if a == 0 { t = m4.mul(t, m4.ry(v.steer)) }
+            t = m4.mul(t, m4.rx(v.roll[i]))
+            if left { t = m4.mul(t, m4.ry(std.f32.PI)) }
+            p.m("uM", m4.mul(k.m, t))
+            put(m, mut n, if s.mud_tyres && set.mud >= 0 { set.mud } else { set.wheel })
+        }
+    }
+}
+
+/// window panes, after everything behind them; far away they are solid and the cabin is not drawn
+pub fn Cars.glass(mut c: Cars, f: frame.Frame, w: world.World, all: [veh.Vehicle], sc: view.Scene) needs { gl.Gl } {
+    gl.Gl.enable(gl.BLEND)
+    gl.Gl.blend_func_separate(gl.ONE, gl.ONE_MINUS_SRC_ALPHA, gl.ZERO, gl.ONE)
+    gl.Gl.enable(gl.DEPTH_TEST)
+    gl.Gl.depth_mask(false)
+    gl.Gl.enable(gl.CULL_FACE)
+    for k in sc.looks {
+        let car = all[k.car.to_u64()]
+        let set = c.set(car.s.id)
+        let d = far(k, f)
+        if set.glass < 0 || d > FINE || !seen(k, f) { continue }
+        let own = k.car == sc.own
+        if own { pane(c.model, c.shapes, mut c.n, f, w, k, car.s, set.glass, own, d, sc.dust) } else { pane(c.inst, c.shapes, mut c.n, f, w, k, car.s, set.glass, own, d, sc.dust) }
+    }
+    gl.Gl.cull_face(gl.BACK)
+    gl.Gl.disable(gl.CULL_FACE)
+    gl.Gl.depth_mask(true)
+    gl.Gl.disable(gl.BLEND)
+}
+priv fn pane(p: glx.Prog, m: models.Models, mut n: [i32; 2], f: frame.Frame, w: world.World, k: view.Look, s: spec.Spec, at: i32, own: bool, d: f32, dust: [f32; 4]) needs { gl.Gl } {
+    inputs(p, f)
+    p.v4("uPaint", k.paint)
+    p.f("uInMap", 0.6)
+    p.f4("uDirt", k.mud, k.snow, k.wet, 0.0)
+    dusty(p, f, own, dust)
+    dress(p, f, w, k, s)
+    p.f("uGlass", std.f32.min(1.0, (FINE - d) / 8.0))
+    p.m("uM", k.m)
+    gl.Gl.cull_face(if inside(k, f, s) { gl.FRONT } else { gl.BACK })
+    put(m, mut n, at)
+    p.f("uGlass", 0.0)
+}
