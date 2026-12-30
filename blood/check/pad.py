@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
-"""The whole game played with a made-up PS5 pad, as the Java version's PadTest does. Use: pad.py LIB PACK [PICTURE_PREFIX]"""
+"""The whole game played with a made-up PS5 pad, as the Java version's PadTest does. Use: pad.py LIB PACK [PICTURE_PREFIX]. PART=drive leaves the pages out"""
 import ctypes as C, math, os, struct, sys, time
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'tools')); from desk import Desk
 KEY = dict(cross=96, circle=97, square=99, triangle=100, l1=102, r1=103, create=109, options=108, l3=106, r3=107, up=19, down=20, left=21, right=22, touch=188)
 WHAT = 'state car part job way x z steer gear diffs hand cam yaw drive on speed lamps tab bound winch rope auto feel fx fy shaking rpm pushing'.split()
 PAGES = """?garage;k right;?on 1;pic garage;cash;s -1 0;w 1;s 0 0;w 2;s -1 0;w 1;s 0 0;w 2;k cross;w 3;?car 0;k left;k cross;w 3;?car 8;k right;k right;w 2;k cross;w 3;?shop;pic shop;k right;k left;k cross;w 1;k cross;w 4;?part 1;k circle;w 2;?garage;
-k options;w 2;?menu;?tab 0;pic menu;k r1;w 1;?tab 1;k r1;w 1;?tab 2;k down;k cross;w 2;?feelpage;pic feel;k down;k cross;w 6;?pushing;k circle;w 2;?menu;k r1;w 1;?tab 3;k l1;w 1;?tab 2;k cross;w 2;?padpage;pic pad;k down;k down;k cross;w 2;pic ask;k square;w 2;?bound 3 2;?bound 4 4;k right;k right;k down;w 1;k circle;w 2;?menu;k options;w 2;?garage;k right;w 1;bind 2 0"""
+k options;w 2;?menu;?tab 0;pic menu;k r1;w 1;?tab 1;k r1;w 1;?tab 2;k down;k cross;w 2;?feelpage;pic feel;k down;k cross;w 6;?pushing;k circle;w 2;?menu;k r1;w 1;?tab 3;k l1;w 1;?tab 2;k cross;w 2;?padpage;pic pad;k down;k down;k cross;w 2;pic ask;k square;w 2;?bound 3 2;?bound 4 4;k right;k right;k down;w 1;k cross;w 1;?bound 3 4;?bound 4 2;k circle;w 2;?menu;k options;w 2;?garage;k right;w 1"""
 DRIVE = """?garage;k cross;w 5;arrive;?drive;w 20;mark;t 0 1;w 90;t 0 0;?moved;?shaking;?rpm;pic drive;s 1 0;w 12;?steer 1;s .5 0;w 12;s 0 0;t 1 0;w 45;?steer 0;?slow;t 0 1;w 20;?gear 1;t 0 0;k right;?diffs 1;k up;w 2;?low;t 1 0;w 60;?gear -1;?back;t 0 1;w 60;?gear 1;t 0 0;w 5;k l1;?hand 1;w 60;?slow;k l1;?hand 0;k r1;?lamps 1;k r1;k circle;w 2;?jobs;k circle;w 2;?drive;r 1 0;w 10;?looks;r 0 0;k r3;w 1;?yaw 0;k triangle;?cam 1;k triangle;k triangle;k triangle;?cam 0;
 w 20;k cross;w 3;?jobs;pic jobs;k down;k down;k cross;w 5;?drive;?job 1;w 3;k create;w 3;?map;s -.8 1;w 10;s 0 0;w 2;pic map;k cross;w 2;?way 1;k cross;w 2;?way 0;k circle;w 2;?drive;k touch;w 6;?auto 1;s .8 0;w 10;s 0 0;?auto 0;t 1 0;w 30;t 0 0;tree;w 10;k square;w 2;?winch 1;down square;w 14;?rope 1;pic winch;up square;w 3;?winch 1;k square;w 2;?winch 0;
 k options;w 2;?menu;k circle;w 2;?drive;touch;w 2;?on 0;pic touch;k r3;w 2;?on 1;t 0 1;w 5;gone;w 3;?menu;?on 0"""
@@ -28,7 +28,7 @@ for i in range(0, len(n), 8): d.go('word', C.c_int(1), C.c_int(0 if i == 0 else 
 d.go('testStand', C.c_int(-1), res=None); d.go('pad', C.c_int(0x54c), C.c_int(0), res=None); t0 = time.time(); frames = 0; mark = (0, 0)
 def frame():
     global frames; d.frame(1 / 30); frames += 1
-for line in (PAGES + ';' + DRIVE).replace('\n', '').split(';'):
+for line in (DRIVE if os.environ.get('PART') == 'drive' else PAGES + ';' + DRIVE).replace('\n', '').split(';'):
     q = line.split(); c = q[0]
     if c == 'k': frame(); key(1000 + KEY[q[1]], 1); frame(); frame(); key(1000 + KEY[q[1]], 0); frame()
     elif c in ('down', 'up'): key(1000 + KEY[q[1]], c == 'down'); frame()
@@ -41,7 +41,6 @@ for line in (PAGES + ';' + DRIVE).replace('\n', '').split(';'):
     elif c == 'mark': mark = (num('x'), num('z'))
     elif c == 'touch': d.touch(0, 0, 300, 120); d.touch(0, 2, 300, 120); frame()
     elif c == 'gone': key(999, 1); frame()
-    elif c == 'bind': pass
     else:
         w = c[1:]; v = None
         if w in STATE: ok = num('state') == STATE[w]
