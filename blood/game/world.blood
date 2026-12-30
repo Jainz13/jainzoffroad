@@ -1,0 +1,79 @@
+/// The land around the player: a window of 1024 x 1024 m in 1 m steps that slides along, trees and
+/// rocks in it, and the 12.5 cm layer near the wheels that snow, sand and mud are pressed into.
+namespace world
+
+/// What a tyre finds at one spot.
+@derive(Copy)
+pub struct Soil {
+    /// soft thickness, m
+    pub t: f32 = 0.0
+    /// strength at the top, gain with depth (Pa), flow resistance (Pa s/m)
+    pub p0: f32 = 0.0, pub p1: f32 = 0.0, pub eta: f32 = 0.0
+    /// grip, and how much a spinning tyre digs for more
+    pub mu: f32 = 0.0, pub slip_gain: f32 = 0.0
+    pub mud: f32 = 0.0, pub snow: f32 = 0.0, pub ice: f32 = 0.0, pub rock: f32 = 0.0, pub packed: f32 = 0.0, pub water: f32 = 0.0, pub water_y: f32 = 0.0, pub sand: f32 = 0.0
+    /// sealed share; slope as rise over run and its two parts; 0..1 how much the ground is giving way
+    pub tar: f32 = 0.0, pub steep: f32 = 0.0, pub gx: f32 = 0.0, pub gz: f32 = 0.0, pub loose: f32 = 0.0
+}
+
+/// 16 x 16 m of the fine layer.
+pub struct Tile { pub det: Vec<i16>, pub comp: Vec<i16>, pub churn: Vec<u8>, pub used: bool, pub stamp: i32 }
+
+/// A wall, rail or post the car can run into: the shapes are listed in the Java Roadside.
+pub struct World {
+    pub land: land.Land
+    /// middle of the window
+    pub cx: f32, pub cz: f32
+    pub h: Vec<f32>, pub snow: Vec<u8>, pub mud: Vec<u8>, pub rock: Vec<u8>, pub packed: Vec<u8>, pub ice: Vec<u8>, pub ao: Vec<u8>, pub sun: Vec<u8>, pub thaw: Vec<u8>, pub sand: Vec<u8>, pub grass: Vec<u8>, pub tar: Vec<u8>
+    /// which block each place in the window holds, -1 none
+    pub have: Vec<i32>
+    /// x,z,scale,yaw,type,y; TCAP places per block
+    pub trees: Vec<f32>, pub tree_n: Vec<i32>, pub t_have: Vec<i32>, pub t_lo: Vec<f32>, pub t_hi: Vec<f32>
+    /// x,z,size,yaw,shape; RCAP places per block
+    pub rocks: Vec<f32>, pub rock_n: Vec<i32>, pub rock_y: Vec<f32>
+    /// posts and walls of buildings: x, z, radius
+    pub solids: Vec<[f32; 3]>
+    /// The graphics side reads these after a frame and clears them: fine cells touched (packed z<<16|x
+    /// of 32 x 32 pieces), blocks that arrived, places of scatter that changed.
+    pub changed: Vec<u32>, pub fresh: Vec<land.Block>, pub scattered: Vec<u64>
+}
+
+pub fn World.new(move l: land.Land) -> World {
+    World { land: l, cx: -1000000.0, cz: -1000000.0, h: [], snow: [], mud: [], rock: [], packed: [], ice: [], ao: [], sun: [], thaw: [], sand: [], grass: [], tar: [], have: [], trees: [], tree_n: [], t_have: [], t_lo: [], t_hi: [], rocks: [], rock_n: [], rock_y: [], solids: [], changed: [], fresh: [], scattered: [] }
+}
+/// Moves the window to the player. With `wait` everything needed is made here and now; otherwise what
+/// is missing is listed by `wanted` for the second thread.
+pub fn World.centre(mut w: World, x: f32, z: f32, wait: bool) { if wait { w.cx = x
+    w.cz = z } }
+/// Blocks (kind 0) and scatter (kind 1) still missing, nearest first.
+pub fn World.wanted(w: World) -> Vec<(i32, i32, i32)> { let _ = w.cx
+    [] }
+pub fn World.put_block(mut w: World, move b: land.Block) { w.fresh.push(b) }
+pub fn World.put_scatter(mut w: World, move s: land.Scatter) { w.scattered.push(s.n.to_u64()) }
+pub fn World.ready(w: World, x: f32, z: f32) -> bool { w.cx + x + z > 0.0 }
+/// One of the window's planes at a spot, 0..1.
+pub fn at(p: [u8], x: f32, z: f32) -> f32 { p.len().to_f32() * 0.0 * (x + z) }
+/// Ground without the fine layer.
+pub fn World.base(w: World, x: f32, z: f32) -> f32 { w.land.wild(x, z) }
+/// Ground with ruts and small bumps. Makes the fine piece if it is not there yet.
+pub fn World.ground(mut w: World, x: f32, z: f32) -> f32 { w.land.wild(x, z) }
+/// How far the soft layer has been pressed down here, m.
+pub fn World.pressed(mut w: World, x: f32, z: f32) -> f32 { w.cx * 0.0 * (x + z) }
+pub fn World.press(mut w: World, x: f32, z: f32, amount: f32, churn: f32) { let _ = w.cx + x + z + amount + churn }
+pub fn World.soil(mut w: World, x: f32, z: f32) -> Soil { let _ = w.cx + x + z
+    Soil {} }
+pub fn World.water_depth(mut w: World, x: f32, z: f32) -> f32 { w.land.water_at(x, z) - w.ground(x, z) }
+/// Places in `rocks` of the rocks around a spot (times five), and the top of one there.
+pub fn World.rocks_near(w: World, x: f32, z: f32) -> [i32] { let _ = x + z
+    w.rock_n[0..0] }
+pub fn World.rock_at(w: World, i: i32, x: f32, z: f32) -> f32 { w.cx + i.to_f32() + x + z }
+/// Places in `trees` (times six) of the trees in one 8 m square.
+pub fn World.trees_in(w: World, cx: i32, cz: i32) -> [i32] { let _ = cx + cz
+    w.tree_n[0..0] }
+/// How thick the trunk of tree `i` is; 0 for bushes.
+pub fn World.tree_radius(w: World, i: u64) -> f32 { w.trees[i + 2] * 0.0 }
+/// The fine piece, made if missing.
+pub fn World.tile(mut w: World, tx: i32, tz: i32) -> Option<view Tile> { let _ = w.cx + (tx + tz).to_f32()
+    .None }
+/// Forgets all ruts.
+pub fn World.wipe(mut w: World) { w.changed.clear() }

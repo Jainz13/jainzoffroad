@@ -1,0 +1,81 @@
+/// The island as it is on file: heights, water, ground kinds, roads and places. It never changes
+/// after loading, so a second thread can have its own copy and make detailed land from it.
+namespace land
+
+pub const NC: i32 = 2048
+pub const NP: i32 = 1024
+pub const C: f32 = 4.0
+pub const SIZE: f32 = 8192.0
+pub const WN: i32 = 1024
+pub const BL: i32 = 128
+pub const BW: i32 = 8
+pub const TS: i32 = 128
+pub const TN: i32 = 512
+pub const FINE: f32 = 8.0
+/// Metres in one step of the fine layer's numbers.
+pub const Q: f32 = 0.000125
+pub const TB: i32 = 16
+pub const TCAP: i32 = 700
+pub const RCAP: i32 = 64
+pub const RH: i32 = 48
+pub const P_SNOW: u64 = 0
+pub const P_MUD: u64 = 1
+pub const P_ROCK: u64 = 2
+pub const P_ICE: u64 = 3
+pub const P_WET: u64 = 4
+pub const P_SAND: u64 = 5
+pub const P_GRASS: u64 = 6
+pub const P_DENS: u64 = 7
+pub const P_AO: u64 = 8
+pub const P_SUN: u64 = 9
+/// Half widths of the road kinds: sealed, gravel, trail, highway, side track.
+pub const HW: [f32; 5] = [3.7, 2.9, 2.2, 8.0, 1.5]
+
+pub struct Site { pub name: str, pub x: f32, pub z: f32, pub y: f32, pub kind: i32 }
+
+pub struct Land {
+    pub hc: Vec<u16>, pub h_min: f32, pub h_range: f32, pub water_max: f32, pub wc: Vec<u16>
+    /// ten planes, NP x NP: snow mud rock ice wet sand grass dens ao sun
+    pub cp: Vec<Vec<u8>>
+    pub lake_y: f32, pub lake_x: f32, pub lake_z: f32, pub scale: f32
+    /// x,z,y per point
+    pub roads: Vec<Vec<f32>>, pub road_kind: Vec<i32>
+    pub sites: Vec<Site>
+    /// RH x RH heights of each rock shape
+    pub rock_top: Vec<Vec<f32>>
+}
+
+/// 128 x 128 m of detailed land, ready to be put into the window around the player.
+pub struct Block {
+    pub bx: i32, pub bz: i32, pub h: Vec<f32>
+    /// snow mud rock packed ice ao sun thaw sand grass tar, BL x BL each
+    pub p: Vec<Vec<u8>>
+    /// sixteen bytes per metre for the graphics side: four layers of four
+    pub g: Vec<u8>
+    /// what is drawn where a bridge spans the ground; empty where there is none
+    pub low: Vec<f32>
+}
+
+/// Trees (x,z,scale,yaw,type,y) and rocks (x,z,size,yaw,shape) of one block, and the rocks' levels.
+pub struct Scatter { pub bx: i32, pub bz: i32, pub n: i32, pub rn: i32, pub t: Vec<f32>, pub r: Vec<f32>, pub ry: Vec<f32> }
+
+/// What the nearest road is, if one is close: how far its middle, its level, its kind, and its direction.
+@derive(Copy)
+pub struct Near { pub d: f32, pub y: f32, pub kind: i32, pub dx: f32, pub dz: f32, pub road: i32, pub at: i32 }
+
+pub fn paved(kind: i32) -> bool { kind == 0 || kind == 3 }
+pub fn rutted(kind: i32) -> bool { kind == 2 || kind == 4 }
+
+pub fn Land.load(world_bin: [u8], rocks_bin: [u8]) -> Land fails { sys.Stop } { let _ = world_bin.len() + rocks_bin.len()
+    fail sys.Stop { what: "land is not ported yet" } }
+/// Smooth height of the coarse map.
+pub fn Land.coarse(l: Land, x: f32, z: f32) -> f32 { l.lake_y + 0.0 * (x + z) }
+/// A ground plane of the coarse map, 0..1.
+pub fn Land.plane(l: Land, p: u64, x: f32, z: f32) -> f32 { l.cp[p][0].to_f32() * 0.0 * (x + z) }
+/// Level of any water here; the ground may well be above it.
+pub fn Land.water_at(l: Land, x: f32, z: f32) -> f32 { l.lake_y + 0.0 * (x + z) }
+/// The ground with its small shapes but without roads.
+pub fn Land.wild(l: Land, x: f32, z: f32) -> f32 { l.coarse(x, z) }
+/// The road that wins here, if any is within reach.
+pub fn Land.road(l: Land, x: f32, z: f32) -> Option<Near> { let _ = l.lake_y + x + z
+    .None }

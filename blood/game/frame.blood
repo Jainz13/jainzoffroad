@@ -1,0 +1,53 @@
+/// What every shader wants to know about the picture being drawn. `view` fills it in, all who draw read it.
+namespace frame
+
+/// Pictures shared by many programs.
+@derive(Copy)
+pub struct Tex { pub noise: u32 = 0, pub branch: u32 = 0, pub sky: u32 = 0, pub hgt: u32 = 0, pub hgt_far: u32 = 0, pub win: u32 = 0, pub far: u32 = 0, pub wl: u32 = 0, pub fine: u32 = 0, pub lug: u32 = 0, pub ga: u32 = 0, pub gn: u32 = 0, pub bd: u32 = 0, pub imp: u32 = 0, pub shadow0: u32 = 0, pub shadow1: u32 = 0 }
+
+@derive(Copy)
+pub struct Frame {
+    pub q: view.Quality, pub env: env.Env, pub cam: view.Camera, pub tex: Tex
+    /// size drawn at, frames so far, seconds, seconds since the last one
+    pub w: i32, pub h: i32, pub n: i32, pub time: f32, pub dt: f32
+    pub vp: m4.Mat, pub ivp: m4.Mat, pub planes: [f32; 24], pub sm0: m4.Mat, pub sm1: m4.Mat, pub sh: [f32; 27]
+    /// for the mirror picture: draws below the water level given in clip[1] when clip[0] is 1
+    pub clip: [f32; 4], pub mirror: bool
+    pub wcx: f32, pub wcz: f32, pub win_r: f32, pub fog_y: f32, pub mist_y: f32
+    pub rain: f32, pub wet: f32, pub flash: f32, pub mist: f32, pub snow_here: f32
+    /// the player's vehicle: is there one, where, how long
+    pub own: bool, pub body: m4.Mat, pub own_len: f32
+    pub lamp_pos: [f32; 6], pub lamp_dir: [f32; 3], pub lamp: f32, pub tail: [f32; 4]
+    pub lit_on: f32, pub lit: [f32; 24]
+}
+
+/// Starts a program with everything it may want from the frame. The Java Renderer's common().
+pub fn Frame.common(f: Frame, p: glx.Prog) needs { gl.Gl } {
+    p.use()
+    p.v3("uCam", f.cam.at)
+    p.v3("uSunDir", f.env.sun)
+    p.v3("uSunCol", f.env.sun_col)
+    p.row3("uSH", f.sh)
+    p.f4("uWx", f.rain * (1.0 - f.snow_here), f.wet, f.flash, std.f32.rem_euclid(f.time, 1000.0))
+    p.f4("uMist", f.mist * 0.0115, 0.055, f.mist_y, 1.0)
+    p.f4("uFog", f.env.fog_d, f.env.fog_h, f.fog_y, f.env.haze)
+    p.tex_of("uSky", 0, gl.TEXTURE_CUBE_MAP, f.tex.sky)
+    p.tex("uShadow0", 1, f.tex.shadow0)
+    p.tex("uShadow1", 2, f.tex.shadow1)
+    p.m("uSM0", f.sm0)
+    p.m("uSM1", f.sm1)
+    p.f4("uShadowP", 1.0 / f.q.shadow.to_f32(), 2.1, f.env.baked, (if f.env.storm > 0.85 { std.num.min(4, f.q.taps) } else { f.q.taps }).to_f32())
+    p.tex("uNoise", 3, f.tex.noise)
+    p.tex_of("uWin", 4, gl.TEXTURE_2D_ARRAY, f.tex.win)
+    p.tex_of("uFar", 13, gl.TEXTURE_2D_ARRAY, f.tex.far)
+    p.f4("uWinP", f.wcx, f.wcz, f.win_r, 0.0)
+    p.row3("uHP", f.lamp_pos)
+    p.v3("uHD", f.lamp_dir)
+    p.f3("uHC", f.lamp, f.lamp * 0.93, f.lamp * 0.80)
+    p.v4("uTail", f.tail)
+    p.f4("uLitP", f.lit_on, 0.0, 0.0, 0.0)
+    if f.lit_on > 0.0 { p.row4("uLit", f.lit) }
+    p.f("uTime", f.time)
+    p.m("uVP", f.vp)
+    p.f4("uClip", f.clip[0], f.clip[1], f.clip[2], 0.0)
+}

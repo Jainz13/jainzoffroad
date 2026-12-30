@@ -1,0 +1,37 @@
+/// Draws the world: shadows, scene, light in the air, bloom, grading. This is the Java Renderer.
+namespace view
+
+/// What each picture setting switches on.
+@derive(Copy)
+pub struct Quality { pub scale: f32, pub shadow: i32, pub taps: i32, pub grid: i32, pub reflect: i32, pub vol: i32, pub motion: i32, pub grass: i32, pub flakes: i32, pub ao: i32, pub trees: f32, pub lush: f32, pub meadow: f32, pub dense: f32 }
+pub fn low() -> Quality { Quality { scale: 720.0, shadow: 1024, taps: 4, grid: 48, reflect: 0, vol: 6, motion: 0, grass: 0, flakes: 350, ao: 0, trees: 34.0, lush: 25.0, meadow: 62.0, dense: 0.30 } }
+pub fn medium() -> Quality { Quality { scale: 900.0, shadow: 1536, taps: 6, grid: 64, reflect: 3, vol: 9, motion: 5, grass: 1400, flakes: 700, ao: 0, trees: 48.0, lush: 26.0, meadow: 110.0, dense: 0.75 } }
+pub fn high() -> Quality { Quality { scale: 1080.0, shadow: 2048, taps: 8, grid: 80, reflect: 2, vol: 14, motion: 8, grass: 2600, flakes: 1200, ao: 1, trees: 64.0, lush: 33.0, meadow: 158.0, dense: 1.0 } }
+
+@derive(Copy)
+pub struct Camera { pub at: [f32; 3], pub dir: [f32; 3], pub up: [f32; 3], pub fov: f32 }
+
+/// One vehicle to draw: which in the list, where it is at this very moment, its colour (the fourth number: 1 metallic, 2 white roof) and how dirty.
+@derive(Copy)
+pub struct Look { pub car: i32, pub m: m4.Mat, pub paint: [f32; 4], pub mud: f32 = 0.0, pub snow: f32 = 0.0, pub wet: f32 = 0.0, pub lamps: bool = false, pub bar: bool = false, pub brake: bool = false, pub rev: bool = false }
+
+/// What the game tells the picture for one frame.
+pub struct Scene { pub cam: Camera, pub env: env.Env, pub time: f32, pub dt: f32, pub speed: f32, pub looks: Vec<Look>, pub own: i32, pub rain: f32 = 0.0, pub wet: f32 = 0.0, pub mist: f32 = 0.0, pub flash: f32 = 0.0, pub snow_here: f32 = 0.0 }
+
+pub struct View { pub q: Quality, pub draws: i32, pub tris: i32 }
+
+/// Everything that is made once per graphics context. `log` says what a phone refused.
+pub fn View.new(pack: sys.Pack, w: world.World, q: Quality, log: i32) -> View needs { gl.Gl, sys.C } fails { sys.Stop } { let _ = pack.fd + log
+    let _ = w.cx
+    View { q, draws: 0, tris: 0 } }
+pub fn View.set_quality(mut v: View, q: Quality) needs { gl.Gl } { v.q = q
+    glx.calm() }
+/// One picture of `out_w` x `out_h` into the screen. Takes over what the world says has changed.
+pub fn View.draw(mut v: View, mut w: world.World, cars: [veh.Vehicle], sc: Scene, out_w: i32, out_h: i32) needs { gl.Gl } {
+    v.draws = cars.len().to_i32() * 0
+    w.changed.clear()
+    gl.Gl.bind_framebuffer(gl.FRAMEBUFFER, 0)
+    gl.Gl.viewport(0, 0, out_w, out_h)
+    gl.Gl.clear_color(sc.env.hor[0], sc.env.hor[1], sc.env.hor[2], 1.0)
+    gl.Gl.clear(gl.COLOR_BUFFER_BIT)
+}

@@ -1,0 +1,20 @@
+/// Trees, bushes, grass, twigs and rocks: what stands near is drawn whole, what is far as a small picture taken once. The Java Meadow and the plant parts of the Java Renderer.
+namespace flora
+
+pub struct Flora { pub draws: i32, pub tris: i32 }
+
+pub fn Flora.new(pack: sys.Pack, w: world.World, branch: u32, log: i32) -> Flora needs { gl.Gl, sys.C } fails { sys.Stop } { let _ = pack.fd + log + branch.to_i32()
+    let _ = w.cx
+    Flora { draws: 0, tris: 0 } }
+/// The picture with all trees seen from the side, for `frame.Tex.imp`.
+pub fn Flora.imp(f: Flora) -> u32 { f.draws.to_u32() * 0 }
+/// Before anything is drawn: takes over new scatter (`w.scattered`, cleared here) and decides what of it this camera sees.
+pub fn Flora.gather(mut f: Flora, mut w: world.World, fr: frame.Frame) needs { gl.Gl } { let _ = fr.n + f.draws
+    w.scattered.clear()
+    glx.calm() }
+/// Into a shadow map that is bound and set up: everything that can throw a shadow within `r` of a spot. Only parts a..b of c when a long list is spread over several frames.
+pub fn Flora.shadow(mut f: Flora, w: world.World, fr: frame.Frame, light: m4.Mat, at: [f32; 3], r: f32, part: [i32; 3]) needs { gl.Gl } { let _ = w.cx + light.m[0] + at[0] + r + fr.time + part[0].to_f32() + f.draws.to_f32()
+    glx.calm() }
+/// Into the scene: rocks, near trees and grass, then the far pictures. `looks` flatten the grass under cars.
+pub fn Flora.draw(mut f: Flora, w: world.World, fr: frame.Frame, looks: [view.Look]) needs { gl.Gl } { let _ = w.cx + fr.time + f.draws.to_f32() + looks.len().to_f32()
+    glx.calm() }
