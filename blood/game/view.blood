@@ -276,7 +276,7 @@ pub fn View.draw(mut v: View, mut w: world.World, cars: [veh.Vehicle], sc: Scene
     let fx = if v.f.own { v.f.body.m[12] } else { sc.cam.at[0] }
     let fz = if v.f.own { v.f.body.m[14] } else { sc.cam.at[2] }
     v.ground.fine_centre(fx, fz)
-    v.ground.flush_fine(mut w, if v.made < 3 { 1024 } else { 64 })
+    v.ground.flush_fine(mut w, if v.made < 3 { 1024 } else { 64 }, if v.made < 3 { 1024 } else { 1 })
     v.ground.lug_centre(fx, fz)
     if sc.own >= 0 { v.ground.tread(cars[sc.own.to_u64()]) }
     v.ground.flush_lug()
