@@ -4,10 +4,10 @@ namespace bench
 
 priv const STEPS: u64 = 14400
 
-priv struct Plan { name: str, cx: f32 = 0.0, cz: f32 = 0.0, x: f32 = 0.0, z: f32 = 0.0, yaw: f32 = 0.0, c: Vec<f32> = [] }
+struct Plan { name: str, cx: f32 = 0.0, cz: f32 = 0.0, x: f32 = 0.0, z: f32 = 0.0, yaw: f32 = 0.0, c: Vec<f32> = [] }
 
 priv fn num(t: str) -> f32 { (std.num.parse_f64(t) ?? 0.0).to_f32() }
-priv fn plans(text: str) -> Vec<Plan> {
+fn plans(text: str) -> Vec<Plan> {
     let l: Vec<Plan> = []
     for line in text.lines() {
         let a = line.trim().split(" ")
@@ -25,7 +25,7 @@ priv fn down(mut w: world.World, p: Plan) -> veh.Vehicle {
     v
 }
 @inline(always)
-priv fn set(mut v: veh.Vehicle, c: [f32], i: u64) {
+fn set(mut v: veh.Vehicle, c: [f32], i: u64) {
     let k = i / 24 * 3
     v.throttle = c[k]
     v.brake = c[k + 1]
