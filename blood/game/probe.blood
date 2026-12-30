@@ -203,17 +203,31 @@ pub fn main() fails { std.sys.IoError, sys.Stop } {
     }
 }
 
+fn gravel(l: land.Land, x: f32, z: f32) -> [f32; 3] {
+    let near: f32 = 1.0e9
+    let to: [f32; 3] = [x, z, 0.0]
+    for i in 0..l.roads.len() { if l.road_kind[i] != 1 { continue }
+        let r = l.roads[i]
+        let k: u64 = 60
+        while k + 60 < r.len() { let d = std.f32.hypot(r[k] - x, r[k + 1] - z)
+            if d < near { near = d
+                to = [r[k], r[k + 1], std.f32.atan2(r[k + 3] - r[k], r[k + 4] - r[k + 1])] }
+            k += 3 } }
+    to
+}
+
 /// For pictures of one thing at a time: 0 puts the car at a, b turned c; 1 hangs a loaded trailer on it; 2 hooks the winch; 3 weather a, hour b;
-/// 4 how it steers; 5 lifts the ground under one wheel; 6 the buttons for comparing off; 7 a load on the bed; 8 gives askings for memory so far.
+/// 4 how it steers; 5 lifts the ground under two wheels by a; 6 the buttons for comparing off; 7 gives how many puffs, bits (times 10000) and clouds (times 100000000) are in the air; 8 gives askings for memory so far;
+/// 9 puts the car at the muddiest spot around (a 1) or on the nearest gravel road (0).
 @export("Java_com_jainz_blood_Native_testwear")
 pub fn testwear(env: u64, cls: u64, game: u64, what: i32, a: f32, b: f32, c: f32) -> i64 { let _ = env ^ cls
     std.hot.try_with_box_mut<app.Game, i64>(game) { mut g =>
         for p in mut g.play {
             if what == 0 { p.to = [a, b, c]
                 p.state = play.TRAVEL }
-            if what == 1 { let v = p.sim.cars[0]
+            if what == 1 { let v = p.sim.cars[0].body()
                 let (x, z) = (v.p[0] - v.m[6] * 5.4, v.p[2] - v.m[8] * 5.4)
-                let yaw = v.yaw()
+                let yaw = p.sim.cars[0].yaw()
                 let t = veh.Vehicle.new(spec.trailer())
                 t.passive = true
                 t.place(mut p.w, x, z, yaw)
@@ -226,14 +240,35 @@ pub fn testwear(env: u64, cls: u64, game: u64, what: i32, a: f32, b: f32, c: f32
                 p.set.tod = b.to_i32()
                 p.sky(true) }
             if what == 4 { p.set.steer = a.to_i32() }
-            if what == 5 { let v = p.sim.cars[0]
-                let i: u64 = if a > 0.0 { 1 } else { 0 }
-                let (x, z) = (v.cx[i], v.cz[i])
-                for dx in 0..4 { for dz in 0..4 { let q = (((z + dz.to_f32() - 1.5).to_i32() & 1023) * 1024 + ((x + dx.to_f32() - 1.5).to_i32() & 1023)).to_u64()
-                    if q < p.w.h.len() { p.w.h[q] += b } } }
-                p.w.wipe() }
+            if what == 5 { let v = p.sim.cars[0].body()
+                let (tr, zf, zr) = (p.sim.cars[0].s.track, p.sim.cars[0].s.z_front, p.sim.cars[0].s.z_rear())
+                // humps under front right and rear left, as in the Java WheelTest: the car stands across them and a wheel of the other two hangs
+                let (px, pz) = (v.p[0], v.p[2])
+                for i in 1u64..3 { let lx = if i & 1 == 0 { tr / 2.0 } else { -tr / 2.0 }
+                    let at = v.point(lx, 0.0, if i < 2 { zf } else { zr })
+                    for dx in 0i32..5 { for dz in 0i32..3 { let gx = std.f32.floor(at[0] + 0.5).to_i32() + dx - 2
+                        let gz = std.f32.floor(at[2] + 0.5).to_i32() + dz - 1
+                        if (if lx > 0.0 { gx.to_f32() - at[0] } else { at[0] - gx.to_f32() }) > -0.6 { p.w.h[((gz & 1023) * 1024 + (gx & 1023)).to_u64()] += a } } } }
+                p.w.wipe()
+                p.to = [px, pz, 0.0]
+                p.state = play.TRAVEL }
+            if what == 9 { let best: f32 = 0.0
+                let (x, z) = (p.sim.cars[0].p[0], p.sim.cars[0].p[2])
+                let n: i32 = if a > 0.5 { 300 } else { 0 }
+                let to: [f32; 3] = [x, z, 0.0]
+                for i in 0..n { for k in 0..n { let (gx, gz) = (x + i.to_f32() - 150.0, z + k.to_f32() - 150.0)
+                    let m = world.at(p.w.mud, gx, gz)
+                    if m > best && p.w.water_depth(gx, gz) <= 0.0 && p.w.water_depth(gx, gz + 8.0) <= 0.0 { best = m
+                        to = [gx, gz, 0.0] } } }
+                if n == 0 { to = gravel(p.w.land, x, z) }
+                p.to = to
+                p.state = play.TRAVEL }
             if what == 6 { p.compare = false }
-            if what == 7 { p.demo = false }
+            if what == 7 { let c: [i64; 3] = [0; 3]
+                let k: u64 = 14
+                while k < p.air.a.len() { c[p.air.a[k].to_u64()] += 1
+                    k += air.SZ }
+                return c[0] + c[1] * 10000 + c[2] * 100000000 }
         }
         if what == 8 { std.perf.heap_allocs().to_i64() } else { 0 }
     } ?? -1 }

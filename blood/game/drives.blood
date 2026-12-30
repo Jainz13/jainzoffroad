@@ -1,5 +1,5 @@
 /// Plans and drives whole ways and jobs without a picture, as test/AutoTest.java and test/JobTest.java do, for comparing the two. A program of its own, see check/drives.sh:
-/// WORLD.BIN ROCKS.BIN plan | auto [HOME,OFFER,CAR ...] | heavy MISSIONS WAY | job HOME,DONE,OFFER,CAR ...
+/// WORLD.BIN ROCKS.BIN plan | time | saved | auto [HOME,OFFER,CAR ...] | heavy MISSIONS WAY | job HOME,DONE,OFFER,CAR ...
 namespace drives
 
 struct Test {
@@ -421,7 +421,7 @@ fn Test.go(mut q: Test, move o: jobs.Job, with_auto: bool) -> bool {
     true
 }
 fn Test.told(mut q: Test, what: str, began: bool, dist: f32) {
-    let r = if !began { "NOT BEGUN" } else if q.j.paid { "done" } else if q.rolled > 4.0 { "ROLLED" } else { "NOT DONE" }
+    let r = if q.j.paid { "done" } else if !began { "NOT BEGUN" } else if q.rolled > 4.0 { "ROLLED" } else { "NOT DONE" }
     let v = q.s.cars[0].speed()
     q.out.push("RESULT $what $r time ${q.t} dist $dist up ${q.lean} winches ${q.winches} falls ${q.falls} hands ${q.hands} straps ${q.worst} care ${q.j.care} damage ${q.s.cars[0].damage} x ${q.s.cars[0].p[0]} z ${q.s.cars[0].p[2]} left ${q.j.left} speed $v cash ${q.j.cash}\n")
 }
@@ -529,12 +529,40 @@ fn Test.time(mut q: Test) {
         q.a.tap_auto(mut q.w, mut q.s, q.j.route, false, 0.0)
         q.out.push("LINE $i ${(std.perf.now_ns() - t).to_f64() / 1000.0} us ${q.a.say}\n") }
 }
+/// takes jobs, saves them, and finds them again as after a restart
+fn Test.saved(mut q: Test) {
+    for k in 0..7 {
+        q.fresh(1)
+        q.j.done = 1
+        q.j.cash = 1234
+        q.j.free = false
+        q.to(q.w.land.sites[9].x, q.w.land.sites[9].z, 0.0)
+        q.j.list(q.w.land, q.w.land.sites[9].x, q.w.land.sites[9].z)
+        if k < 5 { q.j.take_offer(mut q.s, q.w.land, k) } else { let o = missions.make(mut q.j, q.w.land, 10, k == 6)
+            q.j.take(mut q.s, q.w.land, move o) }
+        q.j.stage = if q.j.job.kind == jobs.GOODS || q.j.job.kind == jobs.LOST { 1 } else { 0 }
+        q.j.care = 0.75
+        q.j.big.straps = 0.5
+        q.j.big.done = 9
+        let l: Vec<str> = []
+        q.j.save(q.w.land, true, mut l)
+        let n = jobs.Jobs.new(q.w.land, q.pl)
+        n.load(l)
+        let s = sim.Sim {}
+        n.player(mut s, veh.Vehicle.new(spec.pickup()))
+        s.cars[0].place(mut q.w, q.w.land.sites[9].x, q.w.land.sites[9].z, 0.0)
+        n.resume(mut q.w, mut s, l)
+        let same = n.has && n.job.title == q.j.job.title && n.stage == q.j.stage && n.care == 0.75 && n.cash == 1234 && n.done == 1 && !n.free && n.big.done == 9 && n.job.hard == q.j.job.hard && n.job.mission == q.j.job.mission && (k < 5 || n.big.straps == 0.5)
+        let on = if n.stage == 0 { s.cars.len() == 1 } else if n.job.trailer { s.cars.len() == 2 && s.cars[0].trailer == 1 && s.cars[1].cargo == n.job.mass } else { s.cars[0].cargo == n.job.mass }
+        q.out.push("SAVED $k ${n.job.title}: ${if same && on { "the same" } else { "DIFFERENT" }}, ${n.head(q.w.land)}, ${n.money()}\n")
+    }
+}
 fn nums(t: str) -> Vec<u64> { [std.num.parse_u64(p) ?? 0 for p in t.split(",")] }
 pub fn main() -> u8 {
     provide { std.sys.Host } {
         try {
             let a = std.os.args()
-            if a.len() < 3 { std.sys.Stdio.eprintln("drives WORLD ROCKS plan|time|auto|heavy|job ...")
+            if a.len() < 3 { std.sys.Stdio.eprintln("drives WORLD ROCKS plan|time|saved|auto|heavy|job ...")
                 return 2 }
             let l = land.Land.load(std.sys.Fs.read(a[0])?, std.sys.Fs.read(a[1])?)?
             let w = world.World.new(move l)
@@ -545,6 +573,7 @@ pub fn main() -> u8 {
             let q = Test { w, j, s: sim.Sim {}, pl, a: au }
             if a[2] == "plan" { q.plan() }
             else if a[2] == "time" { q.time() }
+            else if a[2] == "saved" { q.saved() }
             else if a[2] == "heavy" { for i in nums(a[3]) { q.heavy(i, a[4] == "1")
                     std.sys.Stdio.write_out(q.out)?
                     q.out = "" } }
