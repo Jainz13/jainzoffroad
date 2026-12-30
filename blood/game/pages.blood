@@ -10,9 +10,6 @@ pub const MISSIONS: i32 = 8
 pub const FEEL: i32 = 9
 pub const PADS: i32 = 10
 
-/// The plain colours of a vehicle; the fourth number: 0 plain, 1 metallic, 2 with a white roof.
-pub const PAINT: [[f32; 4]; 11] = [[0.42, 0.055, 0.02, 0.0], [0.62, 0.60, 0.55, 0.0], [0.035, 0.10, 0.055, 0.0], [0.03, 0.085, 0.20, 0.0], [0.50, 0.33, 0.10, 0.0], [0.05, 0.052, 0.058, 0.0], [0.30, 0.31, 0.33, 1.0], [0.13, 0.20, 0.26, 1.0], [0.16, 0.30, 0.36, 2.0], [0.40, 0.17, 0.035, 2.0], [0.80, 0.80, 0.785, 0.0]]
-
 /// What is done on arriving somewhere.
 const STAY: i32 = 0
 const HOME: i32 = 1
@@ -38,89 +35,41 @@ pub struct Pages {
     pub tab: i32 = 0, pub note: str = "", sure: i32 = -1, sure_t: f32 = 0.0
     /// heavy missions were the last tab of the jobs page, and which one is looked at
     pub heavy: bool = false, pub pick: i32 = 0, list_done: i32 = -1
-    // the big map: opened to pick a place to start at, and from the garage; the place tapped; the way of the job
-    pub asking: bool = false, from_home: bool = false, spot: i32 = -1, way: Vec<f32> = []
+    /// the way of the job, for the big map
+    way: Vec<f32> = []
     // on the way
     then: i32 = 0, to: i32 = 0, goal: [f32; 3] = [0.0; 3], text: str = "", most: u64 = 1, wait: i32 = 0, after: i32 = 2, lost_job: bool = false
     turn: f32 = 0.0, next: Vec<str> = []
-    sky: Sky = Sky {}
     // what the phone can do: other screens as in the Java Platform, the most pictures a second, tilt
-    pub wants: i32 = 0, pub screens: i32 = 0, pub hertz: i32 = 0, pub can_tilt: bool = false, pub version: str = "0.7"
+    pub wants: i32 = 0, pub told: [str; 3] = ["Only on a phone with a PS5 controller", "Only on a phone", "Nothing sent"], pub screens: i32 = 0, pub hertz: i32 = 0, pub can_tilt: bool = false, pub version: str = "0.7"
     since: f32 = 0.0
-}
-
-// ---------------------------------------------------------------- weather: clear, mist, storm, or going from one to the next
-
-struct Sky { storm: f32 = 0.0, mist: f32 = 0.0, st: f32 = -1.0, mi: f32 = 0.0, t: f32 = 0.0, bolt: f32 = 6.0, clock: f32 = 0.0, seed: u32 = 2463534242 }
-@overflow(wrap) fn Sky.dice(mut s: Sky) -> f32 { let x = s.seed
-    x = x ^ (x << 13)
-    x = x ^ (x >> 17)
-    x = x ^ (x << 5)
-    s.seed = x
-    (x >> 8).to_f32() / 16777216.0 }
-fn Sky.target(s: Sky, weather: i32) -> [f32; 2] { match weather { 0 => [0.0, 0.0], 1 => [0.0, 1.0], 2 => [1.0, 0.35]
-    _ => { let t = std.f32.rem(s.clock, 600.0)
-        if t < 200.0 { [0.0, 0.0] } else if t < 330.0 { [0.15, 1.0] } else if t < 520.0 { [1.0, 0.3] } else { [0.1, 0.8] } } } }
-/// The light for the weather and hour chosen; now: the weather is there at once.
-pub fn set_sky(mut p: play.Play, now: bool) {
-    if now { let t = p.page.sky.target(p.set.weather)
-        p.page.sky.storm = t[0]
-        p.page.sky.mist = t[1]
-        p.sc.wet = t[0] }
-    let (st, mi) = (p.page.sky.storm, p.page.sky.mist)
-    p.page.sky.st = st
-    p.page.sky.mi = mi
-    p.sc.env = env.of(p.set.tod).under(st, mi)
-}
-fn weather(mut p: play.Play, dt: f32) {
-    p.page.sky.clock += dt
-    let t = p.page.sky.target(p.set.weather)
-    let k = if p.set.weather == 3 { dt / 40.0 } else { dt / 5.0 }
-    p.page.sky.storm += std.f32.clamp(t[0] - p.page.sky.storm, -k, k)
-    p.page.sky.mist += std.f32.clamp(t[1] - p.page.sky.mist, -k, k)
-    p.page.sky.t += dt
-    let storm = p.page.sky.storm
-    if p.page.sky.t > 0.8 && (storm - p.page.sky.st).abs() + (p.page.sky.mist - p.page.sky.mi).abs() > 0.012 { p.page.sky.t = 0.0
-        set_sky(mut p, false) }
-    p.sc.rain = std.f32.max(0.0, (storm - 0.35) / 0.65)
-    p.sc.mist = p.page.sky.mist
-    p.sc.wet += std.f32.clamp((if p.sc.rain > 0.05 { std.f32.min(1.0, p.sc.rain * 1.4) } else { 0.0 }) - p.sc.wet, -dt / 90.0, dt / 14.0)
-    p.w.rain_wet = p.sc.wet * (1.0 - p.sc.snow_here)
-    p.sc.flash *= std.f32.max(0.0, 1.0 - dt * 9.0)
-    if storm > 0.8 { p.page.sky.bolt -= dt }
-    if storm > 0.8 && p.page.sky.bolt < 0.0 { p.page.sky.bolt = 9.0 + p.page.sky.dice() * 20.0
-        p.sc.flash = if p.set.tod == 1 { 0.30 } else { 0.8 } }
-    else if p.sc.flash > 0.02 && p.sc.flash < 0.05 && p.page.sky.bolt > 9.0 && p.page.sky.dice() < 0.3 { p.sc.flash = 0.35 }
+    /// what to do in the job, made anew only when that changes
+    head: str = "", head_key: i32 = -1
 }
 
 // ---------------------------------------------------------------- settings and the save
 
 /// Makes the game what the settings say.
-pub fn apply(mut p: play.Play) {
-    p.qual = p.set.qual
-    p.tod = p.set.tod
-    p.rate = p.set.rate()
-    p.cam_mode = p.set.cam
-    p.sc.contact = p.set.contact
-    p.sim.cars[0].help = p.set.help
-    p.sim.cars[0].fragile = p.set.damage
-    p.jobs.free = p.set.free
-}
-fn fresh_picture(mut p: play.Play) { p.qual = p.set.qual
-    p.rate = p.set.rate()
-    p.changed = true
+pub fn apply(mut p: play.Play) { p.sc.contact = p.set.contact
+    p.feel.stiff = p.set.stiff
+    p.feel.vibe = p.set.vibe
+    p.lamps = true }
+fn fresh_picture(mut p: play.Play) { p.changed = true
     p.pace.again() }
 /// Is the player out on the road, whatever page lies over it.
 fn out(p: play.Play) -> bool { let s = p.state
-    s == play.DRIVE || s == JOBS || s == MISSIONS || s == MAP && !p.page.from_home || p.page.back == play.DRIVE && s != GARAGE && s != SHOP && s != play.LOADING && s != play.TRAVEL }
+    s == play.DRIVE || s == JOBS || s == MISSIONS || s == MAP && !p.spawns.home || p.page.back == play.DRIVE && s != GARAGE && s != SHOP && s != play.LOADING && s != play.TRAVEL }
 /// Puts everything among the lines; they reach the file with the next picture.
 pub fn save(mut p: play.Play) {
-    p.set.cam = p.cam_mode
+    let road = out(p)
+    p.jobs.save(p.w.land, road, mut p.set.lines.list)
     p.set.cash = p.jobs.cash
     p.set.free = p.jobs.free
+    p.set.done = p.jobs.done
+    p.set.spawn = p.spawns.last
     p.shop.save(mut p.set.lines.list)
     p.map.save(mut p.set.lines)
-    if out(p) {
+    if road {
         p.set.lines.put_real("x", p.sim.cars[0].p[0])
         p.set.lines.put_real("z", p.sim.cars[0].p[2])
         p.set.lines.put_real("yaw", p.sim.cars[0].yaw())
@@ -163,11 +112,11 @@ fn garage_near(p: play.Play, x: f32, z: f32) -> i32 { let b: i32 = 0
 /// The first thing after loading. Called once, when the settings are known.
 pub fn start(mut p: play.Play) {
     p.shop.load(p.set.lines.list)
-    p.jobs.cash = p.set.cash
+    p.jobs.load(p.set.lines.list)
+    p.spawns.load(p.w.land, p.set.lines.list)
     p.map.load(p.w.land, p.set.lines)
-    regions(mut p)
     apply(mut p)
-    set_sky(mut p, true)
+    p.sky(true)
     let h = p.set.home
     to_garage(mut p, h)
 }
@@ -200,7 +149,7 @@ fn travelling(mut p: play.Play, left: u64) {
         p.sim.cars[0].fuel = std.f32.min(p.sim.cars[0].s.fuel_l, p.set.lines.real("fuel", 99.0))
         p.sim.cars[0].damage = p.set.lines.real("dmg", 0.0)
         p.state = play.DRIVE
-        jobpage.resume(mut p) }
+        p.jobs.resume(mut p.w, mut p.sim, p.set.lines.list) }
     else if then == DROP { take_over(mut p, g[0], g[1], g[2])
         p.state = play.DRIVE
         arrived(mut p) }
@@ -214,7 +163,7 @@ fn travelling(mut p: play.Play, left: u64) {
     else if then == TOWED { put_down(mut p, g)
         p.sim.cars[0].damage = 0.0
         p.sim.cars[0].fuel = p.sim.cars[0].s.fuel_l
-        jobpage.regroup(mut p)
+        p.jobs.regroup(mut p.w, mut p.sim)
         p.state = play.DRIVE
         p.say("Towed, refuelled and repaired.", 4.0) }
     else { p.state = p.page.after
@@ -224,27 +173,23 @@ fn arrived(mut p: play.Play) { let i = p.page.to.to_u64()
     let name = p.w.land.sites[i].name.clone()
     let lost = p.page.lost_job
     p.page.lost_job = false
-    p.say(if lost { "You are at $name. The job was given up, its load stayed behind." } else if jobpage.busy(p) { "You are at $name. Your job goes on." } else { "You are at $name" }, 5.0)
+    p.say(if lost { "You are at $name. The job was given up, its load stayed behind." } else if p.jobs.has { "You are at $name. Your job goes on." } else { "You are at $name" }, 5.0)
     save(mut p) }
 fn put_down(mut p: play.Play, g: [f32; 3]) { p.sim.cars[0].place(mut p.w, g[0], g[1], g[2])
     p.sim.cars[0].gear_mode = 1
-    p.cam_init = false
-    p.acc = 0.0
-    p.smooth.one.clear()
-    p.calm() }
+    p.fresh_car() }
 /// The chosen vehicle, with its parts on, in the garage.
 fn spawn_garage(mut p: play.Play) {
     let q = p.set.home.to_u64()
     let (x, z, yaw) = (p.places.all[q].bx, p.places.all[q].bz, p.places.all[q].yaw)
-    jobpage.drop(mut p)
+    p.jobs.drop(mut p.sim)
     change(mut p, x, z, yaw, 360)
     p.mud_on = 0.0
     p.snow_on = 0.0
     p.wet_on = 0.0
 }
 fn change(mut p: play.Play, x: f32, z: f32, yaw: f32, steps: i32) {
-    p.sim.cars.clear()
-    p.sim.cars.push(veh.Vehicle.new(p.shop.fit(p.set.car.to_u64())))
+    p.jobs.player(mut p.sim, move veh.Vehicle.new(p.shop.fit(p.set.car.to_u64())))
     p.sim.cars[0].help = p.set.help
     p.sim.cars[0].fragile = p.set.damage
     p.sim.cars[0].place(mut p.w, x, z, yaw)
@@ -252,16 +197,14 @@ fn change(mut p: play.Play, x: f32, z: f32, yaw: f32, steps: i32) {
     p.smooth.one.clear()
 }
 fn take_over(mut p: play.Play, x: f32, z: f32, yaw: f32) { change(mut p, x, z, yaw, 120)
-    p.cam_init = false
-    p.acc = 0.0
-    p.calm() }
+    p.fresh_car() }
 /// Out of the garage, or back to where the player was.
 pub fn start_drive(mut p: play.Play, resume: bool) {
-    jobpage.drop(mut p)
+    p.jobs.drop(mut p.sim)
     if !resume { let (x, z, yaw) = (p.sim.cars[0].p[0], p.sim.cars[0].p[2], p.sim.cars[0].yaw())
         take_over(mut p, x, z, yaw)
         p.state = play.DRIVE
-        if p.set.done == 0 { p.say("Pick a job. The main work is hauling goods and pulling out stuck cars.", 7.0) }
+        if p.jobs.done == 0 { p.say("Pick a job. The main work is hauling goods and pulling out stuck cars.", 7.0) }
         return }
     let (x, z, yaw) = (p.set.lines.real("x", 0.0), p.set.lines.real("z", 0.0), p.set.lines.real("yaw", 0.0))
     travel(mut p, x, z, yaw, "Back to where you were", RESUME, 0)
@@ -270,33 +213,17 @@ fn can_resume(p: play.Play) -> bool { p.set.lines.real("x", 0.0) > 1.0 && p.set.
 
 // ---------------------------------------------------------------- places to start at
 
-/// May the player start at this place: a garage, one already found, or the one that stands for its region.
-fn may(p: play.Play, i: i32) -> bool { if i < 0 || i.to_u64() >= p.w.land.sites.len() { return false }
-    let k = i.to_u64()
-    if p.w.land.sites[k].kind == 1 || (p.set.found >> k) & 1 != 0 { return true }
-    for o in p.page.region { if o == i { return true } }
-    false }
+fn bits(v: u64) -> i64 { save.signed(v) }
+fn may(p: play.Play, i: i32) -> bool { p.spawns.may(p.w.land, i, bits(p.set.found)) }
 /// Opens the map to pick a place; home: it was asked for in the garage.
-fn ask(mut p: play.Play, home: bool) { p.page.asking = true
-    p.page.from_home = home
-    p.page.spot = if may(p, p.set.spawn) { p.set.spawn } else { -1 } }
-fn close(mut p: play.Play) { p.page.asking = false
-    p.page.from_home = false
-    p.page.spot = -1 }
-/// Goes there with the car as it is; a load, a trailer or a car on the rope stays behind, so such a job ends.
+fn ask(mut p: play.Play, home: bool) { p.spawns.ask(p.w.land, home, bits(p.set.found)) }
+fn close(mut p: play.Play) { p.spawns.close() }
+/// Goes there with the car as it is.
 fn go(mut p: play.Play) {
-    let to = p.page.spot
-    if !may(p, to) { return }
-    let home = p.page.asking && p.page.from_home
-    close(mut p)
-    p.set.spawn = to
-    if p.sim.cars[0].winch_on { p.sim.cars[0].unhook() }
-    p.page.lost_job = jobpage.loaded(p)
-    if p.page.lost_job { jobpage.drop(mut p) }
-    let k = to.to_u64()
-    let (x, z, yaw) = (p.places.all[k].bx, p.places.all[k].bz, p.places.all[k].yaw)
-    let name = p.w.land.sites[k].name.clone()
-    travel(mut p, x, z, yaw, name, if home { DROP } else { SPAWN }, to)
+    let .Some(t) = p.spawns.go(p.w.land, mut p.jobs, mut p.sim, bits(p.set.found)) else { return }
+    p.page.lost_job = t.lost
+    let name = p.w.land.sites[t.site].name.clone()
+    travel(mut p, t.x, t.z, t.yaw, name, if t.garage { DROP } else { SPAWN }, t.site.to_i32())
 }
 
 // ---------------------------------------------------------------- one picture
@@ -307,7 +234,8 @@ pub fn frame(mut p: play.Play, dt: f32, left: u64) -> bool {
         travelling(mut p, left)
         return false }
     if p.state == play.DRIVE { p.frame(dt, left)
-        driving(mut p, dt) } else {
+        driving(mut p, dt)
+        if p.ask >= 0 { opened(mut p) } } else {
         p.time += dt
         p.tick += 1
         let at = p.sim.cars[0].p
@@ -318,29 +246,25 @@ pub fn frame(mut p: play.Play, dt: f32, left: u64) -> bool {
         if p.page.sure >= 0 { p.page.sure_t -= dt
             if p.page.sure_t < 0.0 { p.page.sure = -1 } }
         if p.state != MAP { p.scene(dt) } }
-    if p.state != MAP { weather(mut p, dt) }
     p.state != MAP && p.state != play.TRAVEL
 }
+/// A button on the driving screen asked for a page.
+fn opened(mut p: play.Play) { let to = p.ask
+    p.ask = -1
+    if to == MENU { menu.open(mut p, play.DRIVE)
+        save(mut p) } else if to == MAP { open_map(mut p) } else if to == JOBS { jobpage.open(mut p) } }
 /// What the pages look after on the road: places found, the pump, the small map, and a save now and then.
 fn driving(mut p: play.Play, dt: f32) {
     let at = p.sim.cars[0].p
     let sp = p.sim.cars[0].speed().abs()
     let heavy = p.sim.cars[0].trailer >= 0
     p.map.way.heavy = heavy
-    jobpage.trail(mut p, at[0], at[2], sp, dt)
+    p.map.update(mut p.jobs.route, at[0], at[2], sp, dt)
     if p.map.say.len() > 0 { let s = std.mem.take(mut p.map.say)
         p.say(s, 4.0) }
     if p.map.stale { p.map.stale = false
         save(mut p) }
-    for i in 0..std.num.min(64, p.w.land.sites.len()) {
-        if (p.set.found >> i) & 1 != 0 { continue }
-        let (dx, dz) = (at[0] - p.w.land.sites[i].x, at[2] - p.w.land.sites[i].z)
-        if dx * dx + dz * dz >= 900.0 { continue }
-        p.set.found |= 1 << i
-        if p.msg_t <= 0.0 { let name = p.w.land.sites[i].name.clone()
-            p.say("$name found. ${found(p)} of ${p.w.land.sites.len()}.", 5.0) }
-        save(mut p)
-    }
+    if p.set.stale { save(mut p) }
     if sp < 1.0 { let n = p.places.near(mut p.w, at[0], at[2])
         if n >= 0 { let k = n.to_u64()
             let c = p.sim.cars[0]
@@ -352,9 +276,7 @@ fn driving(mut p: play.Play, dt: f32) {
     if p.page.since > 20.0 { p.page.since = 0.0
         save(mut p) }
 }
-fn found(p: play.Play) -> i32 { let n: i32 = 0
-    for i in 0..p.w.land.sites.len() { if i < 64 && (p.set.found >> i) & 1 != 0 { n += 1 } }
-    n }
+fn found(p: play.Play) -> i32 { p.set.found.popcount().to_i32() }
 /// The camera goes slowly round the car.
 fn garage(mut p: play.Play, dt: f32) {
     p.page.turn += dt * 0.10
@@ -377,9 +299,9 @@ fn garage(mut p: play.Play, dt: f32) {
 // ---------------------------------------------------------------- drawing
 
 /// The page over the picture. w: pixels across.
-pub fn draw(p: play.Play, mut u: ui.Ui) needs { gl.Gl } {
+pub fn draw(mut p: play.Play, mut u: ui.Ui) needs { gl.Gl } {
     if p.state == GARAGE { garage_ui(p, mut u) } else if p.state == SHOP { shop_ui(p, mut u) }
-    else if p.state == JOBS || p.state == MISSIONS { jobpage.draw(p, mut u) } else if p.state == MAP { map_ui(p, mut u) }
+    else if p.state == JOBS || p.state == MISSIONS { jobpage.draw(mut p, mut u) } else if p.state == MAP { map_ui(p, mut u) }
     else if p.state == MENU { menu.draw(p, mut u) } else if p.state == FEEL { feelpage.draw(p, mut u) }
 }
 /// The loading bar.
@@ -406,16 +328,6 @@ pub fn wrap(mut u: ui.Ui, s: str, x: f32, y0: f32, size: f32, wide: f32, step: f
 }
 /// 870 m, 3.2 km
 pub fn dist(d: f32) -> str { if d < 1000.0 { "${std.f32.floor(d / 10.0 + 0.5).to_i32_sat() * 10} m" } else { "${shop.one(d / 1000.0)} km" } }
-/// A message under the top of the page.
-fn message(p: play.Play, mut u: ui.Ui, y: f32, dark: f32) needs { gl.Gl } {
-    if p.msg_t <= 0.0 || p.msg.len() == 0 { return }
-    let a = std.f32.min(1.0, p.msg_t * 2.0)
-    let sz = fit(u, p.msg, 28.0, u.w - 120.0)
-    let tw = u.width(p.msg, sz) + 48.0
-    let m = u.w / 2.0
-    u.panel(m - tw / 2.0, y, tw, 50.0, 24.0, ui.INK, dark * a)
-    u.text(p.msg, m, y + 10.0 + (28.0 - sz) / 2.0, sz, 0, ui.WHITE, a)
-}
 /// A maker's badge in a square of size s; x, y is its top left corner.
 fn badge(mut u: ui.Ui, maker: i32, x: f32, y: f32, s: f32) needs { gl.Gl } {
     if maker < 0 { return }
@@ -473,8 +385,8 @@ fn garage_ui(p: play.Play, mut u: ui.Ui) needs { gl.Gl } {
     let car = p.set.car.to_u64()
     let mine = p.shop.owned(car)
     let home = p.w.land.sites[p.set.home.to_u64()].name
-    let done = jobpage.done(p)
-    let cash = jobpage.money(p)
+    let done = p.jobs.done
+    let cash = p.jobs.money()
     u.panel(l - 14.0, 14.0, 330.0, 92.0, 22.0, ui.INK, 0.46)
     u.text("JAINZ OFFROAD", l, 22.0, 40.0, -1, ui.WHITE, 1.0)
     u.text("$home   $cash   $done ${if done == 1 { "job" } else { "jobs" }} done", l, 68.0, 24.0, -1, ui.ICE, 0.9)
@@ -497,7 +409,7 @@ fn garage_ui(p: play.Play, mut u: ui.Ui) needs { gl.Gl } {
         u.rect(l + 110.0, y + 12.0, 200.0, 5.0, ui.WHITE, 0.18)
         u.rect(l + 110.0, y + 12.0, 200.0 * std.f32.min(1.0, match i { 0 => pk / 520.0, 1 => s.mass / 2500.0, _ => (s.droop + s.bump) / 0.32 }), 5.0, ui.AMBER, 1.0)
         u.text(match i { 0 => "${round(pk)} Nm", 1 => "${round(s.mass)} kg", _ => "${round((s.droop + s.bump) * 100.0)} cm" }, l + 404.0, y, 22.0, 1, ui.WHITE, 1.0) }
-    for i in 0..PAINT.len() { let (x, y, c) = (l + 24.0 + i.to_f32() * 36.0, 643.0, PAINT[i])
+    for i in 0..play.PAINTS.len() { let (x, y, c) = (l + 24.0 + i.to_f32() * 36.0, 643.0f32, play.PAINTS[i])
         u.icon("dot", x, y, 31.0, 31.0, root(c), 1.0)
         if c[3] > 0.0 { u.icon("dot", x + 9.0, y + (if c[3] > 1.0 { 1.0 } else { 7.0 }), 14.0, 9.0, ui.WHITE, if c[3] > 1.0 { 1.0 } else { 0.45 }) }
         if i.to_i32() == p.set.paints[car] { u.icon("ring", x - 5.0, y - 5.0, 41.0, 41.0, ui.AMBER, 1.0) } }
@@ -512,17 +424,17 @@ fn garage_ui(p: play.Play, mut u: ui.Ui) needs { gl.Gl } {
         let sure = p.page.sure == CAR
         u.panel(rr - 270.0, 600.0, 270.0, 86.0, 26.0, if can { ui.AMBER } else { ui.INK }, if can { 1.0 } else { 0.8 })
         if sure { u.panel(rr - 270.0, 548.0, 270.0, 42.0, 18.0, ui.INK, 0.7)
-            u.text("Buy for \$$c?", rr - 135.0, 555.0, 24.0, 0, ui.WHITE, 1.0) }
-        u.text(if sure { "Tap again" } else { "Buy \$$c" }, rr - 135.0, 618.0, 44.0, 0, if can { ui.INK } else { ui.WHITE }, 1.0)
+            u.text("Buy for $$$c?", rr - 135.0, 555.0, 24.0, 0, ui.WHITE, 1.0) }
+        u.text(if sure { "Tap again" } else { "Buy $$$c" }, rr - 135.0, 618.0, 44.0, 0, if can { ui.INK } else { ui.WHITE }, 1.0)
         if !can { u.panel(rr - 270.0, 548.0, 270.0, 42.0, 18.0, ui.INK, 0.6)
-            u.text("\$${c - p.jobs.cash} more to earn", rr - 135.0, 555.0, 24.0, 0, ui.ICE, 1.0) }
-        message(p, mut u, 126.0, 0.8)
+            u.text("$$${c - p.jobs.cash} more to earn", rr - 135.0, 555.0, 24.0, 0, ui.ICE, 1.0) }
+        p.message(mut u, 126.0, 0.8)
         return
     }
     u.panel(rr - 536.0, 600.0, 250.0, 86.0, 26.0, ui.INK, 0.72)
     u.text("Workshop", rr - 411.0, 610.0, 40.0, 0, ui.WHITE, 1.0)
     u.text("${p.shop.fitted(car)} of ${p.shop.most(car)} parts", rr - 411.0, 654.0, 22.0, 0, ui.ICE, 1.0)
-    message(p, mut u, 126.0, 0.8)
+    p.message(mut u, 126.0, 0.8)
     let can = can_resume(p)
     u.panel(rr - 270.0, 600.0, 270.0, 86.0, 26.0, ui.AMBER, 1.0)
     u.text(if can { "Continue" } else { "Drive" }, rr - 135.0, 616.0, 48.0, 0, ui.INK, 1.0)
@@ -552,7 +464,7 @@ fn shop_ui(p: play.Play, mut u: ui.Ui) needs { gl.Gl } {
     u.text("Workshop", l, 18.0, 60.0, -1, ui.WHITE, 1.0)
     badge(mut u, mk, l + 240.0, 24.0, 60.0)
     if p.msg_t > 0.0 && p.msg.len() > 0 { u.text(p.msg, l + 314.0, 40.0, fit(u, p.msg, 28.0, rr - 204.0 - l - 314.0), -1, ui.AMBER, std.f32.min(1.0, p.msg_t * 2.0)) }
-    else { u.text("${shop.full(p.shop.base[car])}   ${jobpage.money(p)}", l + 314.0, 40.0, 30.0, -1, ui.ICE, 1.0) }
+    else { u.text("${shop.full(p.shop.base[car])}   ${p.jobs.money()}", l + 314.0, 40.0, 30.0, -1, ui.ICE, 1.0) }
     u.panel(rr - 190.0, 18.0, 190.0, 70.0, 22.0, ui.AMBER, 1.0)
     u.text("Back", rr - 95.0, 32.0, 38.0, 0, ui.INK, 1.0)
     for i in 0..shop.N {
@@ -575,8 +487,8 @@ fn shop_ui(p: play.Play, mut u: ui.Ui) needs { gl.Gl } {
         if full { u.text("Fitted", bx + 87.0, y + 52.0, 34.0, 0, ui.GREEN, 1.0)
             continue }
         u.panel(bx, y + 24.0, 174.0, 94.0, 22.0, if sure { ui.AMBER } else { ui.WHITE }, if sure { 1.0 } else if rich { 0.16 } else { 0.06 })
-        u.text(if sure { "Tap again" } else { "Buy \$$c" }, bx + 87.0, y + (if sure { 36.0 } else { 51.0 }), if sure { 28.0 } else { 36.0 }, 0, if sure { ui.INK } else { ui.WHITE }, if sure || rich { 1.0 } else { 0.5 })
-        if sure { u.text("\$$c", bx + 87.0, y + 70.0, 32.0, 0, ui.INK, 1.0) }
+        u.text(if sure { "Tap again" } else { "Buy $$$c" }, bx + 87.0, y + (if sure { 36.0 } else { 51.0 }), if sure { 28.0 } else { 36.0 }, 0, if sure { ui.INK } else { ui.WHITE }, if sure || rich { 1.0 } else { 0.5 })
+        if sure { u.text("$$$c", bx + 87.0, y + 70.0, 32.0, 0, ui.INK, 1.0) }
     }
     let (x, y) = (shop_x(p, 7), shop_y(7))
     u.text("${p.shop.fitted(car)} of ${p.shop.most(car)} parts fitted", x + 22.0, y + 8.0, 30.0, -1, ui.WHITE, 1.0)
@@ -587,7 +499,7 @@ fn shop_ui(p: play.Play, mut u: ui.Ui) needs { gl.Gl } {
 fn pay(mut p: play.Play, what: i32, cost: i32) -> bool {
     if !p.jobs.can(cost) { p.page.sure = -1
         let cash = p.jobs.cash
-        p.say("You have \$$cash. This costs \$$cost, so earn \$${cost - cash} more.", 4.0)
+        p.say("You have $$$cash. This costs $$$cost, so earn $$${cost - cash} more.", 4.0)
         return false }
     if p.page.sure != what { p.page.sure = what
         p.page.sure_t = 5.0
@@ -619,7 +531,8 @@ fn map_ui(p: play.Play, mut u: ui.Ui) needs { gl.Gl } {
         while j + 8 < r.len() { if !ruts || j % 24 < 12 { u.line(x0 + r[j] * k, y0 + r[j + 1] * k, x0 + r[j + 6] * k, y0 + r[j + 7] * k, wide, ROAD[kd.to_u64()], 0.95) }
             j += 6 } }
     // the ways
-    if jobpage.target(p) is .Some(to) {
+    if p.jobs.has && p.jobs.route.on {
+        let to: [f32; 2] = [p.jobs.route.tx, p.jobs.route.tz]
         for s in 0..2 { let j: u64 = 0
             while j + 3 < page.way.len() { u.line(x0 + page.way[j] * k, y0 + page.way[j + 1] * k, x0 + page.way[j + 2] * k, y0 + page.way[j + 3] * k, if s == 0 { 8.0 } else { 5.0 }, if s == 0 { ui.INK } else { ui.AMBER }, 1.0)
                 j += 2 } }
@@ -636,7 +549,7 @@ fn map_ui(p: play.Play, mut u: ui.Ui) needs { gl.Gl } {
         let f = (p.set.found >> i) & 1 != 0
         let (x, y) = (x0 + q.x * k, y0 + q.z * k)
         let n = i.to_i32()
-        if page.spot == n || page.asking && may(p, n) { u.icon("ring", x - 19.0, y - 19.0, 38.0, 38.0, if page.spot == n { ui.AMBER } else { ui.GREEN }, 1.0) }
+        if p.spawns.pick == n || p.spawns.asking && may(p, n) { u.icon("ring", x - 19.0, y - 19.0, 38.0, 38.0, if p.spawns.pick == n { ui.AMBER } else { ui.GREEN }, 1.0) }
         if q.kind == 1 { u.panel(x - 11.0, y - 11.0, 22.0, 22.0, 6.0, ui.INK, 1.0)
             u.icon("fuel", x - 9.0, y - 9.0, 18.0, 18.0, if f { ui.GREEN } else { ui.AMBER }, 1.0) }
         else { u.icon("dot", x - 8.0, y - 8.0, 16.0, 16.0, ui.INK, 1.0)
@@ -652,7 +565,7 @@ fn map_ui(p: play.Play, mut u: ui.Ui) needs { gl.Gl } {
     if p.map.waypoint() { map.mark(mut u, x0 + p.map.x() * k, y0 + p.map.z() * k, 1.2) }
     let tx = x0 + SIDE + 34.0
     let room = p.r - tx
-    if jobpage.busy(p) { let (t, w) = (jobpage.title(p), "${jobpage.head(p)}  ${dist(jobpage.left(p))}")
+    if p.jobs.has { let (t, w) = (p.jobs.job.title.clone(), "${p.jobs.head(p.w.land)}  ${dist(p.jobs.left)}")
         u.text(t, tx, 32.0, fit(u, t, 30.0, room), -1, ui.WHITE, 1.0)
         u.text(w, tx, 68.0, fit(u, w, 23.0, room), -1, ui.AMBER, 1.0) } else { u.text("No job yet", tx, 32.0, 34.0, -1, ui.WHITE, 1.0) }
     map.mark(mut u, tx + 14.0, 128.0, 1.0)
@@ -667,16 +580,16 @@ fn map_ui(p: play.Play, mut u: ui.Ui) needs { gl.Gl } {
     u.text("Garage, fuel and repair", tx + 58.0, 338.0, 24.0, -1, ui.WHITE, 0.9)
     let many = "${found(p)} of $sites places found"
     u.text(many, tx, 384.0, 24.0, -1, ui.ICE, 0.9)
-    if page.asking { u.panel(tx - 8.0, 20.0, p.r - tx + 8.0, 480.0, 20.0, ui.INK, 1.0)
-        u.text(if page.from_home { "Start at" } else { "Respawn at" }, tx, 32.0, 44.0, -1, ui.WHITE, 1.0)
+    if p.spawns.asking { u.panel(tx - 8.0, 20.0, p.r - tx + 8.0, 480.0, 20.0, ui.INK, 1.0)
+        u.text(if p.spawns.home { "Start at" } else { "Respawn at" }, tx, 32.0, 44.0, -1, ui.WHITE, 1.0)
         let _ = wrap(mut u, "Tap a place with a green ring. These are the garages, one place in every region, and every place you have found.", tx, 96.0, 24.0, room - 6.0, 27.0, ui.ICE, 1.0)
-        if jobpage.loaded(p) { let _ = wrap(mut u, "Your job would be given up, because its load stays behind.", tx, 232.0, 24.0, room - 6.0, 27.0, ui.AMBER, 1.0) }
+        if (p.jobs.has && p.jobs.stage > 0) { let _ = wrap(mut u, "Your job would be given up, because its load stays behind.", tx, 232.0, 24.0, room - 6.0, 27.0, ui.AMBER, 1.0) }
         u.text(many, tx, 318.0, 24.0, -1, ui.ICE, 0.9) }
-    if page.spot >= 0 { let nm = p.w.land.sites[page.spot.to_u64()].name
+    if p.spawns.pick >= 0 { let nm = p.w.land.sites[p.spawns.pick.to_u64()].name
         u.panel(tx, 420.0, 270.0, 80.0, 24.0, ui.GREEN, 1.0)
         u.text("Start here", tx + 135.0, 428.0, 36.0, 0, ui.INK, 1.0)
         u.text(nm, tx + 135.0, 468.0, fit(u, nm, 22.0, 250.0), 0, ui.INK, 1.0) }
-    if p.map.waypoint() && !page.asking { u.panel(tx, 512.0, 270.0, 76.0, 24.0, ui.INK, 1.0)
+    if p.map.waypoint() && !p.spawns.asking { u.panel(tx, 512.0, 270.0, 76.0, 24.0, ui.INK, 1.0)
         u.panel(tx + 2.0, 514.0, 266.0, 72.0, 22.0, ui.WHITE, 0.16)
         u.text("Clear waypoint", tx + 135.0, 532.0, 32.0, 0, ui.WHITE, 1.0) }
     u.panel(tx, 606.0, 270.0, 80.0, 24.0, ui.AMBER, 1.0)
@@ -687,13 +600,13 @@ fn map_tap(mut p: play.Play, u: ui.Ui, x: f32, y: f32) {
     let (x0, y0) = (p.l + 60.0, DOWN)
     let k = SIDE / land.SIZE
     let tx = x0 + SIDE + 34.0
-    if p.page.hit(x, y, tx - 8.0, 598.0, 286.0, 104.0) { p.state = if p.page.asking && p.page.from_home { GARAGE } else { play.DRIVE }
+    if p.page.hit(x, y, tx - 8.0, 598.0, 286.0, 104.0) { p.state = if p.spawns.asking && p.spawns.home { GARAGE } else { play.DRIVE }
         close(mut p)
         p.calm()
         return }
-    if p.page.spot >= 0 && p.page.hit(x, y, tx - 8.0, 414.0, 286.0, 90.0) { go(mut p)
+    if p.spawns.pick >= 0 && p.page.hit(x, y, tx - 8.0, 414.0, 286.0, 90.0) { go(mut p)
         return }
-    if p.map.waypoint() && !p.page.asking && p.page.hit(x, y, tx - 8.0, 504.0, 286.0, 90.0) { p.map.clear()
+    if p.map.waypoint() && !p.spawns.asking && p.page.hit(x, y, tx - 8.0, 504.0, 286.0, 90.0) { p.map.clear()
         p.map.stale = false
         save(mut p)
         return }
@@ -708,8 +621,8 @@ fn map_tap(mut p: play.Play, u: ui.Ui, x: f32, y: f32) {
         if d < sd { sd = d
             st = i.to_i32() } }
     if st < 0 { st = lb }
-    p.page.spot = if may(p, st) { st } else { -1 }
-    if p.page.asking { return }
+    p.spawns.pick = if may(p, st) { st } else { -1 }
+    if p.spawns.asking { return }
     let heavy = p.sim.cars[0].trailer >= 0
     let at = p.sim.cars[0].p
     p.map.tap(p.w.land, (x - x0) / k, (y - y0) / k, k, lb, heavy)
@@ -719,7 +632,9 @@ fn map_tap(mut p: play.Play, u: ui.Ui, x: f32, y: f32) {
 }
 pub fn open_map(mut p: play.Play) { close(mut p)
     p.state = MAP
-    jobpage.way(mut p)
+    p.page.way.clear()
+    let at = p.sim.cars[0].p
+    if p.jobs.has && p.jobs.route.on { p.jobs.route.trail(at[0], at[2], 3, mut p.page.way) }
     p.calm() }
 
 // ---------------------------------------------------------------- fingers
@@ -761,7 +676,7 @@ fn garage_tap(mut p: play.Play, i: u64, x: f32, y: f32) {
         p.page.way.clear()
         ask(mut p, true)
         return }
-    for k in 0..PAINT.len() { if p.page.hit(x, y, l + 23.0 + k.to_f32() * 36.0, 624.0, 36.0, 66.0) { p.set.paints[car] = k.to_i32()
+    for k in 0..play.PAINTS.len() { if p.page.hit(x, y, l + 23.0 + k.to_f32() * 36.0, 624.0, 36.0, 66.0) { p.set.paints[car] = k.to_i32()
         save(mut p)
         return } }
     if p.page.hit(x, y, l, 306.0, 330.0, 60.0) { p.page.wants |= KEYBOARD
@@ -813,7 +728,6 @@ pub fn menu_side(mut p: play.Play, i: i32) {
     if i == 0 { p.state = p.page.back
         p.calm() }
     else if i == 1 { p.recover()
-        jobpage.regroup(mut p)
         p.state = play.DRIVE }
     else if i == 2 { open_map(mut p)
         ask(mut p, false) }
@@ -833,7 +747,7 @@ pub fn back(mut p: play.Play) {
     let s = p.state
     if s == play.DRIVE { menu.open(mut p, play.DRIVE)
         save(mut p) }
-    else if s == MAP && p.page.asking && p.page.from_home { close(mut p)
+    else if s == MAP && p.spawns.asking && p.spawns.home { close(mut p)
         p.state = GARAGE }
     else if s == MAP || s == JOBS || s == MISSIONS { close(mut p)
         p.state = play.DRIVE }

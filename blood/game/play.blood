@@ -261,6 +261,13 @@ priv fn ms(a: u64, b: u64) -> f32 { (b - a).to_f32() / 1000000.0 }
 
 pub struct Play {
     pub places: places.Places
+    pub jobs: jobs.Jobs
+    pub shop: shop.Shop
+    pub spawns: spawns.Spawns
+    /// the small map and the waypoint; the pages and what they remember
+    pub map: map.Map
+    pub page: pages.Pages
+    pub feel: feel.Feel
     pub w: world.World, pub sim: sim.Sim, pub sc: view.Scene, pub pace: Pace, pub state: i32
     smooth: Smooth, acc: f32, tick: u64, time: f32
     /// where the car goes, and which of GO is next
@@ -302,11 +309,20 @@ pub fn Play.new(move w: world.World) -> Play {
     let cam = view.Camera { at: [0.0, 100.0, 0.0], dir: [0.0, 0.0, 1.0], up: [0.0, 1.0, 0.0], fov: 52.0 }
     let sc = view.Scene { cam, env: env.dusk(), time: 0.0, dt: 0.0, speed: 0.0, looks: [], own: 0 }
     let here = places.Places.new(mut w)
+    let work = jobs.Jobs.new(w.land, here)
+    let small = map.Map.new(w.land)
+    let begin = spawns.Spawns.new(w.land)
     let p = Play { places: here
+        jobs: work
+        shop: shop.Shop.new()
+        spawns: begin
+        map: small
+        page: pages.Pages {}
+        feel: feel.Feel {}
         w, sim: sim.Sim { cars: [veh.Vehicle.new(spec.own())] }, sc, pace: Pace {}, state: TRAVEL, smooth: Smooth { one: [] }, acc: 0.0, tick: 0, time: 0.0
         to: [0.0, 0.0, 0.0], stay: false, next: 0, most: 1
         set: save.Settings.new()
-        ask: -1, compare: true
+        ask: -1, compare: false
         air: particles.Air.new()
         wheels: wheels.Show {}
         slopes: slopes.Hints.new()
@@ -527,6 +543,10 @@ priv fn Play.tap(mut p: Play, i: u64, x: f32, y: f32, page: f32) {
     let t = p.sim.cars[0].trailer
     if t >= 0 && inside(x, y, bx(page, 4) - 5.0, BY - 6.0, BS + 11.0, BS + 20.0) { p.unhitch()
         return }
+    if !p.sim.cars[0].winch_on && inside(x, y, page / 2.0 - 156.0, 494.0, 312.0, 108.0) && p.jobs.action(p.w.land, p.sim) != jobs.NOTHING { p.act()
+        return }
+    if inside(x, y, l + 4.0, map.TOP - 6.0, map.SIZE + 12.0, map.SIZE + 12.0) { p.open(MAP)
+        return }
     if p.sim.cars[0].winch_on { let b = page / 2.0 - 150.0
         if inside(x, y, b, 494.0, 200.0, 108.0) { p.own[i] = C_PULL
             p.pull = true
@@ -617,8 +637,9 @@ pub fn Play.recover(mut p: Play) {
     p.sim.cars[0].damage = std.f32.min(0.85, d)
     p.cam_init = false
     p.smooth.one.clear()
-    p.calm()
+    p.jobs.regroup(mut p.w, mut p.sim)
     p.say("Back on its wheels", 2.0)
+    p.calm()
 }
 
 // ---------------------------------------------------------------- one picture
@@ -688,6 +709,7 @@ priv fn Play.drive(mut p: Play, dt: f32) {
     for i in 0..p.sim.cars.len() { let q = p.sim.cars[i].p
         if i == 0 || std.f32.hypot(q[0] - at[0], q[2] - at[2]) < 60.0 { p.air.wheels(p.w, p.sim.cars[i], dt) } }
     p.air.step(p.w, dt)
+    p.work(dt)
     let sp = p.sim.cars[0].speed().abs()
     let work: f32 = 0.0
     let sn: f32 = 0.0
@@ -713,6 +735,22 @@ priv fn Play.drive(mut p: Play, dt: f32) {
     p.smooth.show(mut p.sim.cars, p.acc / veh.DT)
     p.chase(dt)
 }
+/// The job goes on: what it wants to say, and a save when it changes.
+priv fn Play.work(mut p: Play, dt: f32) {
+    let (had, tx) = (p.jobs.has, p.jobs.route.tx)
+    p.jobs.update(mut p.w, mut p.sim, dt)
+    p.tell_job()
+    if had != p.jobs.has || tx != p.jobs.route.tx { p.set.stale = true }
+}
+/// Passes on what the job says.
+pub fn Play.tell_job(mut p: Play) { if p.jobs.say.len() == 0 { return }
+    let s = std.mem.take(mut p.jobs.say)
+    let t = p.jobs.say_t
+    p.say(s, t) }
+/// The big button: load, hitch, unload.
+pub fn Play.act(mut p: Play) { p.jobs.act(p.w, mut p.sim)
+    p.tell_job()
+    p.set.stale = true }
 /// Has the car come to a place for the first time?
 priv fn Play.search(mut p: Play) {
     let at = p.sim.cars[0].p
@@ -807,7 +845,7 @@ priv fn Play.chase(mut p: Play, dt: f32) {
     p.sc.cam = cam
 }
 /// What the picture has to know.
-priv fn Play.scene(mut p: Play, dt: f32) {
+pub fn Play.scene(mut p: Play, dt: f32) {
     p.weather(dt)
     let c = p.sc.cam.at
     let here = std.f32.min(1.0, p.w.land.plane(land.P_SNOW, c[0], c[2]) * 4.0)
@@ -832,10 +870,11 @@ priv fn Play.scene(mut p: Play, dt: f32) {
 priv fn Play.look(p: Play, i: u64) -> view.Look {
     let v = p.sim.cars[i]
     let m = m4.Mat { m: [v.m[0], v.m[1], v.m[2], 0.0, v.m[3], v.m[4], v.m[5], 0.0, v.m[6], v.m[7], v.m[8], 0.0, v.p[0], v.p[1], v.p[2], 1.0] }
-    if i == 0 { return view.Look { car: 0, m, paint: PAINTS[p.set.paints[p.set.car.to_u64()].to_u64()], mud: p.mud_on, snow: p.snow_on, wet: p.wet_on, lamps: p.lamps && v.fuel > 0.0, bar: p.bar, brake: p.brk > 0.05, rev: v.gear_mode < 0 } }
+    if i == 0 { return view.Look { car: 0, m, paint: PAINTS[p.set.paints[p.set.car.to_u64()].to_u64()], mud: p.mud_on, snow: p.snow_on, wet: p.wet_on, lamps: p.lamps && (v.fuel > 0.0 || p.state != DRIVE), bar: p.bar, brake: p.brk > 0.05, rev: v.gear_mode < 0, load: cars.load(p.jobs.load_on), load_at: [0.0, p.jobs.load_y, p.jobs.load_z] } }
     let tr = v.passive_trailer()
+    let load = if i.to_i32() == p.jobs.trailer && v.cargo > 0.0 { cars.load(p.jobs.load_on_trailer) } else { -1 }
     let (sn, md) = (world.at(p.w.snow, v.p[0], v.p[2]), world.at(p.w.mud, v.p[0], v.p[2]))
-    view.Look { car: i.to_i32(), m, paint: if tr { TRAILER } else { PAINTS[1 + (hash(v.s.id) + p.set.done).abs().to_u64() % 5] }, mud: std.f32.max(p.mud_on * 0.7, 0.15 + 0.5 * md), snow: if tr { p.snow_on * 0.8 } else { std.f32.min(0.6, sn) }, lamps: !tr, brake: v.brake > 0.1, rev: v.gear_mode < 0 }
+    view.Look { car: i.to_i32(), m, paint: if tr { TRAILER } else { PAINTS[1 + (hash(v.s.id) + p.jobs.done).abs().to_u64() % 5] }, mud: std.f32.max(p.mud_on * 0.7, 0.15 + 0.5 * md), snow: if tr { p.snow_on * 0.8 } else { std.f32.min(0.6, sn) }, lamps: !tr, brake: v.brake > 0.1, rev: v.gear_mode < 0, load, load_at: [v.cargo_x, missions.deck(v.s), -0.15] }
 }
 /// A name as a number, the way Java does it, so other people's cars keep their colours.
 @overflow(wrap) priv fn hash(s: str) -> i32 { let h: i32 = 0
@@ -899,14 +938,15 @@ pub fn Play.hud(mut p: Play, mut u: ui.Ui, draws: i32, tris: i32, w: i32, h: i32
     u.rect(l + 121.0, 122.0, 47.0, 5.0, ui.WHITE, 0.18)
     u.rect(l + 121.0, 122.0, 47.0 * (1.0 - v.damage), 5.0, if v.damage > 0.5 { ui.RED } else { ui.GREEN }, 1.0)
     p.wheels.draw(mut u, l + 190.0, 12.0)
-    p.nearest(mut u)
+    p.map.draw(mut u, p.w.land, p.sim.cars[0].p, p.sim.cars[0].yaw(), l + 10.0, [p.jobs.route.tx, p.jobs.route.tz])
+    let both = p.goals(mut u)
     if p.compare { p.show_compare(mut u, draws, tris, w, h) }
     // top right
     u.chip("menu", "", rr - 64.0, 20.0, 64.0, 64.0, false, ui.AMBER)
     u.chip("map", "", rr - 138.0, 20.0, 64.0, 64.0, false, ui.AMBER)
     u.chip("cam", "", rr - 212.0, 20.0, 64.0, 64.0, false, ui.AMBER)
     u.chip("light", "", rr - 286.0, 20.0, 64.0, 64.0, p.lamps, if p.bar && p.lamps { ui.WHITE } else { ui.AMBER })
-    u.chip("", "JOBS", rr - 384.0, 20.0, 88.0, 64.0, false, ui.AMBER)
+    u.chip("", "JOBS", rr - 384.0, 20.0, 88.0, 64.0, p.jobs.has, ui.AMBER)
     // steering
     if p.set.steer == 0 { p.wheel_ui(mut u, l + 138.0) }
     else if p.set.steer == 1 { u.chip("left", "", l, 560.0, 118.0, 124.0, p.held(C_LEFT), ui.AMBER)
@@ -926,7 +966,11 @@ pub fn Play.hud(mut p: Play, mut u: ui.Ui, draws: i32, tris: i32, w: i32, h: i32
     u.chip("hand", "PARK", bx(page, 3), BY, BS, BS, p.hand, ui.RED)
     if v.trailer >= 0 { u.chip("recover", "TRAILER", bx(page, 4), BY, BS, BS, true, ui.AMBER) }
     if v.winch_on { p.rope_ui(mut u, v.rope_f / v.s.winch_n) }
-    p.message(mut u, 82.0, 0.62)
+    else { let a = p.jobs.action(p.w.land, p.sim)
+        if a != jobs.NOTHING { u.panel(page / 2.0 - 150.0, 502.0, 300.0, 92.0, 26.0, ui.AMBER, 1.0)
+            u.text(jobs.button(a), page / 2.0, 522.0, 46.0, 0, ui.INK, 1.0) } }
+    jobpage.hud(p, mut u)
+    p.message(mut u, if both { 112.0 } else { 82.0 }, 0.62)
     if p.set.fps { p.line.clear()
         std.text.push_i64(mut p.line, whole(p.pace.fps).to_i64())
         p.line.push(" fps  ")
@@ -1007,6 +1051,24 @@ pub fn Play.heading(mut p: Play, mut u: ui.Ui, name: str, gx: f32, gz: f32, far:
     u.panel(tx, y, tw, 40.0, 20.0, ui.INK, 0.5)
     u.spun("arrow", tx + 24.0, y + 20.0, 20.0, 24.0, c - a, col, 1.0)
     u.text(p.line, tx + 44.0, y + 7.0, 24.0, -1, ui.WHITE, 1.0)
+}
+/// Where to go: the job, the waypoint, or both below each other.
+priv fn Play.goals(mut p: Play, mut u: ui.Ui) -> bool needs { gl.Gl } {
+    let way = p.map.waypoint()
+    let (wx, wz, wl) = (p.map.gx, p.map.gz, p.map.left)
+    if p.jobs.has {
+        let key = p.jobs.stage * 4 + (if p.jobs.big.fallen { 2 } else { 0 }) + p.jobs.job.pay * 16
+        if key != p.page.head_key { p.page.head_key = key
+            p.page.head = p.jobs.head(p.w.land) }
+        let t = std.mem.take(mut p.page.head)
+        let (gx, gz, left) = (p.jobs.gx, p.jobs.gz, p.jobs.left)
+        p.heading(mut u, t, gx, gz, left, 20.0, ui.AMBER)
+        p.page.head = move t }
+    else if !way { p.nearest(mut u) }
+    if way { let t = std.mem.take(mut p.map.name)
+        p.heading(mut u, t, wx, wz, wl, if p.jobs.has { 64.0 } else { 20.0 }, map.PINK)
+        p.map.name = move t }
+    p.jobs.has && way
 }
 /// With nothing to do, the nearest place that wasn't found yet is the way to go.
 priv fn Play.nearest(mut p: Play, mut u: ui.Ui) needs { gl.Gl } {
