@@ -1,0 +1,197 @@
+/// Four wheels seen from above, beside the speed: which ones are driven, which hold and which let go. Only reads the vehicle.
+namespace wheels
+
+pub const GRIP: i32 = 0
+pub const SLIP: i32 = 1
+pub const SPIN: i32 = 2
+pub const LOCK: i32 = 3
+pub const AIR: i32 = 4
+pub const NAME: [str; 5] = ["grips", "slips", "spins", "locked", "off the ground"]
+const DRIVE: [str; 3] = ["2H", "4H", "4L"]
+pub const WIDE: f32 = 132.0
+pub const HIGH: f32 = 132.0
+const TW: f32 = 26.0
+const TH: f32 = 46.0
+const HALF: f32 = 44.0
+const AXLE: f32 = 33.0
+const HOLD: f32 = 0.07
+const FADE: f32 = 0.15
+const GAP: f32 = 12.0
+const REST: [f32; 3] = [0.60, 0.68, 0.76]
+
+pub struct Show {
+    pub on: bool = true
+    /// what each wheel shows now: front left, front right, rear left, rear right
+    pub state: [i32; 4] = [0; 4]
+    /// how often a wheel has changed since the start, for the test
+    pub changes: i32 = 0
+    next: [i32; 4] = [0; 4], wait: [f32; 4] = [0.0; 4], turn: [f32; 4] = [0.0; 4], along: [f32; 4] = [0.0; 4], side: [f32; 4] = [0.0; 4], press: [f32; 4] = [0.0; 4], roll: [f32; 4] = [0.0; 4]
+    part: [[f32; 5]; 4] = [[0.0; 5]; 4], front: f32 = 0.0, lock: f32 = 0.0, front_lock: f32 = 0.0, angle: f32 = 0.0, time: f32 = 0.0, seen: bool = false, drive: i32 = 0
+}
+/// The player sits in another car: the next picture starts afresh.
+pub fn Show.fresh(mut s: Show) { s.seen = false }
+
+priv fn lim(d: f32, most: f32) -> f32 { std.f32.max(-most, std.f32.min(most, d)) }
+/// follows at once when it calms down, by q when it grows
+priv fn near(a: f32, to: f32, k: f32, q: f32) -> f32 { a + (to - a) * (if to.abs() < a.abs() { k } else { q }) }
+priv fn one(b: bool) -> f32 { if b { 1.0 } else { 0.0 } }
+
+pub fn Show.update(mut s: Show, v: veh.Vehicle, dt: f32) {
+    let fresh = !s.seen
+    s.seen = true
+    s.drive = v.drive
+    s.time += dt
+    if s.time > 100.0 { s.time -= 100.0 }
+    let k = if fresh { 1.0 } else { std.f32.min(1.0, dt / 0.05) }
+    let f = if fresh { 1.0 } else { std.f32.min(1.0, dt / FADE) }
+    let four = v.drive != veh.H2
+    s.front += lim(one(four) - s.front, f)
+    s.lock += lim(one(v.lockers) - s.lock, f)
+    s.front_lock += lim(one(v.lockers && four) - s.front_lock, f)
+    s.angle += (std.f32.clamp(-v.steer * 0.7, -0.40, 0.40) - s.angle) * k
+    for i in 0u64..4 {
+        // what it carries at rest on the flat
+        let still = v.s.mass * 9.81 * (if i < 2 { -v.s.z_rear() } else { v.s.z_front }) / v.s.wheelbase / 2.0
+        let t = v.spin[i] * v.s.r
+        // a standing car that rocks on its tyres does not slide
+        let q = if fresh || t.abs() > 0.3 || v.slip[i].abs() + v.lat_slip[i].abs() > 1.5 { k } else { std.f32.min(1.0, dt / 0.4) }
+        s.turn[i] += (t - s.turn[i]) * k
+        s.along[i] = near(s.along[i], v.slip[i], k, q)
+        s.side[i] = near(s.side[i], v.lat_slip[i], k, q)
+        s.press[i] += (std.f32.min(2.0, v.load[i] / still) - s.press[i]) * k
+        let j = judge(s.state[i], s.turn[i], s.along[i], s.side[i].abs(), s.press[i])
+        if fresh { s.state[i] = j
+            s.next[i] = j }
+        else if j == s.state[i] { s.next[i] = j
+            s.wait[i] = 0.0 }
+        else {
+            if j != s.next[i] { s.next[i] = j
+                s.wait[i] = 0.0 }
+            s.wait[i] += dt
+            if s.wait[i] >= HOLD { s.state[i] = j
+                s.wait[i] = 0.0
+                s.changes += 1 }
+        }
+        for n in 0u64..5 { s.part[i][n] += lim(one(s.state[i] == n.to_i32()) - s.part[i][n], f) }
+        let go: f32 = if s.state[i] == SPIN { 85.0 } else if s.state[i] == SLIP { 26.0 } else { 0.0 }
+        s.roll[i] += (if s.along[i] < 0.0 { -go } else { go }) * dt
+        s.roll[i] -= GAP * std.f32.floor(s.roll[i] / GAP)
+    }
+}
+/// w: speed of the tread, slip: how much faster than the ground it runs, side: speed sideways, all m/s; n: load against rest.
+/// A state is left later than it is entered, so nothing flickers.
+priv fn judge(was: i32, w: f32, slip: f32, side: f32, n: f32) -> i32 {
+    if n < (if was == AIR { 0.09 } else { 0.03 }) { return AIR }
+    let ground = (w - slip).abs()
+    let tread = w.abs()
+    let s = slip.abs()
+    if (if was == LOCK { ground > 0.4 && tread < 0.30 * ground } else { ground > 0.9 && tread < 0.12 * ground }) { return LOCK }
+    if tread > ground && s > (if was == SPIN { 0.8 + 0.06 * ground } else { 1.4 + 0.10 * ground }) { return SPIN }
+    if (if was != GRIP && was != AIR { s > 0.28 + 0.04 * ground || side > 0.28 + 0.06 * ground } else { s > 0.50 + 0.06 * ground || side > 0.50 + 0.10 * ground }) { return SLIP }
+    GRIP
+}
+
+// ---------------------------------------------------------------- the picture
+
+pub fn Show.draw(s: Show, mut u: ui.Ui, x: f32, y: f32) needs { gl.Gl } {
+    if !s.on || !s.seen { return }
+    u.panel(x, y, WIDE, HIGH, 22.0, ui.INK, 0.55)
+    let m = x + WIDE / 2.0
+    let c = y + HIGH / 2.0
+    let a = c - AXLE
+    let b = c + AXLE
+    // axles and shafts: thick and bright where the engine drives, thin and faint where not
+    rod(mut u, m - HALF, a, m + HALF, a, s.front)
+    rod(mut u, m, a, m, c, s.front)
+    rod(mut u, m - HALF, b, m + HALF, b, 1.0)
+    rod(mut u, m, c, m, b, 1.0)
+    diff(mut u, m, a, s.front, s.front_lock)
+    diff(mut u, m, b, 1.0, s.lock)
+    // the box in the middle: filled when it ties front and rear together
+    u.panel(m - 21.0, c - 13.0, 42.0, 26.0, 8.0, ui.ICE, 0.45 + 0.55 * s.front)
+    if s.front < 0.99 { u.panel(m - 19.0, c - 11.0, 38.0, 22.0, 6.0, ui.INK, 1.0 - s.front) }
+    u.text(DRIVE[s.drive.to_u64()], m, c - 13.0, 23.0, 0, if s.front > 0.5 { ui.INK } else { ui.WHITE }, 1.0)
+    for i in 0u64..4 { s.tyre(mut u, i, m + (if i & 1 == 0 { -HALF } else { HALF }), if i < 2 { a } else { b }, if i < 2 { s.angle } else { 0.0 }, if i < 2 { s.front } else { 1.0 }) }
+}
+priv fn rod(mut u: ui.Ui, x0: f32, y0: f32, x1: f32, y1: f32, on: f32) needs { gl.Gl } { u.line(x0, y0, x1, y1, 2.5 + 2.5 * on, ui.ICE, 0.30 + 0.70 * on) }
+/// the gears between two wheels; a padlock once they are tied together
+priv fn diff(mut u: ui.Ui, x: f32, y: f32, on: f32, shut: f32) needs { gl.Gl } {
+    let r = 7.0 + 6.0 * shut
+    u.icon("dot", x - r, y - r, 2.0 * r, 2.0 * r, ui.ICE, 0.45 + 0.55 * on)
+    if shut > 0.02 { u.icon("ring", x - 5.5, y - 9.0, 11.0, 13.0, ui.INK, shut)
+        u.rect(x - 6.0, y - 1.5, 12.0, 8.5, ui.INK, shut) }
+}
+
+/// A tyre's own page: its middle and how it is turned.
+@derive(Copy)
+struct Pen { x: f32, y: f32, co: f32, si: f32 }
+priv fn Pen.at(p: Pen, x: f32, y: f32) -> [f32; 2] { [p.x + x * p.co - y * p.si, p.y + x * p.si + y * p.co] }
+priv fn Pen.stroke(p: Pen, mut u: ui.Ui, x0: f32, y0: f32, x1: f32, y1: f32, w: f32, c: [f32; 4], a: f32) needs { gl.Gl } {
+    let q = p.at(x0, y0)
+    let r = p.at(x1, y1)
+    u.line(q[0], q[1], r[0], r[1], w, c, a) }
+priv fn Pen.slab(p: Pen, mut u: ui.Ui, w0: f32, y0: f32, w1: f32, y1: f32, c: [f32; 4], a: f32) needs { gl.Gl } {
+    let (q, r, s, t) = (p.at(-w0, y0), p.at(w0, y0), p.at(w1, y1), p.at(-w1, y1))
+    u.flat(q, r, s, c, a)
+    u.flat(q, s, t, c, a) }
+/// the piece of a tyre with cut corners between two heights; h: half its length
+priv fn Pen.piece(p: Pen, mut u: ui.Ui, w0: f32, y0: f32, y1: f32, c: [f32; 4], a: f32, h: f32) needs { gl.Gl } {
+    let d: f32 = 5.0
+    let a0 = d - h
+    let a1 = h - d
+    let hi = std.f32.max(y0, a0)
+    let lo = std.f32.min(y1, a1)
+    let w = w0 / 2.0
+    if y0 < a0 { p.slab(mut u, w - (a0 - y0), y0, w, a0, c, a) }
+    if lo > hi { p.slab(mut u, w, hi, w, lo, c, a) }
+    if y1 > a1 { let q = std.f32.max(y0, a1)
+        p.slab(mut u, w - (q - a1), q, w - (y1 - a1), y1, c, a) }
+}
+priv fn Pen.shape(p: Pen, mut u: ui.Ui, w: f32, h: f32, c: [f32; 4], a: f32) needs { gl.Gl } { if a > 0.01 { p.piece(mut u, w, -h / 2.0, h / 2.0, c, a, h / 2.0) } }
+
+priv fn Show.tyre(s: Show, mut u: ui.Ui, i: u64, x: f32, y: f32, ang: f32, driven: f32) needs { gl.Gl } {
+    let (si, co) = std.f32.sin_cos(ang)
+    let pen = Pen { x, y, co, si }
+    let p = s.part[i]
+    let (grip, slip, spin, lock, air) = (p[0], p[1], p[2], p[3], p[4])
+    let some = 1.0 - air
+    let h = TH / 2.0
+    pen.shape(mut u, TW + 4.0, TH + 4.0, ui.INK, 0.8 * some)
+    if some > 0.01 {
+        let sum = std.f32.max(0.01, grip + slip + spin + lock)
+        let bad = spin + lock
+        // two and a half slow beats a second
+        let beat = 1.0 - 0.22 * spin * (0.5 + 0.5 * std.f32.sin(s.time * 15.708))
+        let c: [f32; 4] = [0.0, 0.0, 0.0, 1.0]
+        for k in 0..3 { c[k] = ((ui.GREEN[k] * driven + REST[k] * (1.0 - driven)) * grip + ui.AMBER[k] * slip + ui.RED[k] * bad) / sum * beat }
+        pen.shape(mut u, TW, TH, c, (0.50 + 0.25 * bad) * some)
+        // the brighter part is as high as the load
+        let full = std.f32.min(1.0, std.f32.max(0.12, s.press[i] * 0.8))
+        pen.piece(mut u, TW, h - TH * full, h, c, some, h)
+    }
+    // tread that runs, only while it lets go: dark and slow when it slips, white and fast when it spins
+    let run = std.f32.max(slip, spin) * some
+    if run > 0.02 {
+        let c = if spin > 0.5 { ui.WHITE } else { ui.INK }
+        let q = -h - GAP + s.roll[i]
+        while q < h + GAP {
+            let in_ = std.f32.min(1.0, std.f32.max(0.0, (h - 3.0 - q.abs()) / 5.0))
+            if in_ > 0.0 { pen.stroke(mut u, -TW / 2.0 + 3.0, q + 4.0, 0.0, q - 3.0, 4.0, c, run * in_ * 0.9)
+                pen.stroke(mut u, TW / 2.0 - 3.0, q + 4.0, 0.0, q - 3.0, 4.0, c, run * in_ * 0.9) }
+            q += GAP
+        }
+    }
+    if lock > 0.02 { pen.stroke(mut u, -TW / 2.0 - 5.0, 0.0, TW / 2.0 + 5.0, 0.0, 13.0, ui.INK, lock)
+        pen.stroke(mut u, -TW / 2.0 - 3.0, 0.0, TW / 2.0 + 3.0, 0.0, 8.0, ui.WHITE, lock) }
+    if air > 0.02 {
+        let w = TW / 2.0 - 1.0
+        let z = h - 1.0
+        let d: f32 = 5.0
+        for k in [-1.0f32, 1.0] {
+            pen.stroke(mut u, k * w, d - z, k * w, z - d, 2.6, ui.WHITE, air)
+            pen.stroke(mut u, d - w, k * z, w - d, k * z, 2.6, ui.WHITE, air)
+            pen.stroke(mut u, -w, k * (z - d), d - w, k * z, 2.6, ui.WHITE, air)
+            pen.stroke(mut u, w, k * (z - d), w - d, k * z, 2.6, ui.WHITE, air)
+        }
+    }
+}

@@ -3,6 +3,7 @@ namespace sys
 
 pub extern service C {
     fn pread(fd: i32, @ptr mut to: [u8], n: u64, at: i64) -> i64 = "pread"
+    fn pwrite(fd: i32, @ptr from: [u8], n: u64, at: i64) -> i64 = "pwrite"
     fn write(fd: i32, @ptr from: [u8], n: u64) -> i64 = "write"
 }
 

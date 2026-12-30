@@ -1,0 +1,62 @@
+/// Turns the phone's angle into steering, like a wheel held in both hands. The shell works the angle out from the sensors.
+/// Angles are in degrees, clockwise (to the right) is positive.
+namespace tilt
+
+const DEAD: f32 = 2.0
+const FULL: [f32; 3] = [42.0, 30.0, 20.0]
+pub const FEEL: [str; 3] = ["Low", "Medium", "High"]
+
+pub struct Tilt {
+    /// how strongly it steers, a place in FEEL
+    pub feel: u64
+    raw: f32, mid: f32, show: f32, steer: f32, have: bool, fresh: bool, wait: f32
+}
+pub fn Tilt.new() -> Tilt { Tilt { feel: 1, raw: 0.0, mid: 0.0, show: 0.0, steer: 0.0, have: false, fresh: true, wait: 0.0 } }
+/// How far the phone is turned now, in radians.
+pub fn Tilt.feed(mut t: Tilt, rad: f32) { t.raw = wrap(rad * 180.0 / std.f32.PI)
+    t.have = true }
+/// the angle held now becomes straight ahead
+pub fn Tilt.centre(mut t: Tilt) { t.fresh = true
+    t.wait = 0.0 }
+/// the sensor was switched off or on: keep the centre, forget the last sample
+pub fn Tilt.restart(mut t: Tilt) { t.have = false }
+/// once a picture: where the wheels should point, -1 full left to 1 full right
+pub fn Tilt.step(mut t: Tilt, dt: f32) -> f32 {
+    if !t.have { t.steer = 0.0
+        return 0.0 }
+    if t.fresh { t.mid = t.raw
+        t.show = t.raw
+        t.steer = 0.0
+        t.wait += dt
+        if t.wait > 0.12 { t.fresh = false }
+        return 0.0 }
+    // still hands: calm. Moving hands: no lag
+    let d = wrap(t.raw - t.show)
+    t.show = wrap(t.show + d * std.f32.min(1.0, dt * (14.0 + 6.0 * d.abs())))
+    t.steer = curve(wrap(t.show - t.mid), t.feel)
+    t.steer
+}
+pub fn Tilt.angle(t: Tilt) -> f32 { if t.have && !t.fresh { wrap(t.show - t.mid) } else { 0.0 } }
+/// angle to steering: nothing within the dead zone, finer near the middle, full lock at FULL
+pub fn curve(deg: f32, feel: u64) -> f32 {
+    let s = std.f32.min(1.0, std.f32.max(0.0, deg.abs() - DEAD) / (FULL[feel] - DEAD))
+    s *= 0.7 + 0.3 * s
+    if deg < 0.0 { -s } else { s }
+}
+priv fn wrap(d0: f32) -> f32 { let d = d0
+    while d > 180.0 { d -= 360.0 }
+    while d < -180.0 { d += 360.0 }
+    d }
+
+test "tilt steers from the angle that was made the middle" {
+    let t = Tilt.new()
+    t.feed(0.2)
+    for _i in 0..20 { let _ = t.step(0.0166) }
+    assert t.step(0.0166) == 0.0
+    t.feed(0.2 + 0.6)
+    for _i in 0..60 { let _ = t.step(0.0166) }
+    assert t.step(0.0166) > 0.99
+    t.feed(0.2 - 0.6)
+    for _i in 0..60 { let _ = t.step(0.0166) }
+    assert t.step(0.0166) < -0.99
+}
