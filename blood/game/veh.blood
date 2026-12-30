@@ -879,6 +879,8 @@ priv fn Vehicle.trees(mut v: Vehicle, mut w: world.World, dt: f32) {
         v.pillar(w, tx, tz, r, hw, zf, zb)
     } } }
     for c in w.solids { if v.close_to(c) { v.pillar(w, c[0], c[1], c[2], hw, zf, zb) } }
+    // rails and posts that are not drawn yet don't stop a car either
+    if w.no_side { return }
     let b = w.side.near(v.p[0], v.p[2])
     for c in w.side.posts[b] { if v.close_to(c) { v.pillar(w, c[0], c[1], c[2], hw, zf, zb) } }
     v.rub *= 0.9

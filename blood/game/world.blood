@@ -44,7 +44,7 @@ pub struct World {
     /// of 32 x 32 pieces), blocks that arrived, places of scatter that changed.
     pub changed: Vec<u32>, pub fresh: Vec<land.Block>, pub scattered: Vec<u64>
     /// Switch off where nobody draws: blocks are then not kept in `fresh`, nor touches in `changed`.
-    pub drawn: bool
+    pub drawn: bool, pub no_side: bool
     /// 0..1, how wet the rain has made everything
     pub rain_wet: f32
     /// Fine pieces: `tile_at` says where in `tiles` a place's piece is, -1 none; `tile_free` are places to use again.
@@ -56,7 +56,7 @@ pub fn World.new(move l: land.Land) -> World {
     let beside = side.Side.new(l)
     World { land: l, side: beside, cx: -1000000.0, cz: -1000000.0, h: Vec.filled(1048576, 0.0), snow: bytes(), mud: bytes(), rock: bytes(), packed: bytes(), ice: bytes(), ao: bytes(), sun: bytes(), thaw: bytes(), sand: bytes(), grass: bytes(), tar: bytes(), have: Vec.filled(64, -1)
         trees: Vec.filled(1075200, 0.0), tree_n: Vec.filled(256, 0), t_have: Vec.filled(256, -1), t_lo: Vec.filled(256, 1.0e9), t_hi: Vec.filled(256, -1.0e9), rocks: Vec.filled(81920, 0.0), rock_n: Vec.filled(256, 0), rock_y: Vec.filled(16384, 0.0)
-        tree_cell: Vec.filled(65536, []), rock_cell: Vec.filled(65536, []), solids: [], changed: [], fresh: [], scattered: [], drawn: true, rain_wet: 0.0
+        tree_cell: Vec.filled(65536, []), rock_cell: Vec.filled(65536, []), solids: [], changed: [], fresh: [], scattered: [], drawn: true, no_side: false, rain_wet: 0.0
         tile_at: Vec.filled(262144, -1), tiles: [], tile_free: [], clock: 0, seed: 7919 }
 }
 
