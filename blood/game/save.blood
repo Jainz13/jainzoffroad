@@ -11,29 +11,32 @@ pub const PAINTS: i32 = 11
 /// The player's own car: last in the list, first in the garage.
 pub const OWN: i32 = 8
 
-/// The lines as they stand in the file. Every part of the game reads and writes its own here.
-pub struct Lines { map: Map<str, str> }
-pub fn Lines.new() -> Lines { Lines { map: Map.new() } }
-pub fn Lines.has(l: Lines, name: str) -> bool { l.map.contains(name) }
-pub fn Lines.text(l: Lines, name: str, or: str) -> str { if l.map.get_view(name) is .Some(v) { return v.to_owned() }
-    or.clone() }
-pub fn Lines.whole(l: Lines, name: str, or: i32) -> i32 { let .Some(v) = l.map.get_view(name) else { return or }
-    let n: i64 = std.num.parse_i64(v) ?? or.to_i64()
+/// The lines as they stand in the file, `name=value`. Every part of the game reads and writes its own here.
+pub struct Lines { pub list: Vec<str> }
+pub fn Lines.new() -> Lines { Lines { list: [] } }
+/// Where a name stands, or how many there are when it doesn't.
+priv fn Lines.at(l: Lines, name: str) -> u64 { let n = name.len()
+    for i in 0..l.list.len() { if l.list[i].len() > n && l.list[i].byte(n) == '=' && l.list[i].starts_with(name) { return i } }
+    l.list.len() }
+pub fn Lines.has(l: Lines, name: str) -> bool { l.at(name) < l.list.len() }
+pub fn Lines.text(l: Lines, name: str, or: str) -> str { let i = l.at(name)
+    if i == l.list.len() { return or.clone() }
+    l.list[i][name.len() + 1..l.list[i].len()].clone() }
+pub fn Lines.whole(l: Lines, name: str, or: i32) -> i32 { let n = l.long(name, or.to_i64())
     if n < -2147483648 || n > 2147483647 { or } else { n.to_i32() } }
 /// A row of 64 marks, as the places already found.
-pub fn Lines.long(l: Lines, name: str, or: i64) -> i64 { let .Some(v) = l.map.get_view(name) else { return or }
-    std.num.parse_i64(v) ?? or }
-pub fn Lines.real(l: Lines, name: str, or: f32) -> f32 { let .Some(v) = l.map.get_view(name) else { return or }
-    let n: f64 = std.num.parse_f64(v) ?? or.to_f64()
+pub fn Lines.long(l: Lines, name: str, or: i64) -> i64 { std.num.parse_i64(l.text(name, "")) ?? or }
+pub fn Lines.real(l: Lines, name: str, or: f32) -> f32 { let n: f64 = std.num.parse_f64(l.text(name, "")) ?? or.to_f64()
     let f = n.to_f32()
     if f - f == 0.0 { f } else { or } }
-pub fn Lines.flag(l: Lines, name: str, or: bool) -> bool { let .Some(v) = l.map.get_view(name) else { return or }
+pub fn Lines.flag(l: Lines, name: str, or: bool) -> bool { let v = l.text(name, "")
     if v == "true" { true } else if v == "false" { false } else { or } }
-/// A line end or nothing else that would break the list may be in a value.
-pub fn Lines.put(mut l: Lines, name: str, v: str) { let clean = v.replace("\n", " ")
-    l.map.insert(name.clone(), clean) }
-pub fn Lines.put_whole(mut l: Lines, name: str, v: i32) { l.map.insert(name.clone(), "$v") }
-pub fn Lines.put_long(mut l: Lines, name: str, v: i64) { l.map.insert(name.clone(), "$v") }
+priv fn Lines.set(mut l: Lines, name: str, v: str) { let i = l.at(name)
+    if i == l.list.len() { l.list.push("$name=$v") } else { l.list[i] = "$name=$v" } }
+/// A line end would break the list, so none gets in.
+pub fn Lines.put(mut l: Lines, name: str, v: str) { l.set(name, v.replace("\n", " ")) }
+pub fn Lines.put_whole(mut l: Lines, name: str, v: i32) { l.set(name, "$v") }
+pub fn Lines.put_long(mut l: Lines, name: str, v: i64) { l.set(name, "$v") }
 /// In thousandths, which is finer than anything kept needs.
 pub fn Lines.put_real(mut l: Lines, name: str, v: f32) {
     let a = std.f64.abs(v.to_f64())
@@ -41,8 +44,8 @@ pub fn Lines.put_real(mut l: Lines, name: str, v: f32) {
     let n = (a * 10000.0 + 0.5).to_i64()
     let part = "${n % 10000 + 10000}"
     let sign = if v < 0.0 { "-" } else { "" }
-    l.map.insert(name.clone(), "$sign${n / 10000}.${part[1..5]}") }
-pub fn Lines.put_flag(mut l: Lines, name: str, v: bool) { l.map.insert(name.clone(), if v { "true" } else { "false" }) }
+    l.set(name, "$sign${n / 10000}.${part[1..5]}") }
+pub fn Lines.put_flag(mut l: Lines, name: str, v: bool) { l.set(name, if v { "true" } else { "false" }) }
 
 /// All that a tap in the menu or the garage changes. Numbers mean what they mean in the Java version.
 pub struct Settings {
@@ -126,10 +129,7 @@ pub fn Settings.gather(mut s: Settings) {
 pub fn pack(l: Lines, count: i64) -> std.bytes.Bytes {
     let b = std.bytes.Bytes.with_capacity(4096)
     b.push_str("save=$count\n")
-    for k in l.map.keys_view() { let .Some(v) = l.map.get_view(k) else { continue }
-        b.push_str(k)
-        b.push_byte('=')
-        b.push_str(v)
+    for k in l.list { b.push_str(k)
         b.push_byte('\n') }
     let s = sum(b.view_of())
     b.push_str("end=$s\n")

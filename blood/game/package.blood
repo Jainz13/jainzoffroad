@@ -3,7 +3,7 @@ Package {
     version: "0.1.0"
     deps: [Dep { name: "image", source: .Blood }]
     ffi: Ffi {
-        symbols: ["gl*", "Java_com_jainz_blood_*", "pread", "write", "blood_*"]
+        symbols: ["gl*", "Java_com_jainz_blood_*", "pread", "pwrite", "write", "blood_*"]
         common: Link { libs: ["GLESv3"] }
     }
 }
