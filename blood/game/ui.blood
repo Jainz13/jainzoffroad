@@ -219,11 +219,12 @@ pub fn Ui.panel(mut u: Ui, x: f32, y: f32, w: f32, h: f32, r0: f32, c: [f32; 4],
 priv fn Ui.large(u: Ui, size: f32) -> bool { size > 34.0 || size * u.px > 38.0 }
 /// How wide a line will be.
 pub fn Ui.width(u: Ui, s: str, size: f32) -> f32 {
-    let f = if u.large(size) { u.big } else { u.small }
-    let k = size / f.size
     let w: f32 = 0.0
-    for i in 0..s.len() { w += f.g[s.byte(i).to_u64()][6] * k }
-    w
+    // a Face named on its own would be copied, seven thousand bytes at a time
+    if u.large(size) { for i in 0..s.len() { w += u.big.g[s.byte(i).to_u64()][6] }
+        return w * (size / u.big.size) }
+    for i in 0..s.len() { w += u.small.g[s.byte(i).to_u64()][6] }
+    w * (size / u.small.size)
 }
 /// align -1 left, 0 middle, 1 right; y is the top of the line.
 pub fn Ui.text(mut u: Ui, s: str, x0: f32, y: f32, size: f32, align: i32, c: [f32; 4], a: f32) needs { gl.Gl } {

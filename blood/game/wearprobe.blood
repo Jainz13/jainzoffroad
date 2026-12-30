@@ -1,0 +1,47 @@
+/// Counts what the wheels throw up on each kind of ground, without a picture, as the Java DustTest does.
+namespace wearprobe
+
+fn kinds(a: [f32]) -> [i32; 3] { let c: [i32; 3] = [0; 3]
+    let k: u64 = 14
+    while k < a.len() { c[a[k].to_u64()] += 1
+        k += air.SZ }
+    c }
+
+pub fn main() fails { std.sys.IoError, sys.Stop } {
+    provide { std.sys.Host } {
+        let args = std.os.args()
+        let l = land.Land.load(std.sys.Fs.read(args[0])?, std.sys.Fs.read(args[1])?)?
+        let w = world.World.new(l)
+        w.drawn = false
+        let names: [str; 6] = ["dunes", "tarmac", "tarmac, sliding", "tarmac in rain", "marsh", "snow"]
+        let at: [[f32; 5]; 6] = [[6128.0, 6350.0, 12.0, 0.0, 0.0], [3856.0, 5791.0, 14.0, 0.0, 0.0], [3856.0, 5791.0, 10.0, 9.0, 0.0], [3856.0, 5791.0, 14.0, 0.0, 1.0], [2144.0, 5930.0, 12.0, 0.0, 0.0], [5176.0, 2269.0, 10.0, 0.0, 0.0]]
+        for t in 0u64..6 { for most in [0i32, 110] {
+            let a = at[t]
+            w.centre(a[0], a[1], true)
+            w.wipe()
+            w.rain_wet = a[4]
+            let v = veh.Vehicle.new(spec.suv())
+            v.place(mut w, a[0], a[1], 0.0)
+            for _i in 0..240 { v.step(mut w) }
+            for i in 0u64..3 { v.v[i] = v.m[6 + i] * a[2] + v.m[i] * a[3] }
+            for i in 0u64..4 { v.spin[i] = a[2] / v.s.r }
+            let p = particles.Air.new()
+            p.most = most
+            let top: [i32; 3] = [0; 3]
+            let ns: u64 = 0
+            let made: u64 = 0
+            for _f in 0..180 {
+                for _k in 0..4 { v.step(mut w) }
+                let m0 = std.perf.heap_allocs()
+                let n0 = std.perf.now_ns()
+                p.wheels(w, v, 1.0 / 60.0)
+                p.step(w, 1.0 / 60.0)
+                ns += std.perf.now_ns() - n0
+                made += std.perf.heap_allocs() - m0
+                let c = kinds(p.a)
+                for k in 0u64..3 { top[k] = std.num.max(top[k], c[k]) }
+            }
+            std.sys.Stdio.write_out("${names[t]} limit $most: ${top[0]} puffs, ${top[1]} bits, ${top[2]} clouds, dust ${(p.dusty * 1000.0 + 0.5).to_i32()}, ${ns / 180000} us a picture, ${(v.speed() * 3.6 + 0.5).to_i32()} km/h, $made askings\n")?
+        } }
+    }
+}

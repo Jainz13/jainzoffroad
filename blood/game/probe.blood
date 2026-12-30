@@ -202,3 +202,38 @@ pub fn main() fails { std.sys.IoError, sys.Stop } {
         std.sys.Stdio.write_out("fine piece ${ms(t) / 200.0} ms\n")?
     }
 }
+
+/// For pictures of one thing at a time: 0 puts the car at a, b turned c; 1 hangs a loaded trailer on it; 2 hooks the winch; 3 weather a, hour b;
+/// 4 how it steers; 5 lifts the ground under one wheel; 6 the buttons for comparing off; 7 a load on the bed; 8 gives askings for memory so far.
+@export("Java_com_jainz_blood_Native_testwear")
+pub fn testwear(env: u64, cls: u64, game: u64, what: i32, a: f32, b: f32, c: f32) -> i64 { let _ = env ^ cls
+    std.hot.try_with_box_mut<app.Game, i64>(game) { mut g =>
+        for p in mut g.play {
+            if what == 0 { p.to = [a, b, c]
+                p.state = play.TRAVEL }
+            if what == 1 { let v = p.sim.cars[0]
+                let (x, z) = (v.p[0] - v.m[6] * 5.4, v.p[2] - v.m[8] * 5.4)
+                let yaw = v.yaw()
+                let t = veh.Vehicle.new(spec.trailer())
+                t.passive = true
+                t.place(mut p.w, x, z, yaw)
+                t.cargo = 400.0
+                t.cargo_y = 0.5
+                p.sim.cars.push(move t)
+                p.sim.couple(0, p.sim.cars.len() - 1) }
+            if what == 2 { p.winch() }
+            if what == 3 { p.set.weather = a.to_i32()
+                p.set.tod = b.to_i32()
+                p.sky(true) }
+            if what == 4 { p.set.steer = a.to_i32() }
+            if what == 5 { let v = p.sim.cars[0]
+                let i: u64 = if a > 0.0 { 1 } else { 0 }
+                let (x, z) = (v.cx[i], v.cz[i])
+                for dx in 0..4 { for dz in 0..4 { let q = (((z + dz.to_f32() - 1.5).to_i32() & 1023) * 1024 + ((x + dx.to_f32() - 1.5).to_i32() & 1023)).to_u64()
+                    if q < p.w.h.len() { p.w.h[q] += b } } }
+                p.w.wipe() }
+            if what == 6 { p.compare = false }
+            if what == 7 { p.demo = false }
+        }
+        if what == 8 { std.perf.heap_allocs().to_i64() } else { 0 }
+    } ?? -1 }
