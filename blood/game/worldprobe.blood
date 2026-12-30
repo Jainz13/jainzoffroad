@@ -1,0 +1,140 @@
+/// Checks of the world's numbers against the Java version: `check/compare.sh` runs this and check/WorldDump.java and compares.
+namespace worldprobe
+
+fn line(mut o: std.bytes.Bytes, t: str, v: [f32]) {
+    o.push_str(t)
+    for f in v {
+        o.push_byte(' ')
+        o.push_i64(f.to_bits().to_i32().to_i64())
+    }
+    o.push_byte('\n')
+}
+fn ms(from: u64) -> f64 { (std.perf.now_ns() - from).to_f64() / 1000000.0 }
+
+pub fn main() fails { std.sys.IoError, sys.Stop } {
+    provide { std.sys.Host } {
+        let a = std.os.args()
+        let bin = std.sys.Fs.read(a[0])?
+        let rocks = std.sys.Fs.read(a[1])?
+        let o = std.bytes.Bytes.new()
+        for _ in 0..2 {
+            let t = std.perf.now_ns()
+            let l = land.Land.load(bin, rocks)?
+            std.sys.Stdio.write_out("load ${ms(t)} ms, ${l.sites.len()} places\n")?
+        }
+        let w = world.World.new(land.Land.load(bin, rocks)?)
+        w.drawn = false
+        o.push_str("roads ${w.land.roads.len()}\n")
+        for i in 0..w.land.roads.len() {
+            let s: f64 = 0.0
+            for f in w.land.roads[i] { s += f.to_f64() }
+            let e = w.land.run[i][w.land.run[i].len() - 1]
+            o.push_str("road $i ${w.land.roads[i].len()} ${w.land.road_kind[i]} ${w.land.bridge[i].len()} ${std.f64.floor(s + 0.5).to_i64()} ${std.f32.floor(e * 100.0 + 0.5).to_i64()}\n")
+        }
+        let r = land.Rnd.new(7)
+        for c in 0..8 {
+            let n = (c * 9 + 3) % w.land.sites.len()
+            let cx = w.land.sites[n].x + 90.0
+            let cz = w.land.sites[n].z - 70.0
+            let t = std.perf.now_ns()
+            w.centre(cx, cz, true)
+            std.sys.Stdio.write_out("centre $c ${ms(t)} ms\n")?
+            line(mut o, "centre", [cx, cz])
+            for k in 0..256 {
+                let st: f32 = 0.0
+                let sr: f32 = 0.0
+                for i in 0..w.tree_n[k].to_u64() * 6 { st += w.trees[k * 4200 + i] * 0.001 }
+                for i in 0..w.rock_n[k].to_u64() * 5 { sr += w.rocks[k * 320 + i] * 0.001 }
+                o.push_str("trees ${w.tree_n[k]} ${w.rock_n[k]}\n")
+                line(mut o, "treesum", [st, sr])
+                for i in 0..std.num.min(3, w.tree_n[k].to_u64()) {
+                    let j = k * 4200 + i * 6
+                    line(mut o, "tree", w.trees.view_of()[j..j + 6])
+                }
+            }
+            for k in 0..30 {
+                let x = cx + (r.f() - 0.5) * 700.0
+                let z = cz + (r.f() - 0.5) * 700.0
+                if k >= 20 {
+                    let bd: f32 = 1.0e9
+                    let gx: f32 = 0.0
+                    let gz: f32 = 0.0
+                    for rd in w.land.roads {
+                        let i: u64 = 0
+                        while i < rd.len() {
+                            let d = land.hyp(rd[i] - x, rd[i + 1] - z)
+                            if d < bd {
+                                bd = d
+                                gx = rd[i]
+                                gz = rd[i + 1]
+                            }
+                            i += 3
+                        }
+                    }
+                    if bd < 300.0 {
+                        x = gx + r.f() * 4.0 - 2.0
+                        z = gz + r.f() * 4.0 - 2.0
+                    }
+                }
+                line(mut o, "spot", [x, z])
+                line(mut o, "coarse", [w.land.coarse(x, z), w.land.wild(x, z), w.land.water_at(x, z)])
+                match w.land.road(x, z) {
+                    .Some(q) => line(mut o, "road", [1.0, q.d, q.y, q.kind.to_f32(), q.side])
+                    .None => line(mut o, "road", [0.0, 0.0, 0.0, 0.0, 0.0])
+                }
+                line(mut o, "base", [w.base(x, z), w.ground(x, z)])
+                let s = w.soil(x, z)
+                line(mut o, "soil", [s.t, s.p0, s.p1, s.eta, s.mu, s.slip_gain, s.mud, s.snow, s.ice, s.rock, s.packed, s.water, s.water_y, s.sand, s.tar, s.steep, s.gx, s.gz, s.loose])
+                let rk = w.rocks_near(x, z).to_vec()
+                o.push_str("rocks ${rk.len()}\n")
+                for i in rk { line(mut o, "rocktop", [w.rock_at(i, w.rocks[i.to_u64()] + 0.1, w.rocks[i.to_u64() + 1] - 0.1), w.rock_at(i, x, z)]) }
+                let rad: f32 = 0.0
+                let tr = w.trees_in(land.fl(x / 8.0), land.fl(z / 8.0)).to_vec()
+                for i in tr { rad += w.tree_radius(i.to_u64()) }
+                line(mut o, "near", [tr.len().to_f32(), rad])
+                for _ in 0..8 { w.press(x, z, 0.013, 0.1) }
+                line(mut o, "pressed", [w.pressed(x, z), w.ground(x + 0.03, z), w.water_depth(x, z)])
+            }
+        }
+        std.sys.Fs.write(a[2], o.into_vec())?
+        let px = w.land.sites[30].x
+        let pz = w.land.sites[30].z
+        let bx = (px / 128.0).to_i32()
+        let bz = (pz / 128.0).to_i32()
+        for _ in 0..3 {
+            let keep: f32 = 0.0
+            let t = std.perf.now_ns()
+            for i in 0..64 {
+                let j = i.to_i32()
+                keep += w.land.make(bx - 4 + j % 8, bz - 4 + j / 8).h[7]
+            }
+            let m = ms(t) / 64.0
+            t = std.perf.now_ns()
+            for i in 0..64 {
+                let j = i.to_i32()
+                keep += w.land.grow(bx - 4 + j % 8, bz - 4 + j / 8).n.to_f32()
+            }
+            std.sys.Stdio.write_out("make $m ms  grow ${ms(t) / 64.0} ms each  $keep\n")?
+        }
+        w.centre(px, pz, true)
+        let sum: f32 = 0.0
+        for _ in 0..4 {
+            let t = std.perf.now_ns()
+            let h0 = std.perf.heap_allocs()
+            for i in 0..1000000 { sum += w.ground(px + (i % 977).to_f32() * 0.031, pz + (i % 641).to_f32() * 0.043) }
+            let m = ms(t)
+            t = std.perf.now_ns()
+            for i in 0..1000000 { sum += w.soil(px + (i % 977).to_f32() * 0.031, pz + (i % 641).to_f32() * 0.043).mu }
+            let n = ms(t)
+            t = std.perf.now_ns()
+            for i in 0..1000000 { w.press(px + (i % 977).to_f32() * 0.031, pz + (i % 641).to_f32() * 0.043, 0.00001, 0.0) }
+            std.sys.Stdio.write_out("ground $m ns  soil $n ns  press ${ms(t)} ns  $sum  allocations ${std.perf.heap_allocs() - h0}\n")?
+        }
+        let t = std.perf.now_ns()
+        for i in 0..200 {
+            let j = i.to_i32()
+            let _ = w.tile((px / 16.0).to_i32() + 15 + j % 20 - 10, (pz / 16.0).to_i32() + 15 + j / 20 - 5)
+        }
+        std.sys.Stdio.write_out("fine piece ${ms(t) / 200.0} ms\n")?
+    }
+}

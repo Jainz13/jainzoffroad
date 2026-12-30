@@ -1,206 +1,140 @@
-/// Checks of single parts from outside, for tests on a computer. Nothing in the game calls these.
+/// Checks of the world's numbers against the Java version: `check/compare.sh` runs this and check/WorldDump.java and compares.
 namespace probe
 
-/// A world written down by the Java version, and what it made of it.
-struct Flo { log: i32, w: world.World, fr: frame.Frame, f: flora.Flora, sheet: u32, shadow: glx.Target, looks: Vec<view.Look>, at: [f32; 3] }
-
-struct Tape { b: Vec<u8>, o: u64 }
-priv fn Tape.skip(mut t: Tape) -> (u64, u64) { let n = sys.u32_at(t.b, t.o).to_u64()
-    let a = t.o + 4
-    t.o = a + n
-    (a, a + n) }
-priv fn Tape.f(mut t: Tape) -> Vec<f32> { let (a, e) = t.skip()
-    let o: Vec<f32> = Vec.with_capacity((e - a) / 4)
-    while a < e { o.push(sys.f32_at(t.b, a))
-        a += 4 }
-    o }
-priv fn Tape.i(mut t: Tape) -> Vec<i32> { let (a, e) = t.skip()
-    let o: Vec<i32> = Vec.with_capacity((e - a) / 4)
-    while a < e { o.push(sys.u32_at(t.b, a).cast_signed())
-        a += 4 }
-    o }
-priv fn Tape.u(mut t: Tape) -> Vec<u8> { let (a, e) = t.skip()
-    t.b[a..e].to_vec() }
-
-priv fn plain(target: u32, layers: i32, c: [u8; 4]) -> u32 needs { gl.Gl } {
-    let t = glx.gen_texture()
-    gl.Gl.active_texture(gl.TEXTURE0)
-    gl.Gl.bind_texture(target, t)
-    if target == gl.TEXTURE_CUBE_MAP { for i in 0u32..6 { gl.Gl.tex_image_2d(gl.TEXTURE_CUBE_MAP_POSITIVE_X + i, 0, gl.RGBA8, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, .Some(c)) } } else {
-        let px: Vec<u8> = []
-        for _i in 0..layers { for v in c { px.push(v) } }
-        gl.Gl.tex_image_3d(target, 0, gl.RGBA8, 1, 1, layers, 0, gl.RGBA, gl.UNSIGNED_BYTE, .Some(px)) }
-    glx.params(target, gl.NEAREST, gl.NEAREST, gl.CLAMP_TO_EDGE)
-    t
+fn line(mut o: std.bytes.Bytes, t: str, v: [f32]) {
+    o.push_str(t)
+    for f in v {
+        o.push_byte(' ')
+        o.push_i64(f.to_bits().to_i32().to_i64())
+    }
+    o.push_byte('\n')
 }
+fn ms(from: u64) -> f64 { (std.perf.now_ns() - from).to_f64() / 1000000.0 }
 
-/// Bark, leaves and needles with their holes: colours from one picture, the fourth channel from another.
-priv fn branches(pack: sys.Pack) -> u32 needs { gl.Gl, sys.C } fails { sys.Stop } {
-    let p = glx.picture(pack, "tex/branch.jpg")?
-    let a = glx.picture(pack, "tex/brancha.png")?
-    for i in 0..p.w.to_u64() * p.h.to_u64() { p.pixels[i * 4 + 3] = a.pixels[i * 4] }
-    glx.tex2(gl.RGBA8, p.w.to_i32(), p.h.to_i32(), gl.RGBA, gl.UNSIGNED_BYTE, .Some(p.pixels), gl.LINEAR_MIPMAP_LINEAR, gl.LINEAR, gl.CLAMP_TO_EDGE)
-}
-
-priv fn aim(mut fr: frame.Frame, a: f32, w: i32, h: i32) {
-    let (s, c) = std.f32.sin_cos(a)
-    fr.cam.dir = [s, -0.12, c]
-    fr.vp = m4.mul(m4.persp(60.0 * std.f32.PI / 180.0, w.to_f32() / h.to_f32(), 0.28, 7000.0), m4.look(fr.cam.at, fr.cam.dir, [0.0, 1.0, 0.0]))
-    fr.ivp = m4.inv(fr.vp)
-    fr.planes = m4.planes(fr.vp)
-}
-
-priv fn same(log: i32, name: str, a: [f32], b: [f32]) needs { sys.C } {
-    let off: f32 = 0.0
-    let bad: u64 = 0
-    for i in 0..std.num.min(a.len(), b.len()) { let d = (a[i] - b[i]).abs()
-        if d > 0.0005 { bad += 1 }
-        off = std.f32.max(off, d) }
-    sys.log(log, "$name: ${a.len()} numbers here, ${b.len()} in Java, most apart $off, $bad over 0.0005")
-}
-priv fn flatten(v: [[f32; 6]]) -> Vec<f32> { let o: Vec<f32> = []
-    for r in v { for x in r { o.push(x) } }
-    o }
-
-priv fn flo(pack: sys.Pack, tape: sys.Pack, log: i32) -> Flo needs { gl.Gl, sys.C } fails { sys.Stop } {
-    let t = Tape { b: tape.read("w")?, o: 0 }
-    let l = land.Land.load(pack.read("world.bin")?, pack.read("rocks.bin")?)?
-    let w = world.World.new(move l)
-    let head = t.f()
-    w.cx = head[0]
-    w.cz = head[1]
-    w.h = t.f()
-    w.snow = t.u()
-    w.mud = t.u()
-    w.rock = t.u()
-    w.packed = t.u()
-    w.ice = t.u()
-    w.ao = t.u()
-    w.sun = t.u()
-    w.thaw = t.u()
-    w.sand = t.u()
-    w.grass = t.u()
-    w.tar = t.u()
-    w.have = t.i()
-    w.trees = t.f()
-    w.tree_n = t.i()
-    w.t_have = t.i()
-    w.t_lo = t.f()
-    w.t_hi = t.f()
-    w.rocks = t.f()
-    w.rock_n = t.i()
-    w.rock_y = t.f()
-    let near = t.f()
-    let near_at = t.i()
-    let grass = t.f()
-    let branch = branches(pack)?
-    let t0 = std.perf.now_ns()
-    let f = flora.Flora.new(pack, w, branch, log)?
-    sys.log(log, "plants and rocks ready in ${(std.perf.now_ns() - t0) / 1000000} ms")
-    let e = env.day()
-    let grey: [u8; 4] = [128, 128, 128, 128]
-    let sky: [u8; 4] = [120, 150, 190, 255]
-    let sh = glx.Target.new(1024, 1024, .{ depth: gl.DEPTH_COMPONENT16 })
-    sh.bind()
-    gl.Gl.depth_mask(true)
-    gl.Gl.clear(gl.DEPTH_BUFFER_BIT)
-    let tex = frame.Tex { noise: glx.image_tex(pack, "tex/noise.png", gl.LINEAR_MIPMAP_LINEAR, gl.REPEAT)?, branch, sky: plain(gl.TEXTURE_CUBE_MAP, 6, sky), win: plain(gl.TEXTURE_2D_ARRAY, 4, [128, 128, 255, 255]), far: plain(gl.TEXTURE_2D_ARRAY, 4, [128, 128, 255, 255]), ga: plain(gl.TEXTURE_2D_ARRAY, 12, grey), gn: plain(gl.TEXTURE_2D_ARRAY, 12, grey), bd: plain(gl.TEXTURE_2D_ARRAY, 12, grey), fine: glx.tex2(gl.RGBA8, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, .Some([0u8, 0, 0, 0]), gl.NEAREST, gl.NEAREST, gl.REPEAT), imp: f.imp(), shadow0: sh.depth, shadow1: sh.depth }
-    let light: [f32; 27] = [0.0; 27]
-    for i in 0..3 { light[i] = 1.6 + i.to_f32() * 0.3
-        light[3 + i] = 0.5 }
-    let body = m4.id()
-    let at: [f32; 3] = [head[2], head[3], head[4]]
-    let fr = frame.Frame { q: view.high(), env: e, cam: view.Camera { at, dir: [0.0, 0.0, 1.0], up: [0.0, 1.0, 0.0], fov: 60.0 }, tex, w: 1280, h: 576, n: 1, time: 3.0, dt: 0.016, vp: m4.id(), ivp: m4.id(), planes: [0.0; 24], sm0: m4.id(), sm1: m4.id(), sh: light, clip: [0.0; 4], mirror: false, wcx: w.cx, wcz: w.cz, win_r: 400.0, fog_y: at[1], mist_y: at[1], rain: 0.0, wet: 0.0, flash: 0.0, mist: 0.0, snow_here: 0.0, own: true, body, own_len: head[6], lamp_pos: [0.0; 6], lamp_dir: [0.0, 0.0, 1.0], lamp: 0.0, tail: [0.0; 4], lit_on: 0.0, lit: [0.0; 24] }
-    aim(mut fr, 0.7, 1280, 576)
-    fr.body.m[12] = at[0] + 5.0 * fr.cam.dir[0]
-    fr.body.m[13] = at[1] - 2.0
-    fr.body.m[14] = at[2] + 5.0 * fr.cam.dir[2]
-    fr.sizes[0] = [-2.2, 4.9, 1.9]
-    let look = view.Look { car: 0, m: fr.body, paint: [1.0; 4] }
-    fr.dt = 0.1
-    for _i in 0..41 { f.gather(mut w, fr) }
-    let got = f.seen()
-    same(log, "near trees", flatten(got.0), near)
-    same(log, "grass", got.1, grass)
-    let ok = true
-    for i in 0..57 { ok = ok && got.2[i] == near_at[i].to_u64() }
-    sys.log(log, "same places in the near list: $ok")
-    Flo { log, w: move w, fr, sheet: f.sheet_fbo(), f: move f, shadow: sh, looks: [look], at }
-}
-
-@export("Java_com_jainz_blood_Native_testFlora")
-pub fn test_flora(env: u64, cls: u64, fd: i32, tape: i32, log: i32) -> u64 {
-    let _ = env ^ cls
-    provide { gl.Gl, sys.C } {
-        let r = try { flo(sys.Pack.open(fd, 0)?, sys.Pack.open(tape, 0)?, log)? }
-        match move r {
-            .Ok(g) => match std.hot.try_box_new(move g) { .Ok(h) => h, .Err(_) => 0 }
-            .Err(e) => { sys.log(log, "STOP: ${e.what}")
-                0 }
+pub fn main() fails { std.sys.IoError, sys.Stop } {
+    provide { std.sys.Host } {
+        let a = std.os.args()
+        let bin = std.sys.Fs.read(a[0])?
+        let rocks = std.sys.Fs.read(a[1])?
+        let o = std.bytes.Bytes.new()
+        for _ in 0..2 {
+            let t = std.perf.now_ns()
+            let l = land.Land.load(bin, rocks)?
+            std.sys.Stdio.write_out("load ${ms(t)} ms, ${l.sites.len()} places\n")?
         }
+        let w = world.World.new(land.Land.load(bin, rocks)?)
+        w.drawn = false
+        o.push_str("roads ${w.land.roads.len()}\n")
+        for i in 0..w.land.roads.len() {
+            let s: f64 = 0.0
+            for f in w.land.roads[i] { s += f.to_f64() }
+            let e = w.land.run[i][w.land.run[i].len() - 1]
+            o.push_str("road $i ${w.land.roads[i].len()} ${w.land.road_kind[i]} ${w.land.bridge[i].len()} ${std.f64.floor(s + 0.5).to_i64()} ${std.f32.floor(e * 100.0 + 0.5).to_i64()}\n")
+        }
+        let r = land.Rnd.new(7)
+        for c in 0..8 {
+            let n = (c * 9 + 3) % w.land.sites.len()
+            let cx = w.land.sites[n].x + 90.0
+            let cz = w.land.sites[n].z - 70.0
+            let t = std.perf.now_ns()
+            w.centre(cx, cz, true)
+            std.sys.Stdio.write_out("centre $c ${ms(t)} ms\n")?
+            line(mut o, "centre", [cx, cz])
+            for k in 0..256 {
+                let st: f32 = 0.0
+                let sr: f32 = 0.0
+                for i in 0..w.tree_n[k].to_u64() * 6 { st += w.trees[k * 4200 + i] * 0.001 }
+                for i in 0..w.rock_n[k].to_u64() * 5 { sr += w.rocks[k * 320 + i] * 0.001 }
+                o.push_str("trees ${w.tree_n[k]} ${w.rock_n[k]}\n")
+                line(mut o, "treesum", [st, sr])
+                for i in 0..std.num.min(3, w.tree_n[k].to_u64()) {
+                    let j = k * 4200 + i * 6
+                    line(mut o, "tree", w.trees.view_of()[j..j + 6])
+                }
+            }
+            for k in 0..30 {
+                let x = cx + (r.f() - 0.5) * 700.0
+                let z = cz + (r.f() - 0.5) * 700.0
+                if k >= 20 {
+                    let bd: f32 = 1.0e9
+                    let gx: f32 = 0.0
+                    let gz: f32 = 0.0
+                    for rd in w.land.roads {
+                        let i: u64 = 0
+                        while i < rd.len() {
+                            let d = land.hyp(rd[i] - x, rd[i + 1] - z)
+                            if d < bd {
+                                bd = d
+                                gx = rd[i]
+                                gz = rd[i + 1]
+                            }
+                            i += 3
+                        }
+                    }
+                    if bd < 300.0 {
+                        x = gx + r.f() * 4.0 - 2.0
+                        z = gz + r.f() * 4.0 - 2.0
+                    }
+                }
+                line(mut o, "spot", [x, z])
+                line(mut o, "coarse", [w.land.coarse(x, z), w.land.wild(x, z), w.land.water_at(x, z)])
+                match w.land.road(x, z) {
+                    .Some(q) => line(mut o, "road", [1.0, q.d, q.y, q.kind.to_f32(), q.side])
+                    .None => line(mut o, "road", [0.0, 0.0, 0.0, 0.0, 0.0])
+                }
+                line(mut o, "base", [w.base(x, z), w.ground(x, z)])
+                let s = w.soil(x, z)
+                line(mut o, "soil", [s.t, s.p0, s.p1, s.eta, s.mu, s.slip_gain, s.mud, s.snow, s.ice, s.rock, s.packed, s.water, s.water_y, s.sand, s.tar, s.steep, s.gx, s.gz, s.loose])
+                let rk = w.rocks_near(x, z).to_vec()
+                o.push_str("rocks ${rk.len()}\n")
+                for i in rk { line(mut o, "rocktop", [w.rock_at(i, w.rocks[i.to_u64()] + 0.1, w.rocks[i.to_u64() + 1] - 0.1), w.rock_at(i, x, z)]) }
+                let rad: f32 = 0.0
+                let tr = w.trees_in(land.fl(x / 8.0), land.fl(z / 8.0)).to_vec()
+                for i in tr { rad += w.tree_radius(i.to_u64()) }
+                line(mut o, "near", [tr.len().to_f32(), rad])
+                for _ in 0..8 { w.press(x, z, 0.013, 0.1) }
+                line(mut o, "pressed", [w.pressed(x, z), w.ground(x + 0.03, z), w.water_depth(x, z)])
+            }
+        }
+        std.sys.Fs.write(a[2], o.into_vec())?
+        let px = w.land.sites[30].x
+        let pz = w.land.sites[30].z
+        let bx = (px / 128.0).to_i32()
+        let bz = (pz / 128.0).to_i32()
+        for _ in 0..3 {
+            let keep: f32 = 0.0
+            let t = std.perf.now_ns()
+            for i in 0..64 {
+                let j = i.to_i32()
+                keep += w.land.make(bx - 4 + j % 8, bz - 4 + j / 8).h[7]
+            }
+            let m = ms(t) / 64.0
+            t = std.perf.now_ns()
+            for i in 0..64 {
+                let j = i.to_i32()
+                keep += w.land.grow(bx - 4 + j % 8, bz - 4 + j / 8).n.to_f32()
+            }
+            std.sys.Stdio.write_out("make $m ms  grow ${ms(t) / 64.0} ms each  $keep\n")?
+        }
+        w.centre(px, pz, true)
+        let sum: f32 = 0.0
+        for _ in 0..4 {
+            let t = std.perf.now_ns()
+            let h0 = std.perf.heap_allocs()
+            for i in 0..1000000 { sum += w.ground(px + (i % 977).to_f32() * 0.031, pz + (i % 641).to_f32() * 0.043) }
+            let m = ms(t)
+            t = std.perf.now_ns()
+            for i in 0..1000000 { sum += w.soil(px + (i % 977).to_f32() * 0.031, pz + (i % 641).to_f32() * 0.043).mu }
+            let n = ms(t)
+            t = std.perf.now_ns()
+            for i in 0..1000000 { w.press(px + (i % 977).to_f32() * 0.031, pz + (i % 641).to_f32() * 0.043, 0.00001, 0.0) }
+            std.sys.Stdio.write_out("ground $m ns  soil $n ns  press ${ms(t)} ns  $sum  allocations ${std.perf.heap_allocs() - h0}\n")?
+        }
+        let t = std.perf.now_ns()
+        for i in 0..200 {
+            let j = i.to_i32()
+            let _ = w.tile((px / 16.0).to_i32() + 15 + j % 20 - 10, (pz / 16.0).to_i32() + 15 + j / 20 - 5)
+        }
+        std.sys.Stdio.write_out("fine piece ${ms(t) / 200.0} ms\n")?
     }
 }
-@export("Java_com_jainz_blood_Native_testFloraSheet")
-pub fn test_sheet(env: u64, cls: u64, game: u64) -> i32 { let _ = env ^ cls
-    std.hot.try_with_box_mut<Flo, i32>(game) { mut g => g.sheet.to_i32() } ?? 0 }
-
-/// One picture into the screen from `up` m above the ground, looking `a` round; with shadows of its own.
-@export("Java_com_jainz_blood_Native_testFloraDraw")
-pub fn test_draw(env: u64, cls: u64, game: u64, w: i32, h: i32, a: f32, up: f32) -> i32 { let _ = env ^ cls
-    provide { gl.Gl, sys.C } { std.hot.try_with_box_mut<Flo, i32>(game) { mut g =>
-        g.fr.cam.at = [g.at[0], g.at[1] + up, g.at[2]]
-        aim(mut g.fr, a, w, h)
-        g.f.gather(mut g.w, g.fr)
-        let at = g.at
-        let sun = g.fr.env.sun
-        let v = m4.look([0.0, 0.0, 0.0], [-sun[0], -sun[1], -sun[2]], [0.0, 1.0, 0.0])
-        let c: [f32; 3] = [0.0; 3]
-        for i in 0..3 { c[i] = v.m[i] * at[0] + v.m[4 + i] * at[1] + v.m[8 + i] * at[2] }
-        let light = m4.mul(m4.ortho(c[0] - 40.0, c[0] + 40.0, c[1] - 40.0, c[1] + 40.0, -c[2] - 190.0, -c[2] + 190.0), v)
-        g.shadow.bind()
-        gl.Gl.enable(gl.DEPTH_TEST)
-        gl.Gl.depth_mask(true)
-        gl.Gl.clear(gl.DEPTH_BUFFER_BIT)
-        gl.Gl.enable(gl.POLYGON_OFFSET_FILL)
-        gl.Gl.polygon_offset(1.6, 2.5)
-        // once in one go, then as the wide one in parts; the same shadows twice
-        g.f.shadow(g.w, g.fr, light, at, 40.0, [0, 1, 1])
-        let one = g.f.tris
-        g.f.shadow(g.w, g.fr, light, at, 40.0, [0, 0, 4])
-        for i in 0i32..4 { g.f.shadow(g.w, g.fr, light, at, 40.0, [i, i + 1, 4]) }
-        sys.log(g.log, "shadow triangles: at once $one, in parts ${g.f.tris - one}")
-        gl.Gl.disable(gl.POLYGON_OFFSET_FILL)
-        let bias = m4.id()
-        bias.m = [0.5, 0.0, 0.0, 0.0, 0.0, 0.5, 0.0, 0.0, 0.0, 0.0, 0.5, 0.0, 0.5, 0.5, 0.5, 1.0]
-        g.fr.sm0 = m4.mul(bias, light)
-        g.fr.sm1 = g.fr.sm0
-        gl.Gl.bind_framebuffer(gl.FRAMEBUFFER, 0)
-        gl.Gl.viewport(0, 0, w, h)
-        gl.Gl.clear_color(0.45, 0.55, 0.65, 1.0)
-        gl.Gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT)
-        g.f.tris = 0
-        g.f.draws = 0
-        g.f.draw(g.w, g.fr, g.looks)
-        sys.log(g.log, "picture: ${g.f.draws} draws, ${g.f.tris} triangles, gl error ${gl.Gl.get_error()}")
-        1 } ?? 0 } }
-
-/// How long the choosing takes: a thousand frames while the camera turns once.
-@export("Java_com_jainz_blood_Native_testFloraSpeed")
-pub fn test_speed(env: u64, cls: u64, game: u64) -> i32 { let _ = env ^ cls
-    provide { gl.Gl, sys.C } { std.hot.try_with_box_mut<Flo, i32>(game) { mut g =>
-        g.fr.cam.at = g.at
-        let q = g.fr.q
-        for r in 0..6 {
-            // the last rounds without grass, to tell the two apart
-            if r > 3 { g.fr.q.meadow = 0.0 }
-            let heap = std.perf.heap_allocs()
-            let sum: u64 = 0
-            for i in 0..1000 { aim(mut g.fr, i.to_f32() * 0.00628, 1280, 576)
-                let t = std.perf.now_ns()
-                g.f.gather(mut g.w, g.fr)
-                sum += std.perf.now_ns() - t }
-            heap = std.perf.heap_allocs() - heap
-            sys.log(g.log, "gather: ${(sum / 1000).to_f32() / 1000000.0} ms each, $heap allocations")
-        }
-        g.fr.q = q
-        1 } ?? 0 } }
