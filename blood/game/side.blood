@@ -1,0 +1,90 @@
+/// What stands along the roads, set out by rule and kind of road, the same every time: lamps, power lines,
+/// posts, rails, signs, fences, culverts and bridges.
+namespace side
+
+/// Where a road is at so many metres along it: place, level, direction, slope. `seg` is remembered, so
+/// walking along a road is cheap.
+@derive(Copy)
+pub struct Spot { pub seg: u64 = 0, pub x: f32 = 0.0, pub z: f32 = 0.0, pub y: f32 = 0.0, pub yaw: f32 = 0.0, pub slope: f32 = 0.0 }
+
+pub fn Spot.go(mut o: Spot, l: land.Land, i: u64, s: f32) {
+    let r: [f32] = l.run[i]
+    let p: [f32] = l.roads[i]
+    let n = r.len()
+    if o.seg >= n - 1 || r[o.seg] > s { o.seg = 0 }
+    while o.seg + 2 < n && r[o.seg + 1] < s { o.seg += 1 }
+    let g = o.seg
+    let m = land.mx(0.01, r[g + 1] - r[g])
+    let t = land.mx(0.0, land.mn(1.0, (s - r[g]) / m))
+    let k = g * 3
+    o.x = p[k] + (p[k + 3] - p[k]) * t
+    o.z = p[k + 1] + (p[k + 4] - p[k + 1]) * t
+    o.y = p[k + 2] + (p[k + 5] - p[k + 2]) * t
+    let a = (if g > 0 { g - 1 } else { 0 }) * 3
+    let b = std.num.min(n - 1, g + 2) * 3
+    o.yaw = land.atan2f(p[b] - p[a], p[b + 1] - p[a + 1])
+    o.slope = (p[k + 5] - p[k + 2]) / m
+}
+/// o metres to the right
+pub fn Spot.sx(q: Spot, o: f32) -> f32 { q.x - land.cosf(q.yaw) * o }
+pub fn Spot.sz(q: Spot, o: f32) -> f32 { q.z + land.sinf(q.yaw) * o }
+
+/// How far the nearest place is.
+pub fn site(l: land.Land, x: f32, z: f32) -> f32 {
+    let b: f32 = 1.0e9
+    for s in l.sites { b = land.mn(b, land.hyp(s.x - x, s.z - z)) }
+    b
+}
+@overflow(wrap) fn hash(a: i32, b: i32) -> f32 {
+    let h: u32 = (a * 374761393 + b * 668265263).to_u32()
+    let g: u32 = (h ^ (h >> 13)) * 1274126177
+    ((g ^ (g >> 16)) & 0xffff).to_f32() / 65535.0
+}
+fn over(l: land.Land, i: u64, s: f32) -> bool {
+    for b in l.bridge[i] { if s > b[0] - 1.0 && s < b[1] + 1.0 { return true } }
+    false
+}
+
+/// The feet of a line of poles beside road i and which start a new line.
+fn poles(l: land.Land, mut q: Spot, i: u64, step: f32, off: f32, big: bool, len: f32) -> Vec<([f32; 3], bool)> {
+    let set: Vec<([f32; 3], bool)> = []
+    let m = std.num.max(1, land.fl((len - 60.0) / step + 0.5))
+    let st = (len - 60.0) / m.to_f32()
+    let has = false
+    let skip: i32 = 0
+    for k in 0..m + 1 {
+        let s = 30.0 + k.to_f32() * st
+        q.go(l, i, s)
+        let x = q.sx(off)
+        let z = q.sz(off)
+        let y = l.stand(x, z)
+        let ok = l.clear(x, z, if big { 5.0 } else { 1.4 }) && site(l, x, z) > (if big { 60.0 } else { 27.0 }) && l.water_at(x, z) < y + 0.4 && !(over(l, i, s) && !big)
+        if !ok {
+            skip += 1
+            if skip > 1 { has = false }
+            continue
+        }
+        set.push(([x, y, z], !has))
+        has = true
+        skip = 0
+    }
+    set
+}
+/// Only the wires, for the woods to keep clear of.
+pub fn lines(l: land.Land) -> Vec<[f32; 5]> {
+    let out: Vec<[f32; 5]> = []
+    for i in 0..l.roads.len() {
+        let kd = l.road_kind[i]
+        if l.roads[i].len() <= 12 || land.rutted(kd) { continue }
+        let q = Spot {}
+        let len = l.run[i][l.run[i].len() - 1]
+        let hw = land.HW[kd.to_u64()]
+        let sd: f32 = if hash(i.to_i32(), 3) < 0.5 { 1.0 } else { -1.0 }
+        if kd == 0 && len > 250.0 { spans(poles(l, mut q, i, 46.0, sd * (hw + 3.6), false, len), 2.9, mut out) }
+        if kd == 3 { spans(poles(l, mut q, i, 170.0, sd * (hw + 27.0), true, len), 7.0, mut out) }
+    }
+    out
+}
+fn spans(set: Vec<([f32; 3], bool)>, w: f32, mut out: Vec<[f32; 5]>) {
+    for k in 1..set.len() { if !set[k].1 { out.push([set[k - 1].0[0], set[k - 1].0[2], set[k].0[0], set[k].0[2], w]) } }
+}
