@@ -5,7 +5,13 @@ namespace cars
 @derive(Copy)
 priv struct Set { body: i32, fine: i32, glass: i32, axle_f: i32, axle_r: i32, wheel: i32, mud: i32, snork: i32, winch: i32, guard: i32 }
 
-pub struct Cars { pub shapes: models.Models, model: glx.Prog, inst: glx.Prog, ids: Vec<str>, sets: Vec<Set>, helm: i32
+/// What a vehicle can carry.
+pub const LOADS: [str; 12] = ["crates", "logs", "barrels", "ms_gen", "ms_digger", "ms_pipes", "ms_trunks", "ms_tank", "ms_trafo", "ms_stone", "ms_boat", "ms_cont"]
+/// Where a load is in LOADS, -1 if there is none of that name.
+pub fn load(name: str) -> i32 { for i in 0..LOADS.len() { if LOADS[i].eq(name) { return i.to_i32() } }
+    -1 }
+
+pub struct Cars { pub shapes: models.Models, model: glx.Prog, inst: glx.Prog, ids: Vec<str>, sets: Vec<Set>, helm: i32, loads: [i32; 12]
     /// draw calls and triangles since the frame began
     pub n: [i32; 2]
     /// the player's number plate, and what it was made for
@@ -21,7 +27,9 @@ pub fn Cars.new(pack: sys.Pack) -> Cars needs { gl.Gl, sys.C } fails { sys.Stop 
     let inst = glx.Prog.new(pack, "props", "model.vert", "model.frag", true, [])?
     let shapes = models.load(pack)?
     let helm = shapes.find("helm")
-    Cars { shapes, model, inst, ids: [], sets: [], helm, n: [0, 0], plate: glx.Geo { vao: 0, vbo: 0, ibo: 0, count: 0 }, plate_id: "", plate_text: "" }
+    let loads: [i32; 12] = [-1; 12]
+    for i in 0..LOADS.len() { loads[i] = shapes.find(LOADS[i]) }
+    Cars { shapes, model, inst, ids: [], sets: [], helm, loads, n: [0, 0], plate: glx.Geo { vao: 0, vbo: 0, ibo: 0, count: 0 }, plate_id: "", plate_text: "" }
 }
 pub fn Cars.check(mut c: Cars) needs { gl.Gl } fails { sys.Stop } { c.model.check()?
     c.inst.check()? }
@@ -108,12 +116,12 @@ pub fn Cars.draw(mut c: Cars, f: frame.Frame, w: world.World, all: [veh.Vehicle]
             c.plate_id = car.s.id.clone()
             c.plate_text = sc.plate.clone()
         }
-        if own { solid(c.model, c.shapes, mut c.n, f, w, k, car, set, own, mask, c.helm, sc.dust)
-            if c.plate.count > 0 && far(k, f) < FINE { stuck(c.model, mut c.n, c.plate, k) } } else { solid(c.inst, c.shapes, mut c.n, f, w, k, car, set, own, mask, c.helm, sc.dust) }
+        if own { solid(c.model, c.shapes, mut c.n, f, w, k, car, set, own, mask, c.helm, c.loads, sc.dust)
+            if c.plate.count > 0 && far(k, f) < FINE { stuck(c.model, mut c.n, c.plate, k) } } else { solid(c.inst, c.shapes, mut c.n, f, w, k, car, set, own, mask, c.helm, c.loads, sc.dust) }
     }
     gl.Gl.disable(gl.CULL_FACE)
 }
-priv fn solid(p: glx.Prog, shapes: models.Models, mut n: [i32; 2], f: frame.Frame, w: world.World, k: view.Look, car: veh.Vehicle, set: Set, own: bool, mask: f32, helm: i32, dust: [f32; 4]) needs { gl.Gl } {
+priv fn solid(p: glx.Prog, shapes: models.Models, mut n: [i32; 2], f: frame.Frame, w: world.World, k: view.Look, car: veh.Vehicle, set: Set, own: bool, mask: f32, helm: i32, loads: [i32; 12], dust: [f32; 4]) needs { gl.Gl } {
     inputs(p, f)
     p.v4("uPaint", k.paint)
     p.f("uMask", mask)
@@ -123,7 +131,7 @@ priv fn solid(p: glx.Prog, shapes: models.Models, mut n: [i32; 2], f: frame.Fram
     p.f("uBar", if k.lamps && k.bar { lit } else { 0.0 })
     dress(p, f, w, k, car.s)
     dusty(p, f, own, dust)
-    parts(p, shapes, mut n, f, k, car, set, false, helm)
+    parts(p, shapes, mut n, f, k, car, set, false, helm, loads)
 }
 /// the number plate, laid on the paint
 priv fn stuck(p: glx.Prog, mut n: [i32; 2], g: glx.Geo, k: view.Look) needs { gl.Gl } {
@@ -154,11 +162,11 @@ pub fn Cars.shadow(mut c: Cars, p: glx.Prog, f: frame.Frame, all: [veh.Vehicle],
         if dx * dx + dz * dz >= 60.0 * 60.0 { continue }
         let car = all[k.car.to_u64()]
         let set = c.set(car.s.id)
-        parts(p, c.shapes, mut c.n, f, k, car, set, true, c.helm)
+        parts(p, c.shapes, mut c.n, f, k, car, set, true, c.helm, c.loads)
     }
 }
 
-priv fn parts(p: glx.Prog, m: models.Models, mut n: [i32; 2], f: frame.Frame, k: view.Look, v: veh.Vehicle, set: Set, depth: bool, helm: i32) needs { gl.Gl } {
+priv fn parts(p: glx.Prog, m: models.Models, mut n: [i32; 2], f: frame.Frame, k: view.Look, v: veh.Vehicle, set: Set, depth: bool, helm: i32, loads: [i32; 12]) needs { gl.Gl } {
     let s = v.s
     p.f("uTurn", 0.0)
     p.f4("uDirt", k.mud, k.snow, k.wet, 0.0)
@@ -175,6 +183,8 @@ priv fn parts(p: glx.Prog, m: models.Models, mut n: [i32; 2], f: frame.Frame, k:
             p.m("uM", k.m)
         } else { put(m, mut n, set.glass) }
     }
+    if k.load >= 0 { p.m("uM", m4.mul(k.m, m4.trans(k.load_at[0], k.load_at[1], k.load_at[2])))
+        put(m, mut n, loads[k.load.to_u64()]) }
     p.f("uTurn", 0.55)
     p.f4("uDirt", k.mud * 1.1, k.snow * 0.9, k.wet, 0.0)
     for a in 0..2 {

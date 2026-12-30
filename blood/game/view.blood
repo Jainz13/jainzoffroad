@@ -21,7 +21,9 @@ pub struct Camera { pub at: [f32; 3], pub dir: [f32; 3], pub up: [f32; 3], pub f
 
 /// One vehicle to draw: which in the list, where it is at this very moment, its colour (the fourth number: 1 metallic, 2 white roof) and how dirty.
 @derive(Copy)
-pub struct Look { pub car: i32, pub m: m4.Mat, pub paint: [f32; 4], pub mud: f32 = 0.0, pub snow: f32 = 0.0, pub wet: f32 = 0.0, pub lamps: bool = false, pub bar: bool = false, pub brake: bool = false, pub rev: bool = false }
+pub struct Look { pub car: i32, pub m: m4.Mat, pub paint: [f32; 4], pub mud: f32 = 0.0, pub snow: f32 = 0.0, pub wet: f32 = 0.0, pub lamps: bool = false, pub bar: bool = false, pub brake: bool = false, pub rev: bool = false
+    /// what lies on it, a place in `cars.LOADS`, -1 nothing, and where on the body
+    pub load: i32 = -1, pub load_at: [f32; 3] = [0.0; 3] }
 
 /// What the game tells the picture for one frame. `own` is the player's vehicle in the list of vehicles, -1 none.
 pub struct Scene {
