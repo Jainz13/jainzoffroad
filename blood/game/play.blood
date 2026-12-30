@@ -268,6 +268,8 @@ pub struct Play {
     pub map: map.Map
     pub page: pages.Pages
     pub feel: feel.Feel
+    /// cruise and auto drive; how many waypoints were reached when it last looked
+    pub auto: auto.Auto, reached: i32
     pub w: world.World, pub sim: sim.Sim, pub sc: view.Scene, pub pace: Pace, pub state: i32
     smooth: Smooth, acc: f32, tick: u64, time: f32
     /// where the car goes, and which of GO is next
@@ -317,6 +319,7 @@ pub fn Play.new(move w: world.World) -> Play {
     let small = map.Map.new(w.land)
     let begin = spawns.Spawns.new(w.land)
     let p = Play { places: here
+        auto: auto.Auto.new(work.route), reached: 0
         jobs: work
         shop: shop.Shop.new()
         spawns: begin
@@ -527,6 +530,8 @@ priv fn Play.tap(mut p: Play, i: u64, x: f32, y: f32, page: f32) {
     if p.set.steer == 2 && inside(x, y, l - 10.0, 600.0, 270.0, 104.0) { p.tilt.centre()
         p.say("This angle is straight ahead", 1.6)
         return }
+    if inside(x, y, rr - 112.0, 314.0, 116.0, 168.0) { if y < 398.0 { p.tap_cruise() } else { p.tap_auto() }
+        return }
     if y < 92.0 {
         let k = rr + 5.0 - x
         if k >= 301.0 && k < 397.0 { p.open(JOBS)
@@ -708,6 +713,7 @@ priv fn Play.drive(mut p: Play, dt: f32) {
     p.sim.cars[0].handbrake = p.hand
     p.sim.cars[0].winch_cmd = if pull { 1 } else if out { -1 } else { 0 }
     if p.gas > 0.05 && p.hand && p.msg_t <= 0.0 { p.say("Handbrake is on", 1.5) }
+    if p.auto.on() || p.auto.say.len() > 0 { p.by_itself(st, gt, bt, dt) }
 
     p.acc += dt
     let n: i32 = 0
@@ -750,6 +756,27 @@ priv fn Play.drive(mut p: Play, dt: f32) {
     p.smooth.show(mut p.sim.cars, p.acc / veh.DT)
     p.chase(dt)
 }
+/// Cruise and auto drive: they set gas, brake and wheel in place of the player.
+priv fn Play.by_itself(mut p: Play, st: f32, gt: f32, bt: f32, dt: f32) {
+    if p.auto.on() && !p.auto.auto && p.sim.cars[0].gear_mode < 0 && p.sim.cars[0].throttle > 0.0 { p.sim.cars[0].gear_mode = 1 }
+    if p.auto.auto && p.map.arrived != p.reached { p.auto.stop() }
+    p.reached = p.map.arrived
+    let touch = p.held(C_STEER) || p.held(C_LEFT) || p.held(C_RIGHT) || p.k[0] || p.k[1] || padplay.steers(p)
+    if p.auto.update(mut p.w, mut p.sim, p.jobs.route, touch, st, gt, bt, p.hand, dt) { p.ped.clear()
+        if p.auto.auto { p.gas = p.sim.cars[0].throttle
+            p.steer = -p.sim.cars[0].steer_in }
+        p.brk = p.sim.cars[0].brake }
+    p.tell_auto()
+}
+priv fn Play.tell_auto(mut p: Play) { if p.auto.say.len() == 0 { return }
+    let s = std.mem.take(mut p.auto.say)
+    let t = p.auto.say_t
+    p.say(s, t) }
+pub fn Play.tap_cruise(mut p: Play) { p.auto.tap_cruise(mut p.sim, p.hand)
+    p.tell_auto() }
+pub fn Play.tap_auto(mut p: Play) { p.reached = p.map.arrived
+    p.auto.tap_auto(mut p.w, mut p.sim, p.jobs.route, p.hand, p.steer_t)
+    p.tell_auto() }
 /// The job goes on: what it wants to say, and a save when it changes.
 priv fn Play.work(mut p: Play, dt: f32) {
     let (had, tx) = (p.jobs.has, p.jobs.route.tx)
@@ -956,6 +983,12 @@ pub fn Play.hud(mut p: Play, mut u: ui.Ui, draws: i32, tris: i32, w: i32, h: i32
     p.map.draw(mut u, p.w.land, p.sim.cars[0].p, p.sim.cars[0].yaw(), l + 10.0, [p.jobs.route.tx, p.jobs.route.tz])
     let both = p.goals(mut u)
     if p.compare { p.show_compare(mut u, draws, tris, w, h) }
+    jobpage.hud(p, mut u)
+    if p.hands.on { let a = p.jobs.action(p.w.land, p.sim)
+        padplay.hud(p, mut u, if a == jobs.NOTHING { "" } else { jobs.button(a) }, if p.auto.cruise { whole(p.auto.set) } else { -1 }, p.auto.auto, p.jobs.has)
+        p.message(mut u, if both { 112.0 } else { 82.0 }, 0.62)
+        p.readout(mut u, w, h, -1, 0)
+        return }
     // top right
     u.chip("menu", "", rr - 64.0, 20.0, 64.0, 64.0, false, ui.AMBER)
     u.chip("map", "", rr - 138.0, 20.0, 64.0, 64.0, false, ui.AMBER)
@@ -973,6 +1006,12 @@ pub fn Play.hud(mut p: Play, mut u: ui.Ui, draws: i32, tris: i32, w: i32, h: i32
     // the brake pedal drives backwards now
     if v.gear_mode < 0 { u.panel(rr - 236.0, 500.0, 82.0, 48.0, 14.0, ui.AMBER, 0.95)
         u.text("R", rr - 195.0, 502.0, 40.0, 0, ui.INK, 1.0) }
+    // cruise control and auto drive
+    let cr = p.auto.cruise
+    u.chip("", "", rr - 104.0, 320.0, 96.0, 72.0, cr, ui.AMBER)
+    u.text("CRUISE", rr - 56.0, if cr { 326.0 } else { 342.0 }, 22.0, 0, if cr { ui.INK } else { ui.WHITE }, 1.0)
+    if cr { u.text("${whole(p.auto.set)}", rr - 56.0, 348.0, 36.0, 0, ui.INK, 1.0) }
+    u.chip("", "AUTO", rr - 104.0, 404.0, 96.0, 72.0, p.auto.auto, ui.AMBER)
     // transfer case, diffs, winch, handbrake
     let page = u.w
     u.chip("", match v.drive { 0 => "2H", 1 => "4H", _ => "4L" }, bx(page, 0), BY, BS, BS, v.drive == veh.L4, ui.AMBER)
@@ -984,16 +1023,29 @@ pub fn Play.hud(mut p: Play, mut u: ui.Ui, draws: i32, tris: i32, w: i32, h: i32
     else { let a = p.jobs.action(p.w.land, p.sim)
         if a != jobs.NOTHING { u.panel(page / 2.0 - 150.0, 502.0, 300.0, 92.0, 26.0, ui.AMBER, 1.0)
             u.text(jobs.button(a), page / 2.0, 522.0, 46.0, 0, ui.INK, 1.0) } }
-    jobpage.hud(p, mut u)
     p.message(mut u, if both { 112.0 } else { 82.0 }, 0.62)
-    if p.set.fps { p.line.clear()
-        std.text.push_i64(mut p.line, whole(p.pace.fps).to_i64())
-        p.line.push(" fps  ")
+    p.readout(mut u, w, h, draws, tris)
+}
+/// How fast it runs, in one line: pictures a second, how long one takes, and its size; draws below 0: without what was drawn.
+priv fn Play.readout(mut p: Play, mut u: ui.Ui, w: i32, h: i32, draws: i32, tris: i32) needs { gl.Gl } {
+    if !p.set.fps { return }
+    p.line.clear()
+    std.text.push_i64(mut p.line, whole(p.pace.fps).to_i64())
+    p.line.push(" fps  ")
+    let ms = whole(p.pace.ms * 10.0).to_i64()
+    std.text.push_i64(mut p.line, ms / 10)
+    p.line.push(".")
+    std.text.push_i64(mut p.line, ms % 10)
+    p.line.push(" ms  ")
+    std.text.push_i64(mut p.line, w.to_i64())
+    p.line.push("x")
+    std.text.push_i64(mut p.line, h.to_i64())
+    if draws >= 0 { p.line.push("  ")
         std.text.push_i64(mut p.line, draws.to_i64())
         p.line.push(" draws  ")
         std.text.push_i64(mut p.line, (tris / 1000).to_i64())
-        p.line.push("k")
-        u.text(p.line, l + 4.0, 342.0, 20.0, -1, ui.WHITE, 0.8) }
+        p.line.push("k") }
+    u.text(p.line, p.l + 4.0, 342.0, 20.0, -1, ui.WHITE, 0.8)
 }
 priv fn Play.wheel_ui(p: Play, mut u: ui.Ui, wx: f32) needs { gl.Gl } {
     let held = p.held(C_STEER)
