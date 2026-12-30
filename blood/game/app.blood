@@ -14,7 +14,7 @@ struct Game {
     fd: i32, flag: [f32; 2], lies: bool
 }
 
-@export("Java_com_jainz_blood_Native_open")
+@export("offroad_open")
 pub fn open(env: u64, cls: u64, fd: i32, base: i64, log: i32) -> u64 {
     let _ = env ^ cls
     provide { sys.C } {
@@ -28,12 +28,12 @@ pub fn open(env: u64, cls: u64, fd: i32, base: i64, log: i32) -> u64 {
     }
 }
 /// The box both threads share, for `crew`.
-@export("Java_com_jainz_blood_Native_mail")
+@export("offroad_mail")
 pub fn mail(env: u64, cls: u64, game: u64) -> u64 { let _ = env ^ cls
     std.hot.try_with_box<Game, u64>(game) { g => g.mail } ?? 0 }
 
 /// The phone gave us a new graphics context: whatever was in the old one is gone.
-@export("Java_com_jainz_blood_Native_start")
+@export("offroad_start")
 pub fn start(env: u64, cls: u64, game: u64) -> i32 {
     let _ = env ^ cls
     provide { gl.Gl, sys.C } {
@@ -54,7 +54,7 @@ pub fn start(env: u64, cls: u64, game: u64) -> i32 {
 }
 
 /// One picture. Gives how many a second the player wants, 0 when the game can't go on.
-@export("Java_com_jainz_blood_Native_frame")
+@export("offroad_frame")
 pub fn frame(env: u64, cls: u64, game: u64, w: i32, h: i32, dt: f32) -> i32 {
     let _ = env ^ cls
     provide { gl.Gl, sys.C } {
@@ -155,7 +155,7 @@ priv fn hundredths(v: f32) -> str { let n = (std.f32.clamp(v, 0.0, 9999.0) * 100
     "${n / 100}.${n / 10 % 10}${n % 10}" }
 
 /// A finger: 0 down, 1 moved, 2 up; in pixels from the top left.
-@export("Java_com_jainz_blood_Native_touch")
+@export("offroad_touch")
 pub fn touch(env: u64, cls: u64, game: u64, id: i32, action: i32, x: f32, y: f32) {
     let _ = env ^ cls
     let _ = std.hot.try_with_box_mut<Game, bool>(game) { mut g =>
@@ -163,19 +163,19 @@ pub fn touch(env: u64, cls: u64, game: u64, id: i32, action: i32, x: f32, y: f32
         true }
 }
 /// 0 left, 1 right, 2 gas, 3 brake, 4 handbrake, 5 camera.
-@export("Java_com_jainz_blood_Native_key")
+@export("offroad_key")
 pub fn key(env: u64, cls: u64, game: u64, code: i32, down: i32) { let _ = env ^ cls
     let _ = std.hot.try_with_box_mut<Game, bool>(game) { mut g => for p in mut g.play { if !hands.key(mut p, code, down != 0) { p.key(code, down != 0) } }
         true } }
 /// A pad's stick or trigger: 0 steering -1..1, 1 gas 0..1, 2 brake 0..1.
-@export("Java_com_jainz_blood_Native_axis")
+@export("offroad_axis")
 pub fn axis(env: u64, cls: u64, game: u64, id: i32, v: f32) { let _ = env ^ cls
     let _ = std.hot.try_with_box_mut<Game, bool>(game) { mut g => for p in mut g.play {
             if hands.axis(mut p, id, v) { continue }
             if id == 0 { p.steer_t = std.f32.clamp(v, -1.0, 1.0) } else if id == 1 { p.gas_t = std.f32.clamp(v, 0.0, 1.0) } else if id == 2 { p.brk_t = std.f32.clamp(v, 0.0, 1.0) } }
         true } }
 /// Android's way back: closes the page shown. 1 when the garage was left with it, so the game may close.
-@export("Java_com_jainz_blood_Native_back")
+@export("offroad_back")
 pub fn back(env: u64, cls: u64, game: u64) -> i32 { let _ = env ^ cls
     std.hot.try_with_box_mut<Game, i32>(game) { mut g => let n: i32 = 0
         for p in mut g.play { if p.state == play.TRAVEL || g.step < 4 { return 1 }
@@ -185,44 +185,44 @@ pub fn back(env: u64, cls: u64, game: u64) -> i32 { let _ = env ^ cls
         n } ?? 1 }
 /// The file of the save, open for reading and writing. Before the first picture.
 /// (Java writes an underline in a name as _1 here.)
-@export("Java_com_jainz_blood_Native_save_1file")
+@export("offroad_save_1file")
 pub fn save_file(env: u64, cls: u64, game: u64, fd: i32) { let _ = env ^ cls
     let _ = std.hot.try_with_box_mut<Game, bool>(game) { mut g => g.fd = fd
         true } }
 /// 0 starting, 1 on the way to a place, 2 driving, 3 garage, 4 workshop, 5 jobs, 6 map, 7 menu, 8 heavy missions, 9 vibration, 20 controller.
-@export("Java_com_jainz_blood_Native_state")
+@export("offroad_state")
 pub fn state(env: u64, cls: u64, game: u64) -> i32 { let _ = env ^ cls
     std.hot.try_with_box<Game, i32>(game) { g => if g.step < 4 || g.play.len() == 0 { 0 } else { g.play[0].state } } ?? 0 }
 /// What is cut from the screen, in pixels: at the left, at the right, and how round the corners are.
-@export("Java_com_jainz_blood_Native_edges")
+@export("offroad_edges")
 pub fn edges(env: u64, cls: u64, game: u64, l: f32, r: f32, corner: f32) { let _ = env ^ cls
     let _ = std.hot.try_with_box_mut<Game, bool>(game) { mut g => g.edge = [l, r, corner]
         true } }
 /// The car drives itself, and how fast it runs is logged every second.
-@export("Java_com_jainz_blood_Native_demo")
+@export("offroad_demo")
 pub fn demo(env: u64, cls: u64, game: u64) { let _ = env ^ cls
     let _ = std.hot.try_with_box_mut<Game, bool>(game) { mut g => g.demo = true
         for p in mut g.play { p.demo = true }
         true } }
-@export("Java_com_jainz_blood_Native_pause")
+@export("offroad_pause")
 pub fn pause(env: u64, cls: u64, game: u64) { let _ = env ^ cls
     let _ = std.hot.try_with_box_mut<Game, bool>(game) { mut g => provide { sys.C } { for p in mut g.play { p.calm()
             hands.away(mut p)
             if g.step >= 4 && p.state != play.TRAVEL { pages.save(mut p)
                 let _ = p.set.write() } } }
         true } }
-@export("Java_com_jainz_blood_Native_resume")
+@export("offroad_resume")
 pub fn resume(env: u64, cls: u64, game: u64) { let _ = env ^ cls
     let _ = std.hot.try_with_box_mut<Game, bool>(game) { mut g => for p in mut g.play { p.calm() }
         true } }
 /// The game is over; its memory goes back. The mail stays, as the other thread may still look into it.
-@export("Java_com_jainz_blood_Native_close")
+@export("offroad_close")
 pub fn close(env: u64, cls: u64, game: u64) { let _ = env ^ cls
     let _ = std.hot.try_box_drop<Game>(game) }
 
 // ---------------------------------------------------------------- the thread that makes land
 
-@export("Java_com_jainz_blood_Native_crew")
+@export("offroad_crew")
 pub fn crew(env: u64, cls: u64, fd: i32, base: i64, log: i32, mail: u64) -> u64 {
     let _ = env ^ cls
     provide { sys.C } {
@@ -234,9 +234,9 @@ pub fn crew(env: u64, cls: u64, fd: i32, base: i64, log: i32, mail: u64) -> u64 
     }
 }
 /// 1 something was made, 0 nothing to do just now, -1 it broke.
-@export("Java_com_jainz_blood_Native_work")
+@export("offroad_work")
 pub fn work_once(env: u64, cls: u64, crew: u64) -> i32 { let _ = env ^ cls
     std.hot.try_with_box_mut<work.Worker, i32>(crew) { mut k => k.step() } ?? -1 }
-@export("Java_com_jainz_blood_Native_home")
+@export("offroad_home")
 pub fn home(env: u64, cls: u64, crew: u64) { let _ = env ^ cls
     let _ = std.hot.try_box_drop<work.Worker>(crew) }

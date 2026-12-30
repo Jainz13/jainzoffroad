@@ -94,7 +94,7 @@ pub fn hex(b: [u8; 78]) -> [u8; 156] {
 priv fn letter(n: u8) -> u8 { if n < 10 { n + 48 } else { n + 87 } }
 
 /// Writes a report as letters into an open pipe, for the shell to read. 156 when all went through.
-@export("Java_com_jainz_blood_Native_report")
+@export("offroad_report")
 pub fn report(env: u64, cls: u64, fd: i32, seq: i32, gas: u64, brake: u64, heavy: i32, light: i32) -> i32 {
     let _ = env ^ cls
     let h = hex(build(seq, gas, brake, heavy, light, -1))

@@ -1,0 +1,13 @@
+/// For the test of the door: breaks on purpose, as a list read past its end does.
+namespace trapprobe
+
+@export("offroad_testTrap")
+pub fn trap(env: u64, cls: u64, n: i32) -> i32 { let _ = env ^ cls
+    let a: Vec<i32> = [1, 2]
+    a[n.to_u64()] }
+
+pub extern service In { fn trap(env: u64, cls: u64, n: i32) -> i32 = "offroad_testTrap" }
+@export("Java_com_jainz_blood_Native_testTrap")
+pub fn door(env: u64, cls: u64, n: i32) -> i32 { provide { In, door.In, sys.C } { let r = In.trap(env, cls, n)
+        door.why("testTrap")
+        r } }

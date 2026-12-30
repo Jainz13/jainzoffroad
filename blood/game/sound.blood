@@ -204,18 +204,18 @@ pub fn Mixer.fill(mut m: Mixer, n: u64) -> [u8] {
 pub fn Mixer.set(mut m: Mixer, h: Heard) { m.h = h
     m.hit() }
 
-@export("Java_com_jainz_blood_Native_mixer")
+@export("offroad_mixer")
 pub fn mixer(env: u64, cls: u64, rate: i32, box: u64) -> u64 { let _ = env ^ cls
     match std.hot.try_box_new(Mixer.new(rate, box)) { .Ok(h) => h, .Err(_) => 0 } }
 /// Reckons n samples and writes them into the pipe fd, 4 bytes each. Gives how many bytes went in, 0 or less when it broke.
 /// hush: the game is away, fade out. n is at most 4096, less than a pipe holds.
-@export("Java_com_jainz_blood_Native_mix")
+@export("offroad_mix")
 pub fn mix(env: u64, cls: u64, mixer: u64, fd: i32, n: i32, hush: i32) -> i32 { let _ = env ^ cls
     provide { sys.C } { std.hot.try_with_box_mut<Mixer, i32>(mixer) { mut m =>
             m.listen()
             m.hold = hush != 0
             let k = std.num.clamp(n, 1, 4096).to_u64()
             sys.C.write(fd, m.fill(k), k * 4).to_i32() } ?? -1 } }
-@export("Java_com_jainz_blood_Native_mute")
+@export("offroad_mute")
 pub fn mute(env: u64, cls: u64, mixer: u64) { let _ = env ^ cls
     let _ = std.hot.try_box_drop<Mixer>(mixer) }

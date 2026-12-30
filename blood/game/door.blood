@@ -1,0 +1,155 @@
+/// The door between the shell and the game. When a part of the game breaks (a place outside a list, a sum too big),
+/// Blood leaves that call, gives 0 and keeps the reason only until the next call. So every call goes through here:
+/// the reason is written down at once, as a line "STOP: ...", on the error stream, which the shell joins to the log.
+/// Each function here is the one of the same name in app, hands, sound or padreport, where it is explained.
+namespace door
+
+pub extern service In {
+    fn open(env: u64, cls: u64, fd: i32, base: i64, log: i32) -> u64 = "offroad_open"
+    fn mail(env: u64, cls: u64, game: u64) -> u64 = "offroad_mail"
+    fn start(env: u64, cls: u64, game: u64) -> i32 = "offroad_start"
+    fn frame(env: u64, cls: u64, game: u64, w: i32, h: i32, dt: f32) -> i32 = "offroad_frame"
+    fn touch(env: u64, cls: u64, game: u64, id: i32, action: i32, x: f32, y: f32) = "offroad_touch"
+    fn key(env: u64, cls: u64, game: u64, code: i32, down: i32) = "offroad_key"
+    fn axis(env: u64, cls: u64, game: u64, id: i32, v: f32) = "offroad_axis"
+    fn back(env: u64, cls: u64, game: u64) -> i32 = "offroad_back"
+    fn save_1file(env: u64, cls: u64, game: u64, fd: i32) = "offroad_save_1file"
+    fn state(env: u64, cls: u64, game: u64) -> i32 = "offroad_state"
+    fn edges(env: u64, cls: u64, game: u64, l: f32, r: f32, corner: f32) = "offroad_edges"
+    fn demo(env: u64, cls: u64, game: u64) = "offroad_demo"
+    fn pause(env: u64, cls: u64, game: u64) = "offroad_pause"
+    fn resume(env: u64, cls: u64, game: u64) = "offroad_resume"
+    fn close(env: u64, cls: u64, game: u64) = "offroad_close"
+    fn crew(env: u64, cls: u64, fd: i32, base: i64, log: i32, mail: u64) -> u64 = "offroad_crew"
+    fn work(env: u64, cls: u64, crew: u64) -> i32 = "offroad_work"
+    fn home(env: u64, cls: u64, crew: u64) = "offroad_home"
+    fn wish(env: u64, cls: u64, game: u64) -> i32 = "offroad_wish"
+    fn feel(env: u64, cls: u64, game: u64, which: i32) -> u64 = "offroad_feel"
+    fn tell(env: u64, cls: u64, game: u64, what: i32, v: i32) = "offroad_tell"
+    fn word(env: u64, cls: u64, game: u64, what: i32, part: i32, eight: u64) = "offroad_word"
+    fn range(env: u64, cls: u64, game: u64, a: i32, min: f32, max: f32, flat: f32) = "offroad_range"
+    fn pad(env: u64, cls: u64, game: u64, vendor: i32, key_c: i32) = "offroad_pad"
+    fn lean(env: u64, cls: u64, game: u64, kind: i32, x: f32, y: f32, z: f32, w: f32, turn: i32, dt: f32) = "offroad_lean"
+    fn ears(env: u64, cls: u64, game: u64) -> u64 = "offroad_ears"
+    fn mixer(env: u64, cls: u64, rate: i32, box: u64) -> u64 = "offroad_mixer"
+    fn mix(env: u64, cls: u64, mixer: u64, fd: i32, n: i32, hush: i32) -> i32 = "offroad_mix"
+    fn mute(env: u64, cls: u64, mixer: u64) = "offroad_mute"
+    fn report(env: u64, cls: u64, fd: i32, seq: i32, gas: u64, brake: u64, heavy: i32, light: i32) -> i32 = "offroad_report"
+    fn broke() -> i32 = "blood_last_trap_code"
+    fn reason() -> u64 = "blood_last_trap_msg"
+    fn length(text: u64) -> u64 = "strlen"
+    fn put(fd: i32, text: u64, n: u64) -> i64 = "write"
+}
+/// Says why the last call broke, if it did.
+pub fn why(what: str) needs { In, sys.C } {
+    if In.broke() == 0 { return }
+    let text = In.reason()
+    let _ = sys.C.write(2, std.bytes.of_str("STOP: in $what, "), 10 + what.len())
+    if text != 0 { let _ = In.put(2, text, In.length(text)) }
+    let _ = sys.C.write(2, std.bytes.of_str("\n"), 1)
+}
+
+@export("Java_com_jainz_blood_Native_open")
+pub fn open(env: u64, cls: u64, fd: i32, base: i64, log: i32) -> u64 { provide { In, sys.C } { let r = In.open(env, cls, fd, base, log)
+        why("open")
+        r } }
+@export("Java_com_jainz_blood_Native_mail")
+pub fn mail(env: u64, cls: u64, game: u64) -> u64 { provide { In, sys.C } { let r = In.mail(env, cls, game)
+        why("mail")
+        r } }
+@export("Java_com_jainz_blood_Native_start")
+pub fn start(env: u64, cls: u64, game: u64) -> i32 { provide { In, sys.C } { let r = In.start(env, cls, game)
+        why("start")
+        r } }
+@export("Java_com_jainz_blood_Native_frame")
+pub fn frame(env: u64, cls: u64, game: u64, w: i32, h: i32, dt: f32) -> i32 { provide { In, sys.C } { let r = In.frame(env, cls, game, w, h, dt)
+        why("frame")
+        r } }
+@export("Java_com_jainz_blood_Native_touch")
+pub fn touch(env: u64, cls: u64, game: u64, id: i32, action: i32, x: f32, y: f32) { provide { In, sys.C } { In.touch(env, cls, game, id, action, x, y)
+        why("touch") } }
+@export("Java_com_jainz_blood_Native_key")
+pub fn key(env: u64, cls: u64, game: u64, code: i32, down: i32) { provide { In, sys.C } { In.key(env, cls, game, code, down)
+        why("key") } }
+@export("Java_com_jainz_blood_Native_axis")
+pub fn axis(env: u64, cls: u64, game: u64, id: i32, v: f32) { provide { In, sys.C } { In.axis(env, cls, game, id, v)
+        why("axis") } }
+@export("Java_com_jainz_blood_Native_back")
+pub fn back(env: u64, cls: u64, game: u64) -> i32 { provide { In, sys.C } { let r = In.back(env, cls, game)
+        why("back")
+        r } }
+@export("Java_com_jainz_blood_Native_save_1file")
+pub fn save_1file(env: u64, cls: u64, game: u64, fd: i32) { provide { In, sys.C } { In.save_1file(env, cls, game, fd)
+        why("save_1file") } }
+@export("Java_com_jainz_blood_Native_state")
+pub fn state(env: u64, cls: u64, game: u64) -> i32 { provide { In, sys.C } { let r = In.state(env, cls, game)
+        why("state")
+        r } }
+@export("Java_com_jainz_blood_Native_edges")
+pub fn edges(env: u64, cls: u64, game: u64, l: f32, r: f32, corner: f32) { provide { In, sys.C } { In.edges(env, cls, game, l, r, corner)
+        why("edges") } }
+@export("Java_com_jainz_blood_Native_demo")
+pub fn demo(env: u64, cls: u64, game: u64) { provide { In, sys.C } { In.demo(env, cls, game)
+        why("demo") } }
+@export("Java_com_jainz_blood_Native_pause")
+pub fn pause(env: u64, cls: u64, game: u64) { provide { In, sys.C } { In.pause(env, cls, game)
+        why("pause") } }
+@export("Java_com_jainz_blood_Native_resume")
+pub fn resume(env: u64, cls: u64, game: u64) { provide { In, sys.C } { In.resume(env, cls, game)
+        why("resume") } }
+@export("Java_com_jainz_blood_Native_close")
+pub fn close(env: u64, cls: u64, game: u64) { provide { In, sys.C } { In.close(env, cls, game)
+        why("close") } }
+@export("Java_com_jainz_blood_Native_crew")
+pub fn crew(env: u64, cls: u64, fd: i32, base: i64, log: i32, mail: u64) -> u64 { provide { In, sys.C } { let r = In.crew(env, cls, fd, base, log, mail)
+        why("crew")
+        r } }
+@export("Java_com_jainz_blood_Native_work")
+pub fn work(env: u64, cls: u64, crew: u64) -> i32 { provide { In, sys.C } { let r = In.work(env, cls, crew)
+        why("work")
+        r } }
+@export("Java_com_jainz_blood_Native_home")
+pub fn home(env: u64, cls: u64, crew: u64) { provide { In, sys.C } { In.home(env, cls, crew)
+        why("home") } }
+@export("Java_com_jainz_blood_Native_wish")
+pub fn wish(env: u64, cls: u64, game: u64) -> i32 { provide { In, sys.C } { let r = In.wish(env, cls, game)
+        why("wish")
+        r } }
+@export("Java_com_jainz_blood_Native_feel")
+pub fn feel(env: u64, cls: u64, game: u64, which: i32) -> u64 { provide { In, sys.C } { let r = In.feel(env, cls, game, which)
+        why("feel")
+        r } }
+@export("Java_com_jainz_blood_Native_tell")
+pub fn tell(env: u64, cls: u64, game: u64, what: i32, v: i32) { provide { In, sys.C } { In.tell(env, cls, game, what, v)
+        why("tell") } }
+@export("Java_com_jainz_blood_Native_word")
+pub fn word(env: u64, cls: u64, game: u64, what: i32, part: i32, eight: u64) { provide { In, sys.C } { In.word(env, cls, game, what, part, eight)
+        why("word") } }
+@export("Java_com_jainz_blood_Native_range")
+pub fn range(env: u64, cls: u64, game: u64, a: i32, min: f32, max: f32, flat: f32) { provide { In, sys.C } { In.range(env, cls, game, a, min, max, flat)
+        why("range") } }
+@export("Java_com_jainz_blood_Native_pad")
+pub fn pad(env: u64, cls: u64, game: u64, vendor: i32, key_c: i32) { provide { In, sys.C } { In.pad(env, cls, game, vendor, key_c)
+        why("pad") } }
+@export("Java_com_jainz_blood_Native_lean")
+pub fn lean(env: u64, cls: u64, game: u64, kind: i32, x: f32, y: f32, z: f32, w: f32, turn: i32, dt: f32) { provide { In, sys.C } { In.lean(env, cls, game, kind, x, y, z, w, turn, dt)
+        why("lean") } }
+@export("Java_com_jainz_blood_Native_ears")
+pub fn ears(env: u64, cls: u64, game: u64) -> u64 { provide { In, sys.C } { let r = In.ears(env, cls, game)
+        why("ears")
+        r } }
+@export("Java_com_jainz_blood_Native_mixer")
+pub fn mixer(env: u64, cls: u64, rate: i32, box: u64) -> u64 { provide { In, sys.C } { let r = In.mixer(env, cls, rate, box)
+        why("mixer")
+        r } }
+@export("Java_com_jainz_blood_Native_mix")
+pub fn mix(env: u64, cls: u64, mixer: u64, fd: i32, n: i32, hush: i32) -> i32 { provide { In, sys.C } { let r = In.mix(env, cls, mixer, fd, n, hush)
+        why("mix")
+        r } }
+@export("Java_com_jainz_blood_Native_mute")
+pub fn mute(env: u64, cls: u64, mixer: u64) { provide { In, sys.C } { In.mute(env, cls, mixer)
+        why("mute") } }
+@export("Java_com_jainz_blood_Native_report")
+pub fn report(env: u64, cls: u64, fd: i32, seq: i32, gas: u64, brake: u64, heavy: i32, light: i32) -> i32 { provide { In, sys.C } { let r = In.report(env, cls, fd, seq, gas, brake, heavy, light)
+        why("report")
+        r } }

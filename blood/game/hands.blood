@@ -18,7 +18,7 @@ pub struct Shell {
 
 /// Things the shell has to do now, asked after every picture: 1 tilt sensor on, 2 stiff triggers on, 4 the player asked for them just now,
 /// 8 motors past Android too, 16 a 16:9 part of the screen, 32 to the other screen, 64 type a plate, 128 sound is on.
-@export("Java_com_jainz_blood_Native_wish")
+@export("offroad_wish")
 pub fn wish(env: u64, cls: u64, game: u64) -> i32 { let _ = env ^ cls
     std.hot.try_with_box_mut<app.Game, i32>(game) { mut g => let n: i32 = 0
         for p in mut g.play {
@@ -36,20 +36,20 @@ pub fn wish(env: u64, cls: u64, game: u64) -> i32 { let _ = env ^ cls
         }
         n } ?? 0 }
 /// What the hands should feel now: 0 the accelerator trigger, 1 the brake trigger, as `padreport` packs them; 2 the motors, heavy + 256 * light.
-@export("Java_com_jainz_blood_Native_feel")
+@export("offroad_feel")
 pub fn feel_now(env: u64, cls: u64, game: u64, which: i32) -> u64 { let _ = env ^ cls
     std.hot.try_with_box<app.Game, u64>(game) { g => if g.play.len() == 0 { return if which == 2 { 0 } else { padreport.off() } }
         let o = g.play[0].feel.out
         match which { 0 => o.gas_bits(), 1 => o.brake_bits(), _ => o.motors().to_u64() } } ?? 0 }
 /// The phone tells: 0 it can feel how it is held, 1 other screens (Shell.screens), 2 the most pictures a second.
-@export("Java_com_jainz_blood_Native_tell")
+@export("offroad_tell")
 pub fn tell(env: u64, cls: u64, game: u64, what: i32, v: i32) { let _ = env ^ cls
     let _ = std.hot.try_with_box_mut<app.Game, bool>(game) { mut g => for p in mut g.play {
             match what { 0 => { p.shell.can_tilt = v != 0 }, 1 => { p.shell.screens = v }, 2 => { p.shell.hertz = v }, _ => {} } }
         true } }
 /// Letters, up to eight in one number, the first in the lowest byte. part 0 begins, 1 goes on, 2 is the last one.
 /// what: 0 the typed plate, 1 the pad's name, 2 3 4 the words of the feel page, 5 the version, 6 the phone.
-@export("Java_com_jainz_blood_Native_word")
+@export("offroad_word")
 pub fn word(env: u64, cls: u64, game: u64, what: i32, part: i32, eight: u64) { let _ = env ^ cls
     let _ = std.hot.try_with_box_mut<app.Game, bool>(game) { mut g => for p in mut g.play {
             if part == 0 { p.shell.word.clear() }
@@ -61,23 +61,23 @@ pub fn word(env: u64, cls: u64, game: u64, what: i32, part: i32, eight: u64) { l
         }
         true } }
 /// One axis of a pad; a below 0 forgets those of the last one. Then `pad`.
-@export("Java_com_jainz_blood_Native_range")
+@export("offroad_range")
 pub fn range(env: u64, cls: u64, game: u64, a: i32, min: f32, max: f32, flat: f32) { let _ = env ^ cls
     let _ = std.hot.try_with_box_mut<app.Game, bool>(game) { mut g => for p in mut g.play { if a < 0 { p.pad.clear_ranges() } else { p.pad.range(a, min, max, flat) } }
         true } }
-@export("Java_com_jainz_blood_Native_pad")
+@export("offroad_pad")
 pub fn plugged(env: u64, cls: u64, game: u64, vendor: i32, key_c: i32) { let _ = env ^ cls
     let _ = std.hot.try_with_box_mut<app.Game, bool>(game) { mut g => for p in mut g.play { let n = p.shell.pad_name.clone()
             p.pad.connect(n, vendor, key_c != 0) }
         true } }
 /// The phone's sensor. kind 0 its attitude (x y z w), 1 which way is up (x y z); turn: how the picture is turned, in quarter turns.
-@export("Java_com_jainz_blood_Native_lean")
+@export("offroad_lean")
 pub fn leaning(env: u64, cls: u64, game: u64, kind: i32, x: f32, y: f32, z: f32, w: f32, turn: i32, dt: f32) { let _ = env ^ cls
     let _ = std.hot.try_with_box_mut<app.Game, bool>(game) { mut g => for p in mut g.play {
             if kind == 0 { p.shell.lean.attitude(x, y, z, w, turn, dt) } else if kind == 1 { p.shell.lean.gravity(x, y, z, turn, dt) } else { p.shell.lean.restart() } }
         true } }
 /// The box between the game and the sound thread, for `mixer`; made at the first call.
-@export("Java_com_jainz_blood_Native_ears")
+@export("offroad_ears")
 pub fn ears(env: u64, cls: u64, game: u64) -> u64 { let _ = env ^ cls
     std.hot.try_with_box_mut<app.Game, u64>(game) { mut g => if g.play.len() == 0 { return 0 }
         if g.play[0].sound.box == 0 { g.play[0].sound.box = sound.shared() }
