@@ -9,6 +9,11 @@ fn line(mut o: std.bytes.Bytes, t: str, v: [f32]) {
     }
     o.push_byte('\n')
 }
+fn sum(p: [u8]) -> i64 {
+    let s: i64 = 0
+    for v in p { s = (s * 31 + v.to_i64()) % 1000000007 }
+    s
+}
 fn ms(from: u64) -> f64 { (std.perf.now_ns() - from).to_f64() / 1000000.0 }
 
 pub fn main() fails { std.sys.IoError, sys.Stop } {
@@ -22,7 +27,10 @@ pub fn main() fails { std.sys.IoError, sys.Stop } {
             let l = land.Land.load(bin, rocks)?
             std.sys.Stdio.write_out("load ${ms(t)} ms, ${l.sites.len()} places\n")?
         }
-        let w = world.World.new(land.Land.load(bin, rocks)?)
+        let first = land.Land.load(bin, rocks)?
+        let t1 = std.perf.now_ns()
+        let w = world.World.new(first)
+        std.sys.Stdio.write_out("world with roadside ${ms(t1)} ms, ${w.side.count} things\n")?
         w.drawn = false
         o.push_str("roads ${w.land.roads.len()}\n")
         for i in 0..w.land.roads.len() {
@@ -32,14 +40,47 @@ pub fn main() fails { std.sys.IoError, sys.Stop } {
             o.push_str("road $i ${w.land.roads[i].len()} ${w.land.road_kind[i]} ${w.land.bridge[i].len()} ${std.f64.floor(s + 0.5).to_i64()} ${std.f32.floor(e * 100.0 + 0.5).to_i64()}\n")
         }
         let r = land.Rnd.new(7)
-        for c in 0..8 {
+        o.push_str("side ${w.side.count} ${w.side.texts.len()}\n")
+        for i in 0..w.side.count { line(mut o, "thing", [w.side.kind[i].to_f32(), w.side.at[i * 6], w.side.at[i * 6 + 1], w.side.at[i * 6 + 2], w.side.at[i * 6 + 3], w.side.at[i * 6 + 4], w.side.at[i * 6 + 5]]) }
+        for t in w.side.texts {
+            line(mut o, "sign", [t.x, t.y, t.z, t.yaw, t.size])
+            for q in t.line { o.push_str("words $q\n") }
+        }
+        for c in 0..14 {
             let n = (c * 9 + 3) % w.land.sites.len()
             let cx = w.land.sites[n].x + 90.0
             let cz = w.land.sites[n].z - 70.0
+            if c == 8 {
+                cx = w.land.lake_x
+                cz = w.land.lake_z
+            }
+            if c > 8 {
+                let skip = c - 9
+                for i in 0..w.land.bridge.len() { if w.land.bridge[i].len() > 0 {
+                    if skip == 0 {
+                        let k: u64 = 0
+                        while w.land.run[i][k] < w.land.bridge[i][0][0] { k += 1 }
+                        cx = w.land.roads[i][k * 3]
+                        cz = w.land.roads[i][k * 3 + 1]
+                    }
+                    skip = if skip == 0 { 1000 } else { skip - 1 }
+                } }
+            }
             let t = std.perf.now_ns()
             w.centre(cx, cz, true)
             std.sys.Stdio.write_out("centre $c ${ms(t)} ms\n")?
             line(mut o, "centre", [cx, cz])
+            let sums: Vec<i64> = [sum(w.snow), sum(w.mud), sum(w.rock), sum(w.packed), sum(w.ice), sum(w.thaw), sum(w.sand), sum(w.grass), sum(w.tar), sum(w.ao), sum(w.sun)]
+            for q in sums { o.push_str("plane $q\n") }
+            let hs: i64 = 0
+            for i in 0..w.h.len() { hs = (hs * 31 + w.h[i].to_bits().to_i32().to_i64()) % 1000000007 }
+            o.push_str("heights $hs\n")
+            for i in 0..4 {
+                let b = w.land.make((cx / 128.0).to_i32() + i.to_i32() % 2, (cz / 128.0).to_i32() + i.to_i32() / 2)
+                let ls: i64 = 0
+                for v in b.low { ls = (ls * 31 + v.to_bits().to_i32().to_i64()) % 1000000007 }
+                o.push_str("picture ${sum(b.g)} ${b.low.len()} $ls\n")
+            }
             for k in 0..256 {
                 let st: f32 = 0.0
                 let sr: f32 = 0.0
@@ -85,6 +126,10 @@ pub fn main() fails { std.sys.IoError, sys.Stop } {
                 line(mut o, "base", [w.base(x, z), w.ground(x, z)])
                 let s = w.soil(x, z)
                 line(mut o, "soil", [s.t, s.p0, s.p1, s.eta, s.mu, s.slip_gain, s.mud, s.snow, s.ice, s.rock, s.packed, s.water, s.water_y, s.sand, s.tar, s.steep, s.gx, s.gz, s.loose])
+                if k < 10 && w.rock_n[k * 7].to_u64() > 0 {
+                    x = w.rocks[k * 7 * 320] + 0.2
+                    z = w.rocks[k * 7 * 320 + 1] - 0.1
+                }
                 let rk = w.rocks_near(x, z).to_vec()
                 o.push_str("rocks ${rk.len()}\n")
                 for i in rk { line(mut o, "rocktop", [w.rock_at(i, w.rocks[i.to_u64()] + 0.1, w.rocks[i.to_u64() + 1] - 0.1), w.rock_at(i, x, z)]) }
@@ -93,9 +138,28 @@ pub fn main() fails { std.sys.IoError, sys.Stop } {
                 for i in tr { rad += w.tree_radius(i.to_u64()) }
                 line(mut o, "near", [tr.len().to_f32(), rad])
                 for _ in 0..8 { w.press(x, z, 0.013, 0.1) }
+                let b = w.side.near(x, z)
+                line(mut o, "side", [w.side.posts[b].len().to_f32(), w.side.walls[b].len().to_f32()])
+                for q in w.side.posts[b] { line(mut o, "post", q) }
+                for q in w.side.walls[b] { line(mut o, "wall", q) }
                 line(mut o, "pressed", [w.pressed(x, z), w.ground(x + 0.03, z), w.water_depth(x, z)])
             }
         }
+        // many fine pieces: the oldest go, ruts last
+        let qx = w.cx
+        let qz = w.cz
+        w.press(qx, qz, 0.05, 0.5)
+        let tx = (qx / 16.0).to_i32() - 30
+        let tz = (qz / 16.0).to_i32() - 30
+        for round in 0..2 { for z in 0..60 { for x in 0..60 {
+            let t = w.tile(tx + x.to_i32(), tz + z.to_i32())
+            let n: i32 = 0
+            if t is .Some(p) { n = p.det[77].to_i32() + p.comp[5].to_i32() }
+            if x == 0 { o.push_str("pieces $round $z $n ${w.pieces()} ${w.has_tile(tx + 30, tz + 30)}\n") }
+        } } }
+        line(mut o, "pressed", [w.pressed(qx, qz), w.ground(qx, qz), 0.0])
+        w.wipe()
+        line(mut o, "pressed", [w.pressed(qx, qz), w.ground(qx, qz), w.pieces().to_f32()])
         std.sys.Fs.write(a[2], o.into_vec())?
         let px = w.land.sites[30].x
         let pz = w.land.sites[30].z

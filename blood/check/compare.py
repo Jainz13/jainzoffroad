@@ -9,7 +9,7 @@ for i, (x, y) in enumerate(zip(a, b)):
     x, y = x.split(), y.split(); t = x[0]
     if t != y[0] or len(x) != len(y): print('line', i + 1, 'differs in kind:', x[:4], y[:4]); break
     n[t] += 1
-    if t in ('roads', 'road', 'trees', 'rocks') and (len(x) == 7 or t != 'road'):
+    if t in ('roads', 'road', 'trees', 'rocks', 'words', 'pieces', 'plane', 'heights', 'picture', 'side') and (len(x) == 7 or t != 'road'):
         if x != y:
             bad[t] += 1
             if bad[t] < 4: print(i + 1, x, y)
@@ -20,4 +20,6 @@ for i, (x, y) in enumerate(zip(a, b)):
         key = '%s.%d' % (t, k)
         if d > worst[key]: worst[key] = d
 print(dict(n)); print('lists that differ:', dict(bad))
-for k, v in sorted(worst.items()): print('%-12s largest difference %.7g' % (k, v))
+if not any(worst.values()): print('no number differs at all')
+for k, v in sorted(worst.items()):
+    if v: print('%-12s largest difference %.7g' % (k, v))
