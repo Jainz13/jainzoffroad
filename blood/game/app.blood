@@ -10,6 +10,8 @@ struct Game {
     step: i32, left: u64, told: f32
     /// pieces of memory asked for on this thread, for the test: a picture should ask for hardly any
     asked: u64, shown: u64
+    /// the file of the save, -1 while there is none; the flag that is drawn now
+    fd: i32, flag: [f32; 2], lies: bool
 }
 
 @export("Java_com_jainz_blood_Native_open")
@@ -22,7 +24,7 @@ pub fn open(env: u64, cls: u64, fd: i32, base: i64, log: i32) -> u64 {
         sys.log(log, "data: ${pack.files.len()} files")
         if mail == 0 { sys.log(log, "STOP: no room for the second thread's mail")
             return 0 }
-        match std.hot.try_box_new(Game { log, pack, mail, edge: [0.0; 3], w: 1280, demo: false, ui: [], play: [], view: [], step: 0, left: 0, told: 0.0, asked: 0, shown: 0 }) { .Ok(h) => h, .Err(_) => 0 }
+        match std.hot.try_box_new(Game { log, pack, mail, edge: [0.0; 3], w: 1280, demo: false, ui: [], play: [], view: [], step: 0, left: 0, told: 0.0, asked: 0, shown: 0, fd: -1, flag: [0.0; 2], lies: false }) { .Ok(h) => h, .Err(_) => 0 }
     }
 }
 /// The box both threads share, for `crew`.
@@ -41,7 +43,7 @@ pub fn start(env: u64, cls: u64, game: u64) -> i32 {
             g.step = 0
             match try ui.Ui.new(g.pack) {
                 .Ok(u) => { g.ui.push(u)
-                    for p in mut g.play { p.again()
+                    for p in mut g.play { pages.again(mut p)
                         p.pace.fresh() }
                     1 }
                 .Err(e) => { sys.log(g.log, "STOP: ${e.what}")
@@ -76,6 +78,10 @@ priv fn begin(mut g: Game, w: i32, h: i32) needs { gl.Gl, sys.C } fails { sys.St
         let p = play.Play.new(world.World.new(work.island(g.pack)?))
         p.pace.fresh()
         p.demo = g.demo
+        if g.fd >= 0 { p.set = save.read(g.fd) }
+        p.shell.wide = p.set.shape == 1
+        p.sound.on = p.set.sound
+        pages.start(mut p)
         g.play.push(p)
         sys.log(g.log, "island read")
     }
@@ -85,6 +91,9 @@ priv fn begin(mut g: Game, w: i32, h: i32) needs { gl.Gl, sys.C } fails { sys.St
         for u in g.ui { v.letters(u) }
         g.view.push(move v)
         p.changed = false
+        pages.paint(mut p)
+        g.flag = [0.0; 2]
+        g.lies = false
         sys.log(g.log, "graphics ready, error ${gl.Gl.get_error()}")
     } }
 }
@@ -100,19 +109,24 @@ priv fn one(mut g: Game, w: i32, h: i32, dt: f32) -> i32 needs { gl.Gl, sys.C } 
     for p in mut g.play { for v in mut g.view { for u in mut g.ui {
         if p.changed { p.changed = false
             v.set_quality(p.quality()) }
-        p.frame(dt, g.left)
-        if p.state != play.DRIVE {
-            u.begin(w, h)
-            p.waiting(mut u, g.left)
+        u.fit(w, h)
+        p.fit(u, w, g.edge)
+        let behind = pages.frame(mut p, u, dt, g.left)
+        if p.set.stale { pages.save(mut p)
+            if p.set.fd >= 0 && !p.set.write() { sys.log(g.log, "the save could not be written") } }
+        if p.state == play.TRAVEL { u.begin(w, h)
+            pages.waiting(p, mut u, g.left)
             u.end()
-            return p.rate()
-        }
+            return p.rate() }
         let t1 = std.perf.now_ns()
         p.pace.begin()
-        p.draw(mut v, w, h)
+        if behind { standing(mut g.flag, mut g.lies, p, mut v)
+            p.draw(mut v, w, h) } else { gl.Gl.bind_framebuffer(gl.FRAMEBUFFER, 0)
+            gl.Gl.clear_color(0.03, 0.045, 0.075, 1.0)
+            gl.Gl.clear(gl.COLOR_BUFFER_BIT) }
         u.begin(w, h)
-        p.fit(u, w, g.edge)
-        p.hud(mut u, v.draws, v.tris, w, h)
+        if p.state == play.DRIVE { p.hud(mut u, v.draws, v.tris, v.f.w, v.f.h) } else { pages.draw(mut p, mut u) }
+        padplay.draw(mut p, mut u, p.state == pages.MAP, p.state == pages.GARAGE)
         u.end()
         p.pace.end()
         p.pace.note(t0, t1, std.perf.now_ns(), v.choose)
@@ -128,6 +142,15 @@ priv fn one(mut g: Game, w: i32, h: i32, dt: f32) -> i32 needs { gl.Gl, sys.C } 
     } } }
     0
 }
+/// The flag of the job, and a load that fell off beside the road.
+priv fn standing(mut flag: [f32; 2], mut lies: bool, p: play.Play, mut v: view.View) {
+    let at: [f32; 2] = p.jobs.flag() ?? [0.0, 0.0]
+    if at[0] != flag[0] || at[1] != flag[1] { flag = at
+        if at[0] == 0.0 { v.flags(p.w.land, []) } else { v.flags(p.w.land, [at]) } }
+    if p.jobs.big.fallen != lies { lies = p.jobs.big.fallen
+        let l = p.jobs.big.lost
+        v.lay(if lies { .Some(props.Prop { model: p.jobs.load_on_trailer.clone(), at: [l[0], l[1], l[2]], yaw: l[3], far: 400.0, snow: false }) } else { .None }) }
+}
 priv fn hundredths(v: f32) -> str { let n = (std.f32.clamp(v, 0.0, 9999.0) * 100.0 + 0.5).to_i32()
     "${n / 100}.${n / 10 % 10}${n % 10}" }
 
@@ -136,8 +159,7 @@ priv fn hundredths(v: f32) -> str { let n = (std.f32.clamp(v, 0.0, 9999.0) * 100
 pub fn touch(env: u64, cls: u64, game: u64, id: i32, action: i32, x: f32, y: f32) {
     let _ = env ^ cls
     let _ = std.hot.try_with_box_mut<Game, bool>(game) { mut g =>
-        if g.ui.len() > 0 && g.play.len() > 0 { let (px, py, page) = (g.ui[0].x(x), g.ui[0].y(y), g.ui[0].w)
-            g.play[0].touch(id, action, px, py, page) }
+        for p in mut g.play { for u in g.ui { pages.touch(mut p, u, id, action, u.x(x), u.y(y)) } }
         true }
 }
 /// 0 left, 1 right, 2 gas, 3 brake, 4 handbrake, 5 camera.
@@ -152,7 +174,21 @@ pub fn axis(env: u64, cls: u64, game: u64, id: i32, v: f32) { let _ = env ^ cls
             if hands.axis(mut p, id, v) { continue }
             if id == 0 { p.steer_t = std.f32.clamp(v, -1.0, 1.0) } else if id == 1 { p.gas_t = std.f32.clamp(v, 0.0, 1.0) } else if id == 2 { p.brk_t = std.f32.clamp(v, 0.0, 1.0) } }
         true } }
-/// 0 starting, 1 on the way to a place, 2 driving.
+/// Android's way back: closes the page shown. 1 when the garage was left with it, so the game may close.
+@export("Java_com_jainz_blood_Native_back")
+pub fn back(env: u64, cls: u64, game: u64) -> i32 { let _ = env ^ cls
+    std.hot.try_with_box_mut<Game, i32>(game) { mut g => let n: i32 = 0
+        for p in mut g.play { if p.state == play.TRAVEL || g.step < 4 { return 1 }
+            pages.back(mut p)
+            if p.page.leave { n = 1 }
+            p.page.leave = false }
+        n } ?? 1 }
+/// The file of the save, open for reading and writing. Before the first picture.
+@export("Java_com_jainz_blood_Native_save_file")
+pub fn save_file(env: u64, cls: u64, game: u64, fd: i32) { let _ = env ^ cls
+    let _ = std.hot.try_with_box_mut<Game, bool>(game) { mut g => g.fd = fd
+        true } }
+/// 0 starting, 1 on the way to a place, 2 driving, 3 garage, 4 workshop, 5 jobs, 6 map, 7 menu, 8 heavy missions, 9 vibration, 20 controller.
 @export("Java_com_jainz_blood_Native_state")
 pub fn state(env: u64, cls: u64, game: u64) -> i32 { let _ = env ^ cls
     std.hot.try_with_box<Game, i32>(game) { g => if g.step < 4 || g.play.len() == 0 { 0 } else { g.play[0].state } } ?? 0 }
@@ -169,8 +205,10 @@ pub fn demo(env: u64, cls: u64, game: u64) { let _ = env ^ cls
         true } }
 @export("Java_com_jainz_blood_Native_pause")
 pub fn pause(env: u64, cls: u64, game: u64) { let _ = env ^ cls
-    let _ = std.hot.try_with_box_mut<Game, bool>(game) { mut g => for p in mut g.play { p.calm()
-            hands.away(mut p) }
+    let _ = std.hot.try_with_box_mut<Game, bool>(game) { mut g => provide { sys.C } { for p in mut g.play { p.calm()
+            hands.away(mut p)
+            if g.step >= 4 && p.state != play.TRAVEL { pages.save(mut p)
+                let _ = p.set.write() } } }
         true } }
 @export("Java_com_jainz_blood_Native_resume")
 pub fn resume(env: u64, cls: u64, game: u64) { let _ = env ^ cls

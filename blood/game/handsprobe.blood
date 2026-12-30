@@ -1,0 +1,201 @@
+/// The Blood side of ../check/HandsCheck.java: reads what it did and says what comes out here. See ../check/hands.sh.
+namespace handsprobe
+
+fn num(s: str) -> i32 { (std.num.parse_i64(s) ?? 0).to_i32() }
+fn real(s: str) -> f32 { let v: f64 = std.num.parse_f64(s) ?? 0.0
+    v.to_f32() }
+fn one(b: bool) -> i32 { if b { 1 } else { 0 } }
+fn bits(v: f32) -> i32 { v.to_bits().to_i32() }
+fn eleven(t: u64) -> str { let b = padreport.text(padreport.build(0, t, padreport.KEEP, -1, -1, -1))
+    b[26..48].clone() }
+
+pub fn main() fails { std.sys.IoError, std.Malformed } {
+    provide { std.sys.Host } {
+        let a = std.os.args()
+        let text = std.sys.Fs.read_text("${a[0]}/java.txt")?
+        let rec = std.sys.Fs.read("${a[0]}/drive.bin")?
+        let bad: [u64; 5] = [0; 5]
+        let all: [u64; 5] = [0; 5]
+        let q = pad.Pad {}
+        let n: u64 = 0
+        let f = feel.Feel {}
+        let v = veh.Vehicle.new(spec.own())
+        let k: u64 = 0
+        let per: u64 = 73
+        let off: f32 = 0.0
+        let want = ""
+        for l in text.lines() {
+            let w = l.split(" ")
+            if w[0] == "R" {
+                let z: [i32; 10] = [0; 10]
+                for i in 0..10 { z[i] = num(w[11 + i]) }
+                let (kind, second, amp, hz, from, to) = (num(w[1]), num(w[2]), num(w[3]), num(w[4]), num(w[5]), num(w[6]))
+                let t = match kind { 0 => padreport.resist(z), 1 => padreport.shake(from, amp, hz), 2 => padreport.click(from, to, amp), _ => padreport.KEEP }
+                let s = match second { 0 => padreport.KEEP, 1 => padreport.resist_from(from, amp), _ => padreport.off() }
+                want = "= ${padreport.text(padreport.build(num(w[10]), t, s, num(w[7]), num(w[8]), num(w[9])))}"
+                k = 0
+            } else if w[0] == "C" {
+                let c = num(w[1])
+                q.clear_ranges()
+                for i in [0i32, 1, 11, 14, 15, 16] { q.range(i, -1.0, 1.0, 0.03) }
+                if c >= 2 { q.range(12, -1.0, 1.0, 0.03)
+                    q.range(13, -1.0, 1.0, 0.03) } else { let g: i32 = if c == 0 { 17 } else { 22 }
+                    let h = g + 1
+                    q.range(g, 0.0, 1.0, 0.0)
+                    q.range(h, 0.0, 1.0, 0.0) }
+                q.connect(match c { 1 => "Xbox Wireless Controller", 2 => "Wireless Controller", _ => "DualSense Wireless Controller" }, if c == 1 { 0x045e } else { 0x054c }, c == 2)
+                n = 0
+            } else if w[0] == "E" {
+                let i: u64 = 1
+                while i + 2 < w.len() + 0 {
+                    let (x, y) = (num(w[i + 1]), w[i + 2].clone())
+                    if w[i] == "k" { let _ = q.key(x, num(y) == 1) } else if w[i] == "b" { let _ = q.bind(x, num(y)) } else if x == 199 { q.axes_done() } else { q.axis(x, real(y)) }
+                    i += 3
+                }
+                let news = q.poll(1.0 / 64.0)
+                want = "= $news ${q.down} ${q.hit} ${q.up} ${q.used()}"
+                for x in [q.x, q.y, q.right_x, q.right_y, q.left, q.right, q.pedal(pad.GAS), q.steer((n % 30).to_f32()), q.held((n % 17).to_i32())] { want.push(" ${bits(x)}") }
+                n += 1
+                k = 1
+            } else if w[0] == "S" { all[1] += 1
+                if l != "S ${q.store()}" { bad[1] += 1 }
+            } else if w[0] == "=" { all[k] += 1
+                if l != want { bad[k] += 1
+                    if bad[k] < 3 { std.sys.Stdio.write_out("java  $l\nblood $want\n")? } }
+            } else if w[0] == "F" {
+                let i = all[2]
+                all[2] += 1
+                if i % 3600 == 0 { f = feel.Feel {} }
+                let tar = load(mut v, rec, i * per * 4)
+                f.stiff = 1 + (i % 3600 / 1200).to_i32()
+                f.vibe = f.stiff
+                f.update(v, tar, 1.0 / 60.0)
+                let s = [f.gas_push, f.brake_push, f.heavy, f.light, f.rough]
+                for j in 0..5 { off = std.f32.max(off, (s[j] - real(w[1 + j])).abs()) }
+                let got = "${one(f.abs)} ${one(f.spinning)} ${one(f.back)} ${f.out.heavy} ${f.out.light} ${eleven(f.out.gas_bits())} ${eleven(f.out.brake_bits())}"
+                let java = "${w[7]} ${w[8]} ${w[9]} ${w[10]} ${w[11]} ${w[12]} ${w[13]}"
+                if got != java { bad[2] += 1
+                    if bad[2] < 4 { std.sys.Stdio.write_out("picture $i\njava  $java\nblood $got\n")? } }
+            }
+        }
+        std.sys.Stdio.write_out("PS5 messages: ${all[0]}, different ${bad[0]}\npad: ${all[1]} pictures, different ${bad[1]}\nfeel: ${all[2]} pictures of driving, different ${bad[2]}, smooth values apart by at most $off\n")?
+        for rate in [32000i32, 48000] {
+            let o = std.bytes.Bytes.with_capacity(24000000)
+            let took: u64 = 0
+            for j in 0..12 { let m = sound.Mixer.new(rate, 0)
+                let h = sound.Heard {}
+                for i in 0..500 {
+                    piece(mut h, j.to_i32(), i.to_i32(), mut v, rec, per)
+                    m.set(h)
+                    h.hit = 0.0
+                    h.thunder = 0.0
+                    let t0 = std.perf.now_ns()
+                    let b = m.fill((rate / 50).to_u64())
+                    took += std.perf.now_ns() - t0
+                    let e: u64 = 0
+                    while e < b.len() { o.push_byte(b[e])
+                        o.push_byte(b[e + 1])
+                        e += 4 }
+                } }
+            std.sys.Fs.write("${a[0]}/blood$rate.pcm", o.into_vec())?
+            std.sys.Stdio.write_out("blood at $rate: ${took / 6000 / 100} tenths of us for 20 ms of sound\n")?
+        }
+    }
+}
+/// One picture of the recording into the car; gives how much sealed road is under it.
+fn load(mut v: veh.Vehicle, b: [u8], at: u64) -> f32 {
+    let x: [f32; 73] = [0.0; 73]
+    for i in 0..73 { x[i] = sys.f32_at(b, at + i * 4) }
+    for i in 0..3 { v.v[i] = x[i] }
+    for i in 0..9 { v.m[i] = x[3 + i] }
+    for i in 0..4 { v.vs[i] = x[12 + i]
+        v.spin[i] = x[16 + i]
+        v.touch[i] = x[20 + i] > 0.5
+        v.wheel_mud[i] = x[24 + i]
+        v.wheel_sand[i] = x[28 + i]
+        v.wheel_snow[i] = x[32 + i]
+        v.wheel_ice[i] = x[36 + i]
+        v.sink[i] = x[40 + i]
+        v.sus[i] = x[44 + i]
+        v.tyre_f[i] = x[48 + i]
+        v.slip[i] = x[52 + i]
+        v.lat_slip[i] = x[56 + i] }
+    v.hit = x[60]
+    v.brake = x[61]
+    v.throttle = x[62]
+    v.gear_mode = x[63].to_i32()
+    v.engine_on = x[64] > 0.5
+    v.thr_eff = x[65]
+    v.out_torque = x[66]
+    v.scrape = x[67]
+    v.rpm = x[68]
+    v.drive = x[69].to_i32()
+    v.hull_water = x[70]
+    v.handbrake = x[71] > 0.5
+    x[72]
+}
+fn piece(mut h: sound.Heard, k: i32, i: i32, mut v: veh.Vehicle, rec: [u8], per: u64) {
+    if k < 6 {
+        let _ = load(mut v, rec, ((k / 2) * 3600 + (k % 2) * 1700 + i * 60 / 50).to_u64() * per * 4)
+        let s = sound.Sound { now: h }
+        s.car(v)
+        h = s.now
+        h.cyl = if k % 2 == 0 { 6 } else { 4 }
+        h.whine = h.speed * 24.0
+        h.water = 0.0
+        h.winch = 0.0
+        if v.hit > 2.0 { h.hit = std.f32.min(1.0, v.hit * 0.1) }
+        return
+    }
+    h.rpm = 0.0
+    let t = i.to_f32()
+    match k { 6 => { h.rpm = 760.0 }
+        7 => { h.rpm = 800.0 + t * 5.0
+            h.load = t / 500.0 }
+        8 => { h.rain = 1.0
+            if i == 100 { h.thunder = 1.0 } }
+        9 => { h.speed = t * 0.06
+            h.water = if i > 300 { 1.0 } else { 0.0 } }
+        10 => { h.winch = 0.8
+            h.whine = t }
+        _ => { h.slip = 5.0
+            h.mud = if i > 250 { 1.0 } else { 0.0 }
+            if i % 100 == 50 { h.hit = t / 500.0 } } }
+}
+
+/// For ../check/pad.py: one number of the game by its place in this list, and `testStand`, which puts the car beside the nearest tree.
+@export("Java_com_jainz_blood_Native_testPad")
+pub fn look(env: u64, cls: u64, game: u64, what: i32, i: i32) -> f32 { let _ = env ^ cls
+    std.hot.try_with_box<app.Game, f32>(game) { g => if g.play.len() == 0 { return -1.0 }
+        let p = g.play[0]
+        let v = p.sim.cars[0]
+        match what { 0 => p.state.to_f32(), 1 => p.set.car.to_f32(), 2 => { let n: i32 = 0
+                for l in p.shop.level[p.set.car.to_u64()] { n += l }
+                n.to_f32() }
+            3 => yes(p.jobs.has), 4 => yes(p.map.waypoint()), 5 => v.p[0], 6 => v.p[2], 7 => p.steer, 8 => v.gear_mode.to_f32(), 9 => yes(v.lockers), 10 => yes(p.hand)
+            11 => p.set.cam.to_f32(), 12 => p.off_yaw, 13 => v.drive.to_f32(), 14 => yes(p.hands.on), 15 => v.speed(), 16 => yes(!p.lamps || p.bar), 17 => p.page.tab.to_f32()
+            18 => p.pad.button_of(i).to_f32(), 19 => yes(v.winch_on), 20 => yes(p.hands.pull), 21 => yes(p.auto.auto), 22 => p.pad.feel.to_f32()
+            23 => p.hands.focus.mid_x(), 24 => p.hands.focus.mid_y(), 25 => (p.feel.out.heavy + p.feel.out.light).to_f32(), _ => p.sound.now.rpm } } ?? -1.0 }
+fn yes(b: bool) -> f32 { if b { 1.0 } else { 0.0 } }
+@export("Java_com_jainz_blood_Native_testStand")
+pub fn stand(env: u64, cls: u64, game: u64, money: i32) { let _ = env ^ cls
+    let _ = std.hot.try_with_box_mut<app.Game, bool>(game) { mut g => for p in mut g.play {
+            if money > 0 { p.jobs.cash = money
+                p.jobs.free = true
+                continue }
+            beside(mut p)
+        }
+        true } }
+fn beside(mut p: play.Play) {
+    let c = p.sim.cars[0].p
+    let best: f32 = 1.0e9
+    let (x, z) = (c[0], c[2])
+    let (a, b) = ((c[0] / 8.0).to_i32(), (c[2] / 8.0).to_i32())
+    for j in b - 30..b + 31 { for i in a - 30..a + 31 { for t in p.w.trees_in(i, j) { let n = t.to_u64()
+        if p.w.tree_radius(n) <= 0.0 { continue }
+        let d = std.f32.hypot(p.w.trees[n] - c[0], p.w.trees[n + 1] - c[2])
+        if d > 8.0 && d < best { best = d
+            x = p.w.trees[n]
+            z = p.w.trees[n + 1] } } } }
+    p.sim.cars[0].place(mut p.w, x, z - 7.0, 0.0)
+}

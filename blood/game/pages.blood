@@ -60,6 +60,8 @@ pub fn save(mut p: play.Play) {
     p.set.spawn = p.spawns.last
     p.shop.save(mut p.set.lines.list)
     p.map.save(mut p.set.lines)
+    p.set.lines.put("pad", p.pad.store())
+    p.set.lines.put_whole("padfeel", p.pad.feel)
     if road {
         p.set.lines.put_real("x", p.sim.cars[0].p[0])
         p.set.lines.put_real("z", p.sim.cars[0].p[2])
@@ -103,6 +105,9 @@ fn garage_near(p: play.Play, x: f32, z: f32) -> i32 { let b: i32 = 0
 /// The first thing after loading. Called once, when the settings are known.
 pub fn start(mut p: play.Play) {
     p.shop.load(p.set.lines.list)
+    let keys = p.set.lines.text("pad", "")
+    if keys.len() > 0 { p.pad.restore(keys) }
+    p.pad.feel = std.num.clamp(p.set.lines.whole("padfeel", 1), 0, 2)
     p.jobs.load(p.set.lines.list)
     p.spawns.load(p.w.land, p.set.lines.list)
     p.map.load(p.w.land, p.set.lines)
@@ -111,6 +116,8 @@ pub fn start(mut p: play.Play) {
     let h = p.set.home
     to_garage(mut p, h)
 }
+/// The picture of the island for both maps.
+pub fn paint(mut p: play.Play) needs { gl.Gl } { p.map.paint(p.w.land) }
 /// The picture memory was lost: the land is made and sent again, and the same page comes back.
 pub fn again(mut p: play.Play) {
     if p.state != play.TRAVEL { p.page.after = p.state
@@ -135,7 +142,8 @@ fn travelling(mut p: play.Play, left: u64) {
     if then == HOME { spawn_garage(mut p)
         p.state = GARAGE
         p.off_yaw = 0.0
-        p.off_pitch = 0.0 }
+        p.off_pitch = 0.0
+        garage(mut p, 0.0) }
     else if then == RESUME { take_over(mut p, g[0], g[1], g[2])
         p.sim.cars[0].fuel = std.f32.min(p.sim.cars[0].s.fuel_l, p.set.lines.real("fuel", 99.0))
         p.sim.cars[0].damage = p.set.lines.real("dmg", 0.0)
@@ -220,10 +228,20 @@ fn go(mut p: play.Play) {
 // ---------------------------------------------------------------- one picture
 
 /// Everything of a page before the drawing. True when the island is drawn behind it. `left` pieces of land are still being made.
-pub fn frame(mut p: play.Play, dt: f32, left: u64) -> bool {
+pub fn frame(mut p: play.Play, u: ui.Ui, dt: f32, left: u64) -> bool {
     if p.state == play.TRAVEL { p.time += dt
         travelling(mut p, left)
         return false }
+    if p.demo && p.state != play.DRIVE { let i = std.num.max(0, p.places.find(play.GO[0]))
+        let k = i.to_u64()
+        let (x, z, yaw) = (p.places.all[k].bx, p.places.all[k].bz, p.places.all[k].yaw)
+        travel(mut p, x, z, yaw, play.GO[0], DROP, i)
+        return false }
+    p.shell.tilt = p.wants_tilt()
+    if p.shell.typed.len() > 0 { let t = std.mem.take(mut p.shell.typed)
+        typed(mut p, t) }
+    if padplay.frame(mut p, dt) { by_pad(mut p, u, dt) } else if p.hands.did != 0 && p.state == play.DRIVE { pressed(mut p) }
+    if p.state == play.TRAVEL { return false }
     if p.state == play.DRIVE { p.frame(dt, left)
         driving(mut p, dt)
         if p.ask >= 0 { opened(mut p) } } else {
@@ -236,8 +254,36 @@ pub fn frame(mut p: play.Play, dt: f32, left: u64) -> bool {
         p.msg_t = std.f32.max(-1.0, p.msg_t - dt)
         if p.page.sure >= 0 { p.page.sure_t -= dt
             if p.page.sure_t < 0.0 { p.page.sure = -1 } }
-        if p.state != MAP { p.scene(dt) } }
+        if p.state != MAP { p.scene(dt) }
+        hands.after(mut p, dt) }
     p.state != MAP && p.state != play.TRAVEL
+}
+/// Actions of a pad on the road that belong to pages and jobs.
+fn pressed(mut p: play.Play) {
+    if p.hands.took(pad.MENU) { p.ask = MENU } else if p.hands.took(pad.MAP) { p.ask = MAP } else if p.hands.took(pad.JOBS) { p.ask = JOBS }
+    else if p.hands.took(pad.ACT) { if !p.sim.cars[0].winch_on && p.jobs.action(p.w.land, p.sim) != jobs.NOTHING { p.act() } else if padplay.act_else(mut p) { p.ask = JOBS } }
+    if p.hands.took(pad.CRUISE) { p.tap_cruise() }
+    if p.hands.took(pad.AUTO) { p.tap_auto() }
+    if p.ask >= 0 { opened(mut p) }
+}
+/// A pad on a page: its highlight moves over the same boxes a finger can hit.
+fn by_pad(mut p: play.Play, u: ui.Ui, dt: f32) {
+    let s = p.state
+    let big = s == MAP
+    let at = p.sim.cars[0].p
+    let k = SIDE / land.SIZE
+    let first: [f32; 2] = if big { [p.l + 60.0 + at[0] * k, DOWN + at[2] * k] } else if s == GARAGE { [p.r - 135.0, 643.0] } else if s == JOBS || s == MISSIONS { [u.w / 2.0, 164.0] }
+        else if s == SHOP { [p.l + 100.0, 170.0] } else if s == padplay.PAGE { [p.l + 60.0, 130.0] } else if s == MENU { [std.f32.max(p.l, u.w / 2.0 - 600.0) + 60.0, 214.0] } else { [u.w / 2.0 - 200.0, 150.0] }
+    probe(mut p, u)
+    let d = padplay.page(mut p, dt, u.w, first, big, s == GARAGE, s == MENU)
+    if d.store { save(mut p) }
+    if d.turn != 0 { menu.turn(mut p, d.turn) }
+    if d.press { tap(mut p, u, 10, d.x, d.y)
+        p.own[10] = 0 }
+    if d.back { back(mut p) }
+    if d.menu { menu.open(mut p, GARAGE) }
+    if p.state == s { probe(mut p, u)
+        padplay.settle(mut p, big) }
 }
 /// A button on the driving screen asked for a page.
 fn opened(mut p: play.Play) { let to = p.ask
@@ -250,6 +296,10 @@ fn driving(mut p: play.Play, dt: f32) {
     let sp = p.sim.cars[0].speed().abs()
     let heavy = p.sim.cars[0].trailer >= 0
     p.map.way.heavy = heavy
+    // auto drive has a way of its own to the waypoint
+    if p.auto.to.on != p.map.waypoint() || p.map.waypoint() && (p.auto.to.tx != p.map.way.tx || p.auto.to.tz != p.map.way.tz) {
+        if p.map.waypoint() { p.auto.to.heavy = heavy
+            p.auto.to.target(p.map.way.tx, p.map.way.tz) } else { p.auto.to.on = false } }
     p.map.update(mut p.jobs.route, at[0], at[2], sp, dt)
     if p.map.say.len() > 0 { let s = std.mem.take(mut p.map.say)
         p.say(s, 4.0) }

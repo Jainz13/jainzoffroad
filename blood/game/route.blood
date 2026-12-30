@@ -89,16 +89,36 @@ pub fn Route.second(o: Route) -> Route {
     r
 }
 @inline fn Route.len(r: Route, a: u64, b: u64) -> f32 { std.f32.sqrt(sq(r.nx[a] - r.nx[b]) + sq(r.nz[a] - r.nz[b])) }
-fn Route.near(r: Route, x: f32, z: f32) -> u64 {
+/// the point closest to a spot
+fn closest(xs: [f32], zs: [f32], x: f32, z: f32) -> u64 {
+    let n = std.num.min(xs.len(), zs.len())
+    let nx = xs[0..n]
+    let nz = zs[0..n]
     let b: u64 = 0
     let bd: f32 = 1.0e18
-    for i in 0..r.n {
-        let d = sq(r.nx[i] - x) + sq(r.nz[i] - z)
+    for i in 0..n {
+        let d = sq(nx[i] - x) + sq(nz[i] - z)
         if d < bd { bd = d
             b = i }
     }
     b
 }
+/// the point with the least of way to it, times `pull`, and way on from it
+fn cheapest(xs: [f32], zs: [f32], ds: [f32], x: f32, z: f32, pull: f32) -> u64 {
+    let n = std.num.min(xs.len(), std.num.min(zs.len(), ds.len()))
+    let nx = xs[0..n]
+    let nz = zs[0..n]
+    let on = ds[0..n]
+    let b: u64 = 0
+    let bd: f32 = 1.0e18
+    for i in 0..n {
+        let d = std.f32.sqrt(sq(nx[i] - x) + sq(nz[i] - z)) * pull + on[i]
+        if d < bd { bd = d
+            b = i }
+    }
+    b
+}
+fn Route.near(r: Route, x: f32, z: f32) -> u64 { closest(r.nx, r.nz, x, z) }
 // the queue: the same order as Java's PriorityQueue, also between equals
 fn Route.put(mut r: Route, v: f32, i: i32) {
     let k = r.hv.len()
@@ -289,12 +309,7 @@ priv fn Route.probe(mut r: Route, i: i32, from: i32, room: f32, x: f32, z: f32) 
 fn Route.best(mut r: Route, x: f32, z: f32) -> i32 {
     let c = r.near(x, z)
     r.pull = if r.heavy || r.off2(c, x, z) < 196.0 { 40.0 } else { 6.0 }
-    let b: u64 = 0
-    let bd: f32 = 1.0e18
-    for i in 0..r.n { let d = r.score(i, x, z)
-        if d < bd { bd = d
-            b = i } }
-    b.to_i32()
+    cheapest(r.nx, r.nz, r.d, x, z, r.pull).to_i32()
 }
 /// A point to head for some metres on, and the metres left: x, z, left. Asked by the arrow and the mini map (`ahead` 38).
 pub fn Route.guide(mut r: Route, x: f32, z: f32, ahead: f32) -> [f32; 3] {
@@ -335,11 +350,7 @@ fn Route.off(r: Route, a: u64, x: f32, z: f32) -> f32 {
 }
 /// Every point of the way, joined at the nearest road, for auto drive: x, z, x, z and the target last. Makes a list.
 pub fn Route.path(r: Route, x: f32, z: f32) -> Vec<f32> {
-    let b: u64 = 0
-    let bd: f32 = 1.0e18
-    for i in 0..r.n { let d = std.f32.sqrt(r.off2(i, x, z)) * 40.0 + r.d[i]
-        if d < bd { bd = d
-            b = i } }
+    let b = cheapest(r.nx, r.nz, r.d, x, z, 40.0)
     let c: u64 = 1
     let i = b
     while r.next[i] >= 0 && c < r.n { i = r.next[i].to_u64()

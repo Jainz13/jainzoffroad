@@ -126,3 +126,22 @@ pub fn remark(id: str, broken: bool, n0: i32) -> str {
 const THANKS: [str; 6] = ["", "The driver asks you to tell nobody.", "", "The driver would like to blame the road.", "", "You are thanked with a warm boiled egg."]
 /// What the driver says when it is over.
 pub fn thanks(n: i32) -> str { THANKS[((if n < 0 { -n } else { n }) % 6).to_u64()].clone() }
+
+test "a save brings the vehicles and parts back" {
+    let j = jobs.Jobs { route: route.Route {}, cash: 10000 }
+    let p = Shop.new()
+    assert !p.owned(3)
+    assert p.buy_car(3, mut j)
+    assert j.cash == 10000 - p.price_of(3)
+    assert p.buy(3, TYRES, mut j)
+    assert p.buy(3, TYRES, mut j)
+    assert !p.buy(3, TYRES, mut j)
+    let l: Vec<str> = ["other=1"]
+    p.save(mut l)
+    p.save(mut l)
+    let q = Shop.new()
+    q.load(l)
+    assert q.owned(3) && !q.owned(4)
+    assert q.level[3][TYRES] == 2
+    assert pairs.int(l, "other", 0) == 1
+}

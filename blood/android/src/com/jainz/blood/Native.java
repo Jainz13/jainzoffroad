@@ -11,7 +11,7 @@ final class Native {
     // hands, ears and other screens, all on the drawing thread; game/hands.blood says what the numbers mean
     static native int wish(long game); static native long feel(long game, int which); static native void tell(long game, int what, int value); static native void word(long game, int what, int part, long eight);
     static native void range(long game, int axis, float min, float max, float flat); static native void pad(long game, int vendor, int keyC); static native void lean(long game, int kind, float x, float y, float z, float w, int turn, float dt);
-    static native long ears(long game); static native void save_file(long game, int fd);
+    static native int back(long game); static native long ears(long game); static native void save_file(long game, int fd);
     // any thread: a message for the PS5 pad as 156 letters into a pipe
     static native int report(int fd, int seq, long gas, long brake, int heavy, int light);
     // the sound thread

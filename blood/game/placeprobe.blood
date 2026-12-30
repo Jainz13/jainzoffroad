@@ -28,6 +28,9 @@ pub fn main() fails { std.sys.IoError, sys.Stop } {
             for s in p.walls { line(mut o, "wall", s) }
             let at = all.near(mut w, p.bx + 1.0, p.bz)
             o.push_str("words near $at ${w.solids.len()}\n")
+            let lit: [[f32; 4]; 8] = [[0.0; 4]; 8]
+            let n = w.side.lights(p.bx, p.bz, mut lit, 6)
+            for k in 0..6 { line(mut o, "lamp", [n.to_f32(), lit[k][0], lit[k][1], lit[k][2], lit[k][3]]) }
         }
         for i in before..w.side.texts.len() {
             line(mut o, "sign", [w.side.texts[i].x, w.side.texts[i].y, w.side.texts[i].z, w.side.texts[i].yaw, w.side.texts[i].size])
