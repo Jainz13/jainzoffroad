@@ -126,7 +126,7 @@ priv fn solid(mut w: world.World, x: f32, z: f32) -> f32 {
 /// (Java: side.open(x, z, fragile && !passive ? 3 + length / 2 : 16)).
 pub fn Vehicle.place(mut v: Vehicle, mut w: world.World, x: f32, z: f32, yaw: f32) {
     v.near_x = -1000000000.0
-    v.q = [0.0, std.f32.sin(yaw / 2.0), 0.0, std.f32.cos(yaw / 2.0)]
+    v.q = [0.0, std.f64.sin((yaw / 2.0).to_f64()).to_f32(), 0.0, std.f64.cos((yaw / 2.0).to_f64()).to_f32()]
     v.mat()
     // rest on the highest of the wheels, tilted to the slope
     let hf: f32 = 0.0
@@ -140,10 +140,10 @@ pub fn Vehicle.place(mut v: Vehicle, mut w: world.World, x: f32, z: f32, yaw: f3
         if i < 2 { hf += g / 2.0 } else { hb += g / 2.0 }
         if i & 1 == 0 { hl += g / 2.0 } else { hr += g / 2.0 }
     }
-    let pitch = -std.f32.atan2(hf - hb, v.s.wheelbase)
-    let rl = std.f32.atan2(hl - hr, v.s.track)
-    v.mul_local(std.f32.sin(pitch / 2.0), 0.0, 0.0, std.f32.cos(pitch / 2.0))
-    v.mul_local(0.0, 0.0, std.f32.sin(rl / 2.0), std.f32.cos(rl / 2.0))
+    let pitch = -std.f64.atan2((hf - hb).to_f64(), v.s.wheelbase.to_f64()).to_f32()
+    let rl = std.f64.atan2((hl - hr).to_f64(), v.s.track.to_f64()).to_f32()
+    v.mul_local(std.f64.sin((pitch / 2.0).to_f64()).to_f32(), 0.0, 0.0, std.f64.cos((pitch / 2.0).to_f64()).to_f32())
+    v.mul_local(0.0, 0.0, std.f64.sin((rl / 2.0).to_f64()).to_f32(), std.f64.cos((rl / 2.0).to_f64()).to_f32())
     v.mat()
     v.p = [x, (hf + hb) / 2.0 - v.s.hub_y + v.s.r + 0.06, z]
     v.v = [0.0; 3]
@@ -235,7 +235,7 @@ pub fn Vehicle.step(mut v: Vehicle, mut w: world.World) {
         let most = v.turn_most(fwd)
         let over = want / most
         over *= over
-        want /= sq(sq(1.0 + over * over))
+        want /= std.f64.sqrt(std.f64.sqrt((1.0 + over * over).to_f64())).to_f32()
     }
     v.steer += mx(-rate, mn(rate, want - v.steer))
 
@@ -346,7 +346,7 @@ priv fn Vehicle.turn_most(v: Vehicle, fwd: f32) -> f32 {
             h += v.hold[i] } }
     let mu: f32 = if n > 400.0 { h / n } else { 0.6 }
     if mu > 0.80 { mu = 0.80 }
-    mn(v.s.lock, std.f32.atan(v.s.wheelbase * mu * 9.81 / v2) + 0.055 + 0.05 * mn(1.0, 6.0 / mx(1.0, ab(fwd))))
+    mn(v.s.lock, std.f64.atan((v.s.wheelbase * mu * 9.81 / v2).to_f64()).to_f32() + 0.055 + 0.05 * mn(1.0, 6.0 / mx(1.0, ab(fwd))))
 }
 /// what one tyre can still pass on along its rolling direction, Nm
 @inline(always)
@@ -575,10 +575,11 @@ priv fn Vehicle.wheel(mut v: Vehicle, mut w: world.World, i: u64, dt: f32, fwd: 
     let hub = v.point(lx, v.s.hub_y + v.sus[i], if front { v.s.z_front } else { v.s.z_rear() })
     let st: f32 = 0.0
     if front && ab(v.steer) > 0.001 {
-        let rad = v.s.wheelbase / std.f32.tan(v.steer)
-        st = std.f32.atan(v.s.wheelbase / (rad - lx))
+        let rad = v.s.wheelbase / std.f64.tan(v.steer.to_f64()).to_f32()
+        st = std.f64.atan((v.s.wheelbase / (rad - lx)).to_f64()).to_f32()
     }
-    let (sn, c) = std.f32.sin_cos(st)
+    let sn = std.f64.sin(st.to_f64()).to_f32()
+    let c = std.f64.cos(st.to_f64()).to_f32()
     let fd: [f32; 3] = [m[6] * c + m[0] * sn, m[7] * c + m[1] * sn, m[8] * c + m[2] * sn]     // rolling direction
     let ax: [f32; 3] = [m[0] * c - m[6] * sn, m[1] * c - m[7] * sn, m[2] * c - m[8] * sn]     // axle, pointing left
     let u: [f32; 3] = [m[3], m[4], m[5]]
@@ -600,7 +601,7 @@ priv fn Vehicle.wheel(mut v: Vehicle, mut w: world.World, i: u64, dt: f32, fwd: 
     let wsp = ab(v.spin[i] * r - (hv[0] * fd[0] + hv[1] * fd[1] + hv[2] * fd[2]))
     let th = mx(0.004, soil.t)
     let flo = (if v.soft { 1.35 } else { 1.0 }) * (1.0 + 0.5 * soil.sand * mn(1.0, ab(fwd) / 8.0)) * (if v.passive { 1.0 + 0.6 * soil.sand + 0.6 * soil.mud + 0.4 * soil.snow } else { 1.0 }) * v.s.wide
-    let damp = mass * (if v.passive { 0.11 } else { 0.055 })
+    let damp: f32 = if v.passive { 0.11 } else { 0.055 }
     let roll_loss = v.s.roll_loss
     let tugged: f32 = if v.tug > 0.0 { 0.4 } else { 1.0 }
     let bk = -sgn(v.spin[i] * r - fwd) * (r + 0.28)
@@ -627,7 +628,7 @@ priv fn Vehicle.wheel(mut v: Vehicle, mut w: world.World, i: u64, dt: f32, fwd: 
                 continue }     // the middle is well clear: so are the edges
             let pr = mn(0.16, pen * -dy)
             let vn = (hv[0] * dx + hv[2] * dz) * roll_loss + hv[1] * dy     // closing speed
-            let f = kk_ * pr * (1.0 + pr * 9.0) + mx(-0.6 * kk_ * pr, mn(900.0, vn * damp))
+            let f = kk_ * pr * (1.0 + pr * 9.0) + mx(-0.6 * kk_ * pr, mn(900.0, vn * mass * damp))
             if f <= 0.0 { continue }
             if !on_rock && soil.t > 0.012 {
                 let rr = w.pressed(px, pz) / th

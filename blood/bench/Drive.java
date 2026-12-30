@@ -2,11 +2,13 @@ package com.jainz.offroad;
 import java.io.*; import java.nio.file.*; import java.util.*;
 /** The same drives as ../game/bench.blood, for comparing the two and timing them. See run.sh.
  *  make FILE: finds three places and writes what the pedals and the wheel do, ten times a second for a minute.
+ *  -Dgrains=N: the grains of the ruts fall differently, to see how far the Java version strays from itself.
  *  run FILE ROUNDS [keep]: drives them. keep: the ruts and the fine ground of the last round stay, so no ground is made while the clock runs. */
 public final class Drive {
-    static final int STEPS = 14400; static World w; static Spec s;
+    static final int STEPS = 14400; static World w; static Spec s; static Roadside side;
     static final class Plan { String name; float cx, cz, x, z, yaw; float[] c = new float[603 * 3]; }
-    static void load() throws Exception { w = new World(); w.load(new BufferedInputStream(new FileInputStream("assets/world.bin"), 1 << 16)); w.setRocks(Models.rockTops(new DataInputStream(new FileInputStream("assets/rocks.bin")))); if (Boolean.getBoolean("noside")) w.side = null; s = Spec.all()[8]; }
+    static void load() throws Exception { w = new World(); w.load(new BufferedInputStream(new FileInputStream("assets/world.bin"), 1 << 16)); w.setRocks(Models.rockTops(new DataInputStream(new FileInputStream("assets/rocks.bin")))); s = Spec.all()[8]; side = w.side; }
+    /** noside: without rails and posts, for as long as the Blood version has none */ static void sides() { w.side = Boolean.getBoolean("noside") ? null : side; }
     static Vehicle down(Plan p) { Vehicle v = new Vehicle(w, s); v.drive = Vehicle.H4; v.place(p.x, p.z, p.yaw); for (int i = 0; i < 240; i++) v.step(); return v; }
     static void set(Vehicle v, float[] c, int i) { int k = i / 24 * 3; v.throttle = c[k]; v.brake = c[k + 1]; v.steerIn = c[k + 2]; }
     static List<Plan> read(String f) throws Exception { List<Plan> l = new ArrayList<Plan>(); Plan p = null; int n = 0; for (String t : Files.readAllLines(Paths.get(f))) { String[] a = t.trim().split(" "); if (a.length == 6) { p = new Plan(); p.name = a[0]; p.cx = Float.parseFloat(a[1]); p.cz = Float.parseFloat(a[2]); p.x = Float.parseFloat(a[3]); p.z = Float.parseFloat(a[4]); p.yaw = Float.parseFloat(a[5]); n = 0; l.add(p); } else for (String q : a) p.c[n++] = Float.parseFloat(q); } return l; }
@@ -15,7 +17,7 @@ public final class Drive {
         Locale.setDefault(Locale.US); load(); if (a[0].equals("make")) { make(a[1]); return; }
         int rounds = Integer.parseInt(a[2]); boolean keep = a.length > 3;
         for (Plan p : read(a[1])) {
-            w.centre(p.cx, p.cz, true); w.wipe();
+            w.side = side; w.centre(p.cx, p.cz, true); w.wipe(); sides(); for (int i = Integer.getInteger("grains", 0); i > 0; i--) w.press(p.cx, p.cz, 0, .001f);
             for (int r = 0; r < rounds; r++) {
                 if (!keep) w.wipe(); Vehicle v = down(p); if (r == 0) say(p, v, 0); long t = System.nanoTime();
                 if (r == 0) for (int i = 0; i < STEPS; i++) { set(v, p.c, i); v.step(); if ((i + 1) % 240 == 0) say(p, v, (i + 1) / 240); }
