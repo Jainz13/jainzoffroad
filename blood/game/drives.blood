@@ -508,10 +508,10 @@ fn Test.time(mut q: Test) {
         for a in 0..n { k += q.j.route.path(q.w.land.sites[a].x, q.w.land.sites[a].z).len() }
         let v = std.perf.now_ns()
         let x: f32 = 0.0
-        for i in 0..100000 { let g = q.j.route.guide(q.w.land.sites[5].x + (i % 40).to_f32(), q.w.land.sites[5].z, 38.0)
+        for i in 0..10000 { let g = q.j.route.guide(q.w.land.sites[5].x + (i % 40).to_f32(), q.w.land.sites[5].z, 38.0)
             x += g[2] }
         let e = std.perf.now_ns()
-        q.out.push("TIME $r target_us ${(u - t).to_f64() / 1000.0 / n.to_f64()} path_us ${(v - u).to_f64() / 1000.0 / n.to_f64()} guide_ns ${(e - v).to_f64() / 100000.0} $k $x\n")
+        q.out.push("TIME $r target_us ${(u - t).to_f64() / 1000.0 / n.to_f64()} path_us ${(v - u).to_f64() / 1000.0 / n.to_f64()} guide_ns ${(e - v).to_f64() / 10000.0} $k $x\n")
     }
     let r = 0u64
     while r < 5 { let t = std.perf.now_ns()
@@ -528,6 +528,7 @@ fn Test.time(mut q: Test) {
         let t = std.perf.now_ns()
         q.a.tap_auto(mut q.w, mut q.s, q.j.route, false, 0.0)
         q.out.push("LINE $i ${(std.perf.now_ns() - t).to_f64() / 1000.0} us ${q.a.say}\n") }
+    q.frames()
 }
 /// takes jobs, saves them, and finds them again as after a restart
 fn Test.saved(mut q: Test) {
@@ -556,6 +557,40 @@ fn Test.saved(mut q: Test) {
         let on = if n.stage == 0 { s.cars.len() == 1 } else if n.job.trailer { s.cars.len() == 2 && s.cars[0].trailer == 1 && s.cars[1].cargo == n.job.mass } else { s.cars[0].cargo == n.job.mass }
         q.out.push("SAVED $k ${n.job.title}: ${if same && on { "the same" } else { "DIFFERENT" }}, ${n.head(q.w.land)}, ${n.money()}\n")
     }
+}
+/// one minute on the way with a trailer behind: what auto drive and the jobs cost a frame, and how much they put on the heap
+fn Test.frames(mut q: Test) {
+    q.a.off(mut q.s)
+    q.heavy_begin()
+    let ns: u64 = 0
+    let heap: u64 = 0
+    let n: u64 = 0
+    q.t = 0.0
+    q.a.tap_auto(mut q.w, mut q.s, q.j.route, false, 0.0)
+    for i in 0..3600 {
+        if i % 8 == 0 { q.land() }
+        let p = q.s.cars[0].p
+        let _ = q.pl.near(mut q.w, p[0], p[2])
+        let h = std.perf.heap_allocs()
+        let t = std.perf.now_ns()
+        let _ = q.a.update(mut q.w, mut q.s, q.j.route, false, 0.0, 0.0, 0.0, false, F)
+        q.j.update(mut q.w, mut q.s, F)
+        if i > 600 { ns += std.perf.now_ns() - t
+            heap += std.perf.heap_allocs() - h
+            n += 1 }
+        q.steps(4)
+    }
+    q.out.push("FRAMES $n ns ${ns / n} heap $heap, still driving ${q.a.auto} ${q.a.say}, left ${q.j.left}\n")
+}
+fn Test.heavy_begin(mut q: Test) {
+    q.fresh(8)
+    let b = q.j.bays[0]
+    q.put(b[0], b[1], b[2])
+    let o = missions.make(mut q.j, q.w.land, 0, false)
+    let c = q.j.bays[o.from.to_u64()]
+    q.put(c[0], c[1], q.j.route.facing(c[2], c[0], c[1], q.w.land.sites[o.to.to_u64()].x, q.w.land.sites[o.to.to_u64()].z))
+    q.j.again(mut q.w, mut q.s, move o, 1, 1.0)
+    q.s.cars[0].brake = 0.0
 }
 fn nums(t: str) -> Vec<u64> { [std.num.parse_u64(p) ?? 0 for p in t.split(",")] }
 pub fn main() -> u8 {
