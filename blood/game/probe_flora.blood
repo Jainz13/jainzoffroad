@@ -68,7 +68,7 @@ priv fn flo(pack: sys.Pack, tape: sys.Pack, log: i32) -> Flo needs { gl.Gl, sys.
     let w = world.World.new(move l)
     let head = t.f()
     // the land as Java had it lies on the tape; here it is made anew
-    for _i in 0..20 { let _ = t.skip() }
+    for _i in 0..21 { let _ = t.skip() }
     w.centre(head[2], head[4], true)
     let near = t.f()
     let near_at = t.i()
@@ -132,6 +132,7 @@ pub fn test_draw(env: u64, cls: u64, game: u64, w: i32, h: i32, a: f32, up: f32)
         aim(mut g.fr, a, w, h)
         g.f.gather(mut g.w, g.fr)
         let at = g.at
+        let heap = std.perf.heap_allocs()
         let sun = g.fr.env.sun
         let v = m4.look([0.0, 0.0, 0.0], [-sun[0], -sun[1], -sun[2]], [0.0, 1.0, 0.0])
         let c: [f32; 3] = [0.0; 3]
@@ -146,6 +147,8 @@ pub fn test_draw(env: u64, cls: u64, game: u64, w: i32, h: i32, a: f32, up: f32)
         // once in one go, then as the wide one in parts; the same shadows twice
         g.f.shadow(g.w, g.fr, light, at, 40.0, [0, 1, 1])
         let one = g.f.tris
+        heap = std.perf.heap_allocs() - heap
+        sys.log(g.log, "shadow: $heap allocations")
         g.f.shadow(g.w, g.fr, light, at, 40.0, [0, 0, 4])
         for i in 0i32..4 { g.f.shadow(g.w, g.fr, light, at, 40.0, [i, i + 1, 4]) }
         sys.log(g.log, "shadow triangles: at once $one, in parts ${g.f.tris - one}")
@@ -160,8 +163,10 @@ pub fn test_draw(env: u64, cls: u64, game: u64, w: i32, h: i32, a: f32, up: f32)
         gl.Gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT)
         g.f.tris = 0
         g.f.draws = 0
+        heap = std.perf.heap_allocs()
         g.f.draw(g.w, g.fr, g.looks)
-        sys.log(g.log, "picture: ${g.f.draws} draws, ${g.f.tris} triangles, gl error ${gl.Gl.get_error()}")
+        heap = std.perf.heap_allocs() - heap
+        sys.log(g.log, "picture: $heap allocations, ${g.f.draws} draws, ${g.f.tris} triangles, gl error ${gl.Gl.get_error()}")
         1 } ?? 0 } }
 
 /// How long the choosing takes: a thousand frames while the camera turns once.
