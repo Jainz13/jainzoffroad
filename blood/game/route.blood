@@ -1,0 +1,383 @@
+/// Finds the way along the roads. Distances to one target are worked out once (`target`), then asking is cheap and makes nothing on the heap.
+namespace route
+
+/// cost of a metre: sealed, gravel, trail, highway, side track, trail through a marsh
+const COST: [f32; 6] = [1.0, 1.2, 2.1, 0.78, 2.4, 2.4]
+const TOWING: [f32; 6] = [1.0, 1.25, 7.0, 0.8, 14.0, 20.0]
+/// the short way of a heavy mission: any road will do
+const SHORT: [f32; 6] = [1.0, 1.0, 1.05, 1.0, 1.15, 1.6]
+
+/// The road points and what they are joined to, and what is known about the way to one target.
+/// `on`: there is a target; `tx`, `tz`: where. `heavy`: something hangs on the back, trails are only used where nothing else leads
+/// there. `short`: any road will do (hard missions). Set those two before `target`.
+pub struct Route {
+    pub tx: f32 = 0.0, pub tz: f32 = 0.0, pub on: bool = false, pub heavy: bool = false, pub short: bool = false
+    n: u64 = 0, nx: Vec<f32> = [], nz: Vec<f32> = [], rk: Vec<u8> = [], fast: Vec<bool> = []
+    /// neighbours of point i: to[at[i]..at[i + 1]]
+    at: Vec<u32> = [], to: Vec<i32> = []
+    d: Vec<f32> = [], real: Vec<f32> = [], next: Vec<i32> = []
+    /// room for working out a way: costs, metres, next point, and the queue
+    fd: Vec<f32> = [], fr: Vec<f32> = [], fx: Vec<i32> = [], hv: Vec<f32> = [], hi: Vec<i32> = []
+    end: f32 = 0.0, cur: i32 = -1, along: f32 = 0.0, pb: i32 = 0, pd: f32 = 0.0, lane: bool = false, pull: f32 = 6.0
+}
+@inline(always) fn sq(a: f32) -> f32 { a * a }
+/// All roads of the island, joined where they meet.
+pub fn Route.new(l: land.Land) -> Route {
+    let r = Route {}
+    let first: Vec<u64> = []
+    let e: Vec<Vec<i32>> = []
+    for i in 0..l.roads.len() {
+        first.push(r.nx.len())
+        let p: [f32] = l.roads[i]
+        let k: u64 = 0
+        while k < p.len() {
+            let c = r.nx.len()
+            r.nx.push(p[k])
+            r.nz.push(p[k + 1])
+            r.rk.push(if l.road_kind[i] == 2 && l.plane(land.P_WET, p[k], p[k + 1]) > 0.5 { 5 } else { l.road_kind[i].to_u8() })
+            e.push([])
+            if k > 0 { e[c].push(c.to_i32() - 1)
+                e[c - 1].push(c.to_i32()) }
+            k += 3
+        }
+    }
+    let n = r.nx.len()
+    r.n = n
+    for i in 0..l.roads.len() { for end in 0..2 {
+        let a = if end == 0 { first[i] } else { first[i] + l.roads[i].len() / 3 - 1 }
+        let ay = l.roads[i][(a - first[i]) * 3 + 2]     // a road that only passes by below a bank is not joined
+        for j in 0..l.roads.len() {
+            if j == i { continue }
+            let b: i32 = -1
+            let bd: f32 = 2025.0
+            let p: [f32] = l.roads[j]
+            for k in first[j]..first[j] + p.len() / 3 {
+                let d = sq(r.nx[k] - r.nx[a]) + sq(r.nz[k] - r.nz[a])
+                if d < bd && (d < 256.0 || std.f32.abs(p[(k - first[j]) * 3 + 2] - ay) < 1.5 + 0.22 * std.f32.sqrt(d)) { bd = d
+                    b = k.to_i32() }
+            }
+            if b >= 0 { e[a].push(b)
+                e[b.to_u64()].push(a.to_i32()) }
+        }
+    } }
+    let hi: Vec<u64> = []
+    for i in 0..n { if r.rk[i] == 3 { hi.push(i) } }
+    for i in 0..n {
+        let f = r.rk[i] == 3
+        if !f { for k in hi { if sq(r.nx[k] - r.nx[i]) + sq(r.nz[k] - r.nz[i]) < 25.0 { f = true
+                break } } }
+        r.fast.push(f)
+    }
+    r.at.push(0)
+    for i in 0..n { for k in e[i] { r.to.push(k) }
+        r.at.push(r.to.len().to_u32()) }
+    r.room()
+    r
+}
+priv fn Route.room(mut r: Route) {
+    r.d = Vec.filled(r.n, 0.0)
+    r.real = Vec.filled(r.n, 0.0)
+    r.next = Vec.filled(r.n, -1)
+    r.fd = Vec.filled(r.n, 0.0)
+    r.fr = Vec.filled(r.n, 0.0)
+    r.fx = Vec.filled(r.n, -1)
+}
+/// A second traveller on the same roads, with a target of its own.
+pub fn Route.second(o: Route) -> Route {
+    let r = Route { n: o.n, nx: o.nx.clone(), nz: o.nz.clone(), rk: o.rk.clone(), fast: o.fast.clone(), at: o.at.clone(), to: o.to.clone() }
+    r.room()
+    r
+}
+@inline fn Route.len(r: Route, a: u64, b: u64) -> f32 { std.f32.sqrt(sq(r.nx[a] - r.nx[b]) + sq(r.nz[a] - r.nz[b])) }
+fn Route.near(r: Route, x: f32, z: f32) -> u64 {
+    let b: u64 = 0
+    let bd: f32 = 1.0e18
+    for i in 0..r.n {
+        let d = sq(r.nx[i] - x) + sq(r.nz[i] - z)
+        if d < bd { bd = d
+            b = i }
+    }
+    b
+}
+// the queue: the same order as Java's PriorityQueue, also between equals
+fn Route.put(mut r: Route, v: f32, i: i32) {
+    let k = r.hv.len()
+    r.hv.push(v)
+    r.hi.push(i)
+    while k > 0 {
+        let p = (k - 1) / 2
+        if v >= r.hv[p] { break }
+        r.hv[k] = r.hv[p]
+        r.hi[k] = r.hi[p]
+        k = p
+    }
+    r.hv[k] = v
+    r.hi[k] = i
+}
+fn Route.take(mut r: Route) -> (f32, i32) {
+    let out = (r.hv[0], r.hi[0])
+    let n = r.hv.len() - 1
+    let v = r.hv[n]
+    let i = r.hi[n]
+    r.hv.truncate(n)
+    r.hi.truncate(n)
+    if n == 0 { return out }
+    let k: u64 = 0
+    while k < n / 2 {
+        let c = k * 2 + 1
+        if c + 1 < n && r.hv[c] > r.hv[c + 1] { c += 1 }
+        if v <= r.hv[c] { break }
+        r.hv[k] = r.hv[c]
+        r.hi[k] = r.hi[c]
+        k = c
+    }
+    r.hv[k] = v
+    r.hi[k] = i
+    out
+}
+/// The way from everywhere to point s, into fd, fr and fx. Trails count as longer than they are, so the way keeps to proper roads where it can.
+priv fn Route.field(mut r: Route, s: u64) {
+    let c = if r.short { SHORT } else if r.heavy { TOWING } else { COST }
+    for v in mut r.fd { v = 1.0e9 }
+    for v in mut r.fr { v = 0.0 }
+    for v in mut r.fx { v = 0 }     // as in the Java version, points out of reach lead to point 0
+    r.fd[s] = 0.0
+    r.fx[s] = -1
+    r.hv.clear()
+    r.hi.clear()
+    r.put(0.0, s.to_i32())
+    while r.hv.len() > 0 {
+        let (t, j) = r.take()
+        let i = j.to_u64()
+        if t > r.fd[i] { continue }
+        for q in r.at[i].to_u64()..r.at[i + 1].to_u64() {
+            let k = r.to[q].to_u64()
+            let l = r.len(i, k)
+            let v = t + l * std.f32.max(c[r.rk[i].to_u64()], c[r.rk[k].to_u64()])
+            if v < r.fd[k] {
+                r.fd[k] = v
+                r.fr[k] = r.fr[i] + l
+                r.fx[k] = j
+                r.put(v, k.to_i32())
+            }
+        }
+    }
+}
+/// Metres by road between two places. The target stays as it is.
+pub fn Route.between(mut r: Route, ax: f32, az: f32, bx: f32, bz: f32) -> f32 {
+    let s = r.near(bx, bz)
+    r.field(s)
+    r.fr[r.near(ax, az)]
+}
+/// The same with or without something on the back.
+pub fn Route.between_tow(mut r: Route, ax: f32, az: f32, bx: f32, bz: f32, tow: bool) -> f32 {
+    let k = r.heavy
+    r.heavy = tow
+    let l = r.between(ax, az, bx, bz)
+    r.heavy = k
+    l
+}
+/// The garage with the shortest way for a tow, but not the place itself. Places in `sites`; -1 when there is none.
+pub fn Route.garage(mut r: Route, from: i32, sites: Vec<land.Site>) -> i32 {
+    let k = r.heavy
+    r.heavy = true
+    let s = r.near(sites[from.to_u64()].x, sites[from.to_u64()].z)
+    r.field(s)
+    r.heavy = k
+    let b: i32 = -1
+    let bd: f32 = 1.0e9
+    for i in 0..sites.len() { if sites[i].kind == 1 && i.to_i32() != from {
+        let v = r.fd[r.near(sites[i].x, sites[i].z)]
+        if v < bd { bd = v
+            b = i.to_i32() }
+    } }
+    b
+}
+/// Turns a heading round if the way to b leads the other way.
+pub fn Route.facing(mut r: Route, yaw: f32, ax: f32, az: f32, bx: f32, bz: f32) -> f32 {
+    let s = r.near(bx, bz)
+    r.field(s)
+    let a = r.near(ax, az)
+    let b = a
+    let g: i32 = 0
+    while r.fx[b] >= 0 && g < 4 { b = r.fx[b].to_u64()
+        g += 1 }
+    if b == a { return yaw }
+    let y = yaw.to_f64()
+    let t = (std.f64.sin(y) * (r.nx[b] - r.nx[a]).to_f64() + std.f64.cos(y) * (r.nz[b] - r.nz[a]).to_f64()).to_f32()
+    if t < 0.0 { yaw + std.f32.PI } else { yaw }
+}
+/// Sets where to go and works out the way from everywhere. A few thousandths of a second.
+pub fn Route.target(mut r: Route, x: f32, z: f32) {
+    r.tx = x
+    r.tz = z
+    let b = r.near(x, z)
+    r.field(b)
+    std.mem.swap(mut r.d, mut r.fd)
+    std.mem.swap(mut r.real, mut r.fr)
+    std.mem.swap(mut r.next, mut r.fx)
+    r.end = land.hyp(r.nx[b] - x, r.nz[b] - z)
+    r.on = true
+    r.cur = -1
+}
+@inline fn Route.off2(r: Route, i: u64, x: f32, z: f32) -> f32 { sq(r.nx[i] - x) + sq(r.nz[i] - z) }
+/// Keeps the place on the road by going from point to point, never across to another leg of a hairpin; looks round afresh only far off the road.
+fn Route.here(mut r: Route, x: f32, z: f32) -> u64 {
+    // on along the way first: in the right lane of a highway the points of a side road can be closer than those of the way
+    if r.cur >= 0 {
+        let d = r.off2(r.cur.to_u64(), x, z)
+        let go = true
+        while go {
+            go = false
+            let l: f32 = 0.0
+            let f = r.cur.to_u64()
+            let k = r.next[f]
+            while k >= 0 && l < 14.0 {
+                let i = k.to_u64()
+                l += r.len(f, i)
+                let e = r.off2(i, x, z)
+                if e < d - 0.01 { d = e
+                    r.cur = k
+                    go = true
+                    break }
+                f = i
+                k = r.next[i]
+            }
+        }
+        r.lane = r.fast[r.cur.to_u64()] && d < 81.0
+    }
+    if r.cur >= 0 && !r.lane {
+        for _ in 0..200 {
+            r.pb = r.cur
+            r.pd = r.off2(r.cur.to_u64(), x, z) - 0.01
+            r.probe(r.cur, -1, 12.5, x, z)
+            if r.pb == r.cur { break }
+            r.cur = r.pb
+        }
+    }
+    if r.cur < 0 { r.cur = r.best(x, z) }
+    else if r.off2(r.cur.to_u64(), x, z) > 576.0 {
+        let b = r.best(x, z)
+        if r.score(b.to_u64(), x, z) + (if r.heavy { 200.0 } else { 30.0 }) < r.score(r.cur.to_u64(), x, z) { r.cur = b }
+    }
+    let a = r.cur.to_u64()
+    let b = r.next[a]
+    r.along = 0.0
+    if b >= 0 {
+        let ux = r.nx[b.to_u64()] - r.nx[a]
+        let uz = r.nz[b.to_u64()] - r.nz[a]
+        let l = std.f32.max(0.01, land.hyp(ux, uz))
+        r.along = std.f32.max(0.0, std.f32.min(l, ((x - r.nx[a]) * ux + (z - r.nz[a]) * uz) / l))
+    }
+    a
+}
+/// The closest road point within a few metres by road, so two points in one spot, as where roads meet, don't hold it up.
+priv fn Route.probe(mut r: Route, i: i32, from: i32, room: f32, x: f32, z: f32) {
+    let a = i.to_u64()
+    for q in r.at[a].to_u64()..r.at[a + 1].to_u64() {
+        let k = r.to[q]
+        if k == from { continue }
+        let d = r.off2(k.to_u64(), x, z)
+        let l = r.len(a, k.to_u64()) + 3.0
+        if d < r.pd { r.pd = d
+            r.pb = k }
+        if l < room { r.probe(k, i, room - l, x, z) }
+    }
+}
+// on a road the way starts on that road, off the road a shorter way across is fine
+@inline fn Route.score(r: Route, i: u64, x: f32, z: f32) -> f32 { std.f32.sqrt(r.off2(i, x, z)) * r.pull + r.d[i] }
+fn Route.best(mut r: Route, x: f32, z: f32) -> i32 {
+    let c = r.near(x, z)
+    r.pull = if r.heavy || r.off2(c, x, z) < 196.0 { 40.0 } else { 6.0 }
+    let b: u64 = 0
+    let bd: f32 = 1.0e18
+    for i in 0..r.n { let d = r.score(i, x, z)
+        if d < bd { bd = d
+            b = i } }
+    b.to_i32()
+}
+/// A point to head for some metres on, and the metres left: x, z, left. Asked by the arrow and the mini map (`ahead` 38).
+pub fn Route.guide(mut r: Route, x: f32, z: f32, ahead: f32) -> [f32; 3] {
+    let s = land.hyp(r.tx - x, r.tz - z)
+    let b = r.here(x, z)
+    let side = if r.next[b] < 0 { 0.0 } else { r.off(b, x, z) }
+    let l = std.f32.max(s, r.real[b] - r.along + std.f32.max(0.0, side - 5.0) + r.end)
+    if l < ahead || s < ahead && (l < s * 1.3 + 6.0 || side > 12.0) { return [r.tx, r.tz, if s < ahead { s } else { l }] }
+    let w = ahead + r.along
+    while r.next[b] >= 0 {
+        let k = r.next[b].to_u64()
+        let d = r.len(b, k)
+        if w < d {
+            let ox = r.nx[b] + (r.nx[k] - r.nx[b]) * w / d
+            let oz = r.nz[b] + (r.nz[k] - r.nz[b]) * w / d
+            if r.fast[b] && r.fast[k] && l > 40.0 {     // a highway has a barrier in the middle: keep to the right of it
+                let e = k
+                let g: i32 = 0
+                while g < 4 && r.len(b, e) < 15.0 && r.next[e] >= 0 && r.fast[r.next[e].to_u64()] { e = r.next[e].to_u64()
+                    g += 1 }
+                let q = std.f32.max(0.01, r.len(b, e))
+                ox -= (r.nz[e] - r.nz[b]) / q * 5.0
+                oz += (r.nx[e] - r.nx[b]) / q * 5.0
+            }
+            return [ox, oz, l]
+        }
+        w -= d
+        b = k
+    }
+    [r.tx, r.tz, l]
+}
+/// how far beside the road
+fn Route.off(r: Route, a: u64, x: f32, z: f32) -> f32 {
+    let b = r.next[a].to_u64()
+    let l = std.f32.max(0.01, r.len(a, b))
+    let t = r.along / l
+    land.hyp(r.nx[a] + (r.nx[b] - r.nx[a]) * t - x, r.nz[a] + (r.nz[b] - r.nz[a]) * t - z)
+}
+/// Every point of the way, joined at the nearest road, for auto drive: x, z, x, z and the target last. Makes a list.
+pub fn Route.path(r: Route, x: f32, z: f32) -> Vec<f32> {
+    let b: u64 = 0
+    let bd: f32 = 1.0e18
+    for i in 0..r.n { let d = std.f32.sqrt(r.off2(i, x, z)) * 40.0 + r.d[i]
+        if d < bd { bd = d
+            b = i } }
+    let c: u64 = 1
+    let i = b
+    while r.next[i] >= 0 && c < r.n { i = r.next[i].to_u64()
+        c += 1 }
+    let o: Vec<f32> = Vec.with_capacity(c * 2 + 2)
+    for k in 0..c { o.push(r.nx[b])
+        o.push(r.nz[b])
+        if k + 1 < c { b = r.next[b].to_u64() } }
+    o.push(r.tx)
+    o.push(r.tz)
+    o
+}
+/// The way from here to the target as x and z pairs, into `o` (cleared first; no garbage once it is long enough). For the maps.
+/// `every`: only each so many points (3 for the big map, 1 for the mini map). Nothing when there is no target.
+pub fn Route.trail(mut r: Route, x: f32, z: f32, every: u64, mut o: Vec<f32>) {
+    o.clear()
+    if !r.on { return }
+    let b = r.here(x, z).to_i32()
+    if r.along > 0.0 && r.next[b.to_u64()] >= 0 { b = r.next[b.to_u64()] }
+    o.push(x)
+    o.push(z)
+    let g: u64 = 0
+    while b >= 0 && g < r.n {
+        let i = b.to_u64()
+        if g % every == 0 || r.next[i] < 0 { o.push(r.nx[i])
+            o.push(r.nz[i]) }
+        g += 1
+        b = r.next[i]
+    }
+    o.push(r.tx)
+    o.push(r.tz)
+}
+/// The closest point of any road: where a waypoint snaps to.
+pub fn Route.road(r: Route, x: f32, z: f32) -> [f32; 2] { let b = r.near(x, z)
+    [r.nx[b], r.nz[b]] }
+/// Can every road be reached from every other?
+pub fn Route.joined(mut r: Route) -> bool {
+    r.field(0)
+    for d in r.fd { if d > 1.0e8 { return false } }
+    true
+}
