@@ -32,6 +32,13 @@ priv fn make(fd: i32, tape: i32, log: i32) -> Sight needs { gl.Gl, sys.C, std.sy
     let e = env.of(t[2].to_i32()).under(t[32], t[33])
     let k = view.Look { car: 0, m, paint: [t[36], t[37], t[38], t[39]], lamps: t[40] > 0.5, brake: t[41] > 0.5, mud: t[42], snow: t[43], wet: t[44] }
     let sc = view.Scene { cam: view.Camera { at: [t[25], t[26], t[27]], dir: [t[28], t[29], t[30]], up: [0.0, 1.0, 0.0], fov: t[31] }, env: e, time: t[34], dt: 0.0333, speed: 0.0, looks: [k], own: 0, rain: t[45], wet: t[46], mist: t[47], snow_here: t[35], dust: [t[48], t[49], t[50], t[51]] }
+    if t[52] > 0.5 {
+        for i in 0..40 { let a = i.to_f32()
+            for x in [t[4] + (a * 0.37).sin() * 2.0, t[5] + a * 0.03, t[6] + 3.0 + (a * 0.7).cos(), 0.5, 1.0, 0.5, 0.5, 0.8, 1.0, 2.0, 0.5, 0.42, 0.3, 0.25, 2.0, t[5] - 1.0, 0.0, 0.0] { sc.puffs.push(x) } }
+        c.winch_on = true
+        c.anchor = [t[4] + t[13] * 14.0 + 3.0, t[5] + 0.5, t[6] + t[15] * 14.0]
+        c.rope_l = 15.0
+    }
     Sight { v, w, cars: [move c], sc, log }
 }
 @export("Java_com_jainz_blood_Native_testView")

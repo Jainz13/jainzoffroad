@@ -37,6 +37,10 @@ pub struct Scene {
     pub no_motion: bool = false
     /// the soft dark where things meet (High only)
     pub contact: bool = true
+    /// dust, spray and bits, `air.SZ` numbers each
+    pub puffs: Vec<f32> = []
+    /// what the player's number plate says: capital letters, digits and spaces
+    pub plate: str = "JAINZ 1"
 }
 
 
@@ -48,7 +52,7 @@ pub struct View {
     pub dyn_scale: f32
     hdr: bool, small: bool
     sky: glx.Prog, cube: glx.Prog, dep: glx.Prog, flake: glx.Prog, flake_ok: bool
-    ground: terrain.Ground, cars: cars.Cars, flora: flora.Flora, post: post.Post
+    ground: terrain.Ground, cars: cars.Cars, flora: flora.Flora, post: post.Post, air: air.Air
     noise: u32, branch: u32, cube_tex: u32, vao: u32, quad: u32, flake_vao: u32
     env: Vec<env.Env>, sh: [f32; 27]
     sh0: glx.Target, sh1: glx.Target, spare: glx.Target, refl: glx.Target
@@ -58,11 +62,6 @@ pub struct View {
     far_step: i32, far_now: bool, far_x: f32, far_z: f32, s1x: f32, s1z: f32, s1age: i32, svp_b: m4.Mat
 }
 
-priv fn may(mut p: glx.Prog, log: i32) -> bool needs { gl.Gl, sys.C } {
-    match try p.check() { .Ok(_) => true, .Err(e) => { sys.log(log, "left out ${e.what}")
-        glx.calm()
-        false } }
-}
 priv fn trouble(log: i32, at: str) needs { gl.Gl, sys.C } { let e = gl.Gl.get_error()
     if e != 0 { sys.log(log, "GL ERROR $e at $at") }
     glx.calm() }
@@ -87,7 +86,7 @@ pub fn View.new(pack: sys.Pack, w: world.World, q: Quality, log: i32) -> View ne
     let cube = glx.Prog.new(pack, "cube", "skycube.vert", "skycube.frag", true, ["+sky.glsl"])?
     let dep = glx.Prog.new(pack, "depth", "model.vert", "depth.frag", false, [])?
     let flake = glx.Prog.new(pack, "flakes", "flakes.vert", "flakes.frag", true, [])?
-    let post = post.Post.new(pack)?
+    let after = post.Post.new(pack)?
     let noise = glx.image_tex(pack, "tex/noise.png", gl.LINEAR_MIPMAP_LINEAR, gl.REPEAT)?
     let branch = branches(pack)?
     let half = q.scale < 800.0
@@ -100,10 +99,10 @@ pub fn View.new(pack: sys.Pack, w: world.World, q: Quality, log: i32) -> View ne
     sky.check()?
     cube.check()?
     dep.check()?
-    let flake_ok = may(mut flake, log)
+    let flake_ok = post.may(mut flake, log)
     ground.check()?
     cars.check()?
-    post.check(log)?
+    after.check(log)?
     let quad = glx.gen_buffer()
     let flake_vao = glx.gen_vao()
     gl.Gl.bind_vertex_array(flake_vao)
@@ -113,7 +112,9 @@ pub fn View.new(pack: sys.Pack, w: world.World, q: Quality, log: i32) -> View ne
     gl.Gl.enable_vertex_attrib_array(0)
     gl.Gl.vertex_attrib_pointer(0, 2, gl.FLOAT, false, 8, 0)
     gl.Gl.bind_vertex_array(0)
-    let v = View { q, draws: 0, tris: 0, dyn_scale: 1.0, hdr, small, sky, cube, dep, flake, flake_ok, ground, cars, flora, post, noise, branch, cube_tex: 0, vao: glx.gen_vao(), quad, flake_vao, env: [], sh: [0.0; 27]
+    let air = air.Air.new(pack, quad)?
+    air.check(log)
+    let v = View { q, draws: 0, tris: 0, dyn_scale: 1.0, hdr, small, sky, cube, dep, flake, flake_ok, ground, cars, flora, post: move after, air, noise, branch, cube_tex: 0, vao: glx.gen_vao(), quad, flake_vao, env: [], sh: [0.0; 27]
         sh0: shade(q.shadow), sh1: shade(q.shadow), spare: shade(q.shadow), refl: glx.Target.none(), f: empty(q), made: 0, out: [0, 0], pvp: m4.id(), has_pvp: false
         far_step: 0, far_now: true, far_x: 0.0, far_z: 0.0, s1x: 1000000000.0, s1z: 0.0, s1age: 0, svp_b: m4.id() }
     trouble(log, "set-up")
@@ -260,6 +261,7 @@ pub fn View.draw(mut v: View, mut w: world.World, cars: [veh.Vehicle], sc: Scene
     v.ground.n = [0, 0]
     v.cars.n = [0, 0]
     v.flora.draws = 0
+    v.air.draws = 0
     v.flora.tris = 0
     if v.env.is_empty() || !same(v.env[0], sc.env) { v.light(sc.env, sc.time) }
     v.targets(out_w, out_h)
@@ -295,6 +297,8 @@ pub fn View.draw(mut v: View, mut w: world.World, cars: [veh.Vehicle], sc: Scene
     v.sky_draw(v.f)
     v.ground.draw_water(v.f, w, sc.wake)
     v.cars.glass(v.f, w, cars, sc)
+    if sc.own >= 0 { v.air.line(v.f, w, cars[sc.own.to_u64()]) }
+    v.air.puffs(v.f, sc.puffs)
     v.flakes(sc)
     v.rainfall(sc)
     gl.Gl.disable(gl.DEPTH_TEST)
@@ -308,7 +312,7 @@ pub fn View.draw(mut v: View, mut w: world.World, cars: [veh.Vehicle], sc: Scene
     gl.Gl.depth_mask(true)
     gl.Gl.bind_vertex_array(0)
     gl.Gl.active_texture(gl.TEXTURE0)
-    v.draws = v.ground.n[0] + v.cars.n[0] + v.flora.draws
+    v.draws = v.ground.n[0] + v.cars.n[0] + v.flora.draws + v.air.draws
     v.tris = v.ground.n[1] + v.cars.n[1] + v.flora.tris
 }
 
@@ -501,14 +505,14 @@ priv fn View.mirror(mut v: View, w: world.World, cars: [veh.Vehicle], sc: Scene)
 
 // ---------------------------------------------------------------- snow and rain in the air
 
-priv fn axes(p: glx.Prog, d: [f32; 3]) needs { gl.Gl } {
+pub fn axes(p: glx.Prog, d: [f32; 3]) needs { gl.Gl } {
     let l = std.f32.sqrt(d[0] * d[0] + d[2] * d[2]) + 0.00001
     let rx = -d[2] / l
     let rz = d[0] / l
     p.f3("uRt", rx, 0.0, rz)
     p.f3("uUp", -rz * d[1], rz * d[0] - rx * d[2], rx * d[1])
 }
-priv fn View.air(mut v: View, sc: Scene, n: i32, rain: f32, amount: f32, vel: [f32; 3]) needs { gl.Gl } {
+priv fn View.falling(mut v: View, sc: Scene, n: i32, rain: f32, amount: f32, vel: [f32; 3]) needs { gl.Gl } {
     gl.Gl.enable(gl.BLEND)
     gl.Gl.blend_func(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA)
     gl.Gl.depth_mask(false)
@@ -528,11 +532,11 @@ priv fn View.flakes(mut v: View, sc: Scene) needs { gl.Gl } {
     let e = sc.env
     if !v.flake_ok || e.flakes * sc.snow_here <= 0.05 { return }
     let n = (v.q.flakes.to_f32() * std.f32.min(1.0, 0.55 * e.flakes) * (1.0 + 2.2 * e.storm)).to_i32()
-    v.air(sc, n, -1.1 * e.storm, (0.75 + 1.1 * e.storm) * e.flakes * sc.snow_here, if sc.no_motion { [0.0, 0.0, 0.0] } else { sc.cam_vel })
+    v.falling(sc, n, -1.1 * e.storm, (0.75 + 1.1 * e.storm) * e.flakes * sc.snow_here, if sc.no_motion { [0.0, 0.0, 0.0] } else { sc.cam_vel })
 }
 priv fn View.rainfall(mut v: View, sc: Scene) needs { gl.Gl } {
     let a = sc.rain * (1.0 - sc.snow_here)
     if !v.flake_ok || a < 0.03 { return }
     let n = ((if v.q.flakes < 100 { 500.0 } else { v.q.flakes.to_f32() * 2.2 }) * std.f32.min(1.0, a * 1.1)).to_i32()
-    v.air(sc, n, 1.0, 0.34 + 0.16 * a, sc.cam_vel)
+    v.falling(sc, n, 1.0, 0.34 + 0.16 * a, sc.cam_vel)
 }

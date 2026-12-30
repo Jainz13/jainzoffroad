@@ -7,7 +7,9 @@ priv struct Set { body: i32, fine: i32, glass: i32, axle_f: i32, axle_r: i32, wh
 
 pub struct Cars { pub shapes: models.Models, model: glx.Prog, inst: glx.Prog, ids: Vec<str>, sets: Vec<Set>, helm: i32
     /// draw calls and triangles since the frame began
-    pub n: [i32; 2] }
+    pub n: [i32; 2]
+    /// the player's number plate, and what it was made for
+    plate: glx.Geo, plate_id: str, plate_text: str }
 
 /// metres up to which cabins and small parts are drawn
 const FINE: f32 = 40.0
@@ -19,7 +21,7 @@ pub fn Cars.new(pack: sys.Pack) -> Cars needs { gl.Gl, sys.C } fails { sys.Stop 
     let inst = glx.Prog.new(pack, "props", "model.vert", "model.frag", true, [])?
     let shapes = models.load(pack)?
     let helm = shapes.find("helm")
-    Cars { shapes, model, inst, ids: [], sets: [], helm, n: [0, 0] }
+    Cars { shapes, model, inst, ids: [], sets: [], helm, n: [0, 0], plate: glx.Geo { vao: 0, vbo: 0, ibo: 0, count: 0 }, plate_id: "", plate_text: "" }
 }
 pub fn Cars.check(mut c: Cars) needs { gl.Gl } fails { sys.Stop } { c.model.check()?
     c.inst.check()? }
@@ -100,7 +102,14 @@ pub fn Cars.draw(mut c: Cars, f: frame.Frame, w: world.World, all: [veh.Vehicle]
         let car = all[k.car.to_u64()]
         let set = c.set(car.s.id)
         let mask: f32 = if own || (sc.own >= 0 && hitch == k.car) { 0.0 } else { 1.0 }
-        if own { solid(c.model, c.shapes, mut c.n, f, w, k, car, set, own, mask, c.helm, sc.dust) } else { solid(c.inst, c.shapes, mut c.n, f, w, k, car, set, own, mask, c.helm, sc.dust) }
+        if own && !(c.plate_id.eq(car.s.id) && c.plate_text.eq(sc.plate)) {
+            if c.plate.vao != 0 { c.plate.free() }
+            c.plate = plate.model(car.s.id, sc.plate)
+            c.plate_id = car.s.id.clone()
+            c.plate_text = sc.plate.clone()
+        }
+        if own { solid(c.model, c.shapes, mut c.n, f, w, k, car, set, own, mask, c.helm, sc.dust)
+            if c.plate.count > 0 && far(k, f) < FINE { stuck(c.model, mut c.n, c.plate, k) } } else { solid(c.inst, c.shapes, mut c.n, f, w, k, car, set, own, mask, c.helm, sc.dust) }
     }
     gl.Gl.disable(gl.CULL_FACE)
 }
@@ -115,6 +124,19 @@ priv fn solid(p: glx.Prog, shapes: models.Models, mut n: [i32; 2], f: frame.Fram
     dress(p, f, w, k, car.s)
     dusty(p, f, own, dust)
     parts(p, shapes, mut n, f, k, car, set, false, helm)
+}
+/// the number plate, laid on the paint
+priv fn stuck(p: glx.Prog, mut n: [i32; 2], g: glx.Geo, k: view.Look) needs { gl.Gl } {
+    gl.Gl.enable(gl.POLYGON_OFFSET_FILL)
+    gl.Gl.polygon_offset(-1.0, -6.0)
+    p.m("uM", k.m)
+    p.f("uTurn", 0.0)
+    p.f4("uDirt", k.mud, k.snow, k.wet, 0.0)
+    gl.Gl.bind_vertex_array(g.vao)
+    gl.Gl.draw_elements(gl.TRIANGLES, g.count, gl.UNSIGNED_INT, 0)
+    n[0] += 1
+    n[1] += g.count / 3
+    gl.Gl.disable(gl.POLYGON_OFFSET_FILL)
 }
 /// Into a shadow map: everything on wheels near the camera.
 pub fn Cars.shadow(mut c: Cars, p: glx.Prog, f: frame.Frame, all: [veh.Vehicle], sc: view.Scene) needs { gl.Gl } {
