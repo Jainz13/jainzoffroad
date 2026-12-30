@@ -22,7 +22,7 @@ jobs:
           tar xzf blood-0.0.28-linux-x86_64.tar.gz && dirname "$(find "$PWD" -name blood -type f | head -1)" >> $GITHUB_PATH
       - name: Built here with Android's own build kit
         run: |
-          echo "kit: $ANDROID_NDK_HOME"; blood/build_lib.sh phone "$PWD/out/liboffroad.so"; ls -la out blood/prebuilt; blood/build_apk.sh out/liboffroad.so; mkdir -p dist/kit dist/shipped; mv blood/dist/*.apk dist/kit/
+          echo "kit: $ANDROID_NDK_HOME"; blood/build_lib.sh phone "$PWD/out/liboffroad.so"; for l in out blood/prebuilt; do nm -D --undefined-only $l/liboffroad.so | awk "{print \$2}" | sed "s/@.*//" | sort > /tmp/${l//\//-}.txt; done; echo "names only the sent library asks for:"; comm -13 /tmp/out.txt /tmp/blood-prebuilt.txt; blood/build_apk.sh out/liboffroad.so; mkdir -p dist/kit dist/shipped; mv blood/dist/*.apk dist/kit/
       - name: With the library that is sent to the phone
         run: blood/build_apk.sh blood/prebuilt/liboffroad.so && mv blood/dist/*.apk dist/shipped/
       - uses: actions/upload-artifact@v4
