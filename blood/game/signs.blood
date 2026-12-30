@@ -1,0 +1,112 @@
+/// The writing on signs, shop fronts and name boards that are close enough to read, all in one draw. The Java Renderer's signs().
+namespace signs
+
+/// Corners in one picture, five numbers each: place, and place in the picture of letters.
+const MOST: u64 = 5400
+const PER: u64 = 5
+
+pub struct Signs { prog: glx.Prog, ok: bool, vao: u32, vbo: u32, buf: Vec<f32>, n: u64
+    /// the big letters of the page: picture, size, seven numbers for each of 256
+    tex: u32, size: f32, g: Vec<[f32; 7]>, has: Vec<bool> }
+
+pub fn Signs.new(pack: sys.Pack, log: i32) -> Signs needs { gl.Gl, sys.C } fails { sys.Stop } {
+    let prog = glx.Prog.new(pack, "sign", "sign.vert", "sign.frag", true, [])?
+    let ok = post.may(mut prog, log)
+    let vao = glx.gen_vao()
+    let vbo = glx.gen_buffer()
+    gl.Gl.bind_vertex_array(vao)
+    gl.Gl.bind_buffer(gl.ARRAY_BUFFER, vbo)
+    gl.Gl.buffer_data(gl.ARRAY_BUFFER, (MOST * PER * 4).to_i64(), .None, gl.DYNAMIC_DRAW)
+    gl.Gl.enable_vertex_attrib_array(0)
+    gl.Gl.vertex_attrib_pointer(0, 3, gl.FLOAT, false, 20, 0)
+    gl.Gl.enable_vertex_attrib_array(1)
+    gl.Gl.vertex_attrib_pointer(1, 2, gl.FLOAT, false, 20, 12)
+    gl.Gl.bind_vertex_array(0)
+    Signs { prog, ok, vao, vbo, buf: Vec.filled(MOST * PER, 0.0), n: 0, tex: 0, size: 1.0, g: [], has: [] }
+}
+/// Which letters to write with; without them the signs stay empty.
+pub fn Signs.letters(mut s: Signs, u: ui.Ui) {
+    s.tex = u.tex
+    s.size = u.big.size
+    s.g = u.big.g.clone()
+    s.has = u.big.has.clone()
+}
+priv fn Signs.wide(s: Signs, l: str, from: u64, to: u64) -> f32 {
+    let w: f32 = 0.0
+    for i in from..to { let c = l.byte(i).to_u64()
+        if s.has[c] { w += s.g[c][6] } }
+    w
+}
+/// Letters from..to of a line; x across the sign, y the top, align -1 left, 0 middle, 1 right. `sc`: sine and cosine of the sign's direction.
+priv fn Signs.word(mut s: Signs, l: str, from: u64, to: u64, t: side.Text, x0: f32, y: f32, size: f32, align: i32, sc: [f32; 2]) {
+    let k = size / s.size
+    let x = x0
+    if align >= 0 { let wd = s.wide(l, from, to) * k
+        x -= if align == 0 { wd / 2.0 } else { wd } }
+    for i in from..to {
+        if s.n + 6 > MOST - 14 { return }
+        let c = l.byte(i).to_u64()
+        if !s.has[c] { continue }
+        let q = s.g[c]
+        let xs: [f32; 2] = [x + q[4] * k, x + q[4] * k + q[2] * k]
+        let ys: [f32; 2] = [y - q[5] * k, y - q[5] * k - q[3] * k]
+        let us: [f32; 2] = [q[0] / 1024.0, (q[0] + q[2]) / 1024.0]
+        let vs: [f32; 2] = [q[1] / 1024.0, (q[1] + q[3]) / 1024.0]
+        let o = s.buf.items.slice_mut(s.n * PER, (s.n + 6) * PER)
+        for v in 0..6 {
+            let r: u64 = if v == 1 || v == 2 || v == 4 { 1 } else { 0 }
+            let d: u64 = if v == 2 || v > 3 { 1 } else { 0 }
+            let b = v * PER
+            o[b] = t.x - sc[1] * xs[r]
+            o[b + 1] = ys[d]
+            o[b + 2] = t.z + sc[0] * xs[r]
+            o[b + 3] = us[r]
+            o[b + 4] = vs[d]
+        }
+        s.n += 6
+        x += q[6] * k
+    }
+}
+/// Gives how many draws and triangles it took.
+pub fn Signs.draw(mut s: Signs, f: frame.Frame, all: [side.Text]) -> [i32; 2] needs { gl.Gl } {
+    if !s.ok || s.tex == 0 { return [0, 0] }
+    s.n = 0
+    for t in all {
+        let dx = t.x - f.cam.at[0]
+        let dz = t.z - f.cam.at[2]
+        let r: f32 = if t.size > 0.3 { 190.0 } else { 60.0 }
+        if dx * dx + dz * dz > r * r { continue }
+        let (sn, cs) = std.f32.sin_cos(t.yaw)
+        if dx * sn + dz * cs < 0.0 || !m4.sees(f.planes, [t.x - 2.0, t.y - 2.0, t.z - 2.0], [t.x + 2.0, t.y + 1.0, t.z + 2.0]) { continue }
+        let size = t.size * (if t.line.len() > 2 { 0.92 } else { 1.0 })
+        let y = t.y
+        for l in t.line {
+            let tab: u64 = 0
+            while tab < l.len() && l.byte(tab) != '\t' { tab += 1 }
+            if tab == l.len() { s.word(l, 0, tab, t, 0.0, y, size, 0, [sn, cs]) } else {
+                let wide = s.wide(l, 0, tab) / s.size * size
+                let z = std.f32.min(1.0, 2.25 / wide)
+                s.word(l, 0, tab, t, -1.72, y - size * (1.0 - z) * 0.5, size * z, -1, [sn, cs])
+                s.word(l, tab + 1, l.len(), t, 1.72, y - size * 0.12, size * 0.74, 1, [sn, cs])
+            }
+            y -= size * 1.12
+        }
+    }
+    if s.n == 0 { return [0, 0] }
+    gl.Gl.bind_vertex_array(s.vao)
+    gl.Gl.bind_buffer(gl.ARRAY_BUFFER, s.vbo)
+    gl.Gl.buffer_sub_data_f32(gl.ARRAY_BUFFER, 0, (s.n * PER * 4).to_i64(), s.buf)
+    gl.Gl.enable(gl.BLEND)
+    gl.Gl.blend_func_separate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ZERO, gl.ONE)
+    gl.Gl.depth_mask(false)
+    gl.Gl.disable(gl.CULL_FACE)
+    gl.Gl.enable(gl.POLYGON_OFFSET_FILL)
+    gl.Gl.polygon_offset(-2.0, -4.0)
+    f.common(s.prog)
+    s.prog.tex("uImp", 5, s.tex)
+    gl.Gl.draw_arrays(gl.TRIANGLES, 0, s.n.to_i32())
+    gl.Gl.disable(gl.POLYGON_OFFSET_FILL)
+    gl.Gl.depth_mask(true)
+    gl.Gl.disable(gl.BLEND)
+    [1, s.n.to_i32() / 3]
+}

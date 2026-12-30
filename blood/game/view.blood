@@ -57,8 +57,8 @@ pub struct View {
     hdr: bool, small: bool
     sky: glx.Prog, cube: glx.Prog, dep: glx.Prog, flake: glx.Prog, flake_ok: bool
     ground: terrain.Ground, cars: cars.Cars, flora: flora.Flora, post: post.Post, air: air.Air
-    /// buildings, rails, signs and the like: fill it with `put` and `put_row`
-    props: props.Props
+    /// buildings and the like: fill it with `put` and `put_row`; rails, lamps and posts come from the world's `side`
+    props: props.Props, signs: signs.Signs
     noise: u32, branch: u32, cube_tex: u32, vao: u32, quad: u32, flake_vao: u32
     env: Vec<env.Env>, sh: [f32; 27]
     sh0: glx.Target, sh1: glx.Target, spare: glx.Target, refl: glx.Target
@@ -120,9 +120,10 @@ pub fn View.new(pack: sys.Pack, w: world.World, q: Quality, log: i32) -> View ne
     gl.Gl.bind_vertex_array(0)
     let air = air.Air.new(pack, quad)?
     air.check(log)
-    let props = props.Props.new(pack)?
+    let props = props.Props.new(pack, cars.shapes)?
     props.check()?
-    let v = View { q, choose: 0.0, draws: 0, tris: 0, dyn_scale: 1.0, hdr, small, sky, cube, dep, flake, flake_ok, ground, cars, flora, post: move after, air, props, noise, branch, cube_tex: 0, vao: glx.gen_vao(), quad, flake_vao, env: [], sh: [0.0; 27]
+    let signs = signs.Signs.new(pack, log)?
+    let v = View { q, choose: 0.0, draws: 0, tris: 0, dyn_scale: 1.0, hdr, small, sky, cube, dep, flake, flake_ok, ground, cars, flora, post: move after, air, props, signs, noise, branch, cube_tex: 0, vao: glx.gen_vao(), quad, flake_vao, env: [], sh: [0.0; 27]
         sh0: shade(q.shadow), sh1: shade(q.shadow), spare: shade(q.shadow), refl: glx.Target.none(), f: empty(q), made: 0, out: [0, 0], pvp: m4.id(), has_pvp: false
         far_step: 0, far_now: true, far_x: 0.0, far_z: 0.0, s1x: 1000000000.0, s1z: 0.0, s1age: 0, svp_b: m4.id() }
     trouble(log, "set-up")
@@ -136,6 +137,17 @@ priv fn branches(pack: sys.Pack) -> u32 needs { gl.Gl, sys.C } fails { sys.Stop 
 /// A building or another fixed thing in the picture from now on.
 pub fn View.put(mut v: View, p: props.Prop) { v.props.add(v.cars.shapes, p) }
 pub fn View.put_row(mut v: View, r: props.Row) { v.props.row(v.cars.shapes, r) }
+/// Everything at the 64 places.
+pub fn View.put_places(mut v: View, all: places.Places) { for p in all.all { for i in p.items { v.put(props.Prop { model: i.model.clone(), at: [i.x, i.y, i.z], yaw: i.yaw, far: places.far(i), snow: i.snow }) } } }
+/// The one thing that lies somewhere for a while, or none.
+pub fn View.lay(mut v: View, t: Option<props.Prop>) { v.props.lay(v.cars.shapes, t) }
+/// Flags at these spots, on the ground, and nowhere else.
+pub fn View.flags(mut v: View, l: land.Land, at: [[f32; 2]]) { v.props.flags.clear()
+    for a in at { v.props.flags.push([a[0], l.wild(a[0], a[1]), a[1]]) } }
+/// The page's letters, for the writing on signs.
+pub fn View.letters(mut v: View, u: ui.Ui) { v.signs.letters(u) }
+/// Draws and triangles of what stands along the roads, in the last picture.
+pub fn View.by_road(v: View) -> [i32; 2] { v.props.by_road }
 /// Takes all of them away.
 pub fn View.bare(mut v: View) { v.props.clear() }
 pub fn View.set_quality(mut v: View, q: Quality) needs { gl.Gl } {
@@ -311,11 +323,12 @@ pub fn View.draw(mut v: View, mut w: world.World, cars: [veh.Vehicle], sc: Scene
     gl.Gl.clear(gl.DEPTH_BUFFER_BIT | gl.COLOR_BUFFER_BIT)
     v.cars.draw(v.f, w, cars, sc)
     v.cars.fixed(mut v.props, v.f)
-    v.props.rows(v.cars.shapes, v.f, .None, 0.0)
+    v.props.rows(v.cars.shapes, w.side, v.f, .None, 0.0)
     v.flora.draw(w, v.f, sc.looks)
     v.ground.draw(v.f, w, 0, 10, false, refl)
     v.sky_draw(v.f)
     v.ground.draw_water(v.f, w, sc.wake)
+    let words = v.signs.draw(v.f, w.side.texts)
     v.cars.glass(v.f, w, cars, sc)
     if sc.own >= 0 { v.air.line(v.f, w, cars[sc.own.to_u64()]) }
     v.air.puffs(v.f, sc.puffs)
@@ -332,8 +345,8 @@ pub fn View.draw(mut v: View, mut w: world.World, cars: [veh.Vehicle], sc: Scene
     gl.Gl.depth_mask(true)
     gl.Gl.bind_vertex_array(0)
     gl.Gl.active_texture(gl.TEXTURE0)
-    v.draws = v.ground.n[0] + v.cars.n[0] + v.flora.draws + v.air.draws + v.props.n[0]
-    v.tris = v.ground.n[1] + v.cars.n[1] + v.flora.tris + v.props.n[1]
+    v.draws = v.ground.n[0] + v.cars.n[0] + v.flora.draws + v.air.draws + v.props.n[0] + words[0]
+    v.tris = v.ground.n[1] + v.cars.n[1] + v.flora.tris + v.props.n[1] + words[1]
 }
 
 /// Where the camera is and what it sees, lamps, fog: fills the frame.
@@ -383,6 +396,13 @@ priv fn View.look(mut v: View, w: world.World, cars: [veh.Vehicle], sc: Scene) {
         f.lamp_dir = v3.norm(f.lamp_dir)
         f.lamp = if k.lamps { e.lamp_mul * (if k.bar { 85.0 } else { 42.0 }) } else { 0.0 }
         f.tail[3] = if k.lamps { (if k.brake { 1.6 } else { 0.35 }) * e.lamp_mul } else if k.brake { 1.4 } else { 0.0 }
+    }
+    // street lamps come on as it gets dark: at dusk, at night, and under a heavy storm
+    f.lit_on = match e.hour { 2 => std.f32.max(0.0, e.storm - 0.6) * 2.4, 0 => 1.2, _ => 1.1 }
+    if f.lit_on > 0.0 {
+        let o: [[f32; 4]; 8] = [[0.0; 4]; 8]
+        let _ = w.side.lights(sc.cam.at[0] + sc.cam.dir[0] * 22.0, sc.cam.at[2] + sc.cam.dir[2] * 22.0, mut o, if v.q.scale < 800.0 { 3 } else { 6 })
+        for i in 0..6 { for c in 0..4 { f.lit[i * 4 + c] = o[i][c] } }
     }
     // the detailed land slides along with the car, so pieces that are still coming lie outside it
     f.wcx = w.cx
@@ -447,7 +467,7 @@ priv fn View.shadows(mut v: View, w: world.World, cars: [veh.Vehicle], sc: Scene
     v.dep.m("uVP", vp)
     v.cars.shadow(v.dep, v.f, cars, sc)
     v.props.fixed(v.cars.shapes, v.dep, v.f, .Some(vp))
-    v.props.rows(v.cars.shapes, v.f, .Some(vp), 30.0)
+    v.props.rows(v.cars.shapes, w.side, v.f, .Some(vp), 30.0)
     v.flora.shadow(w, v.f, vp, c, 21.0, [0, 1, 1])
     v.far_shadow(w, sc)
     gl.Gl.disable(gl.POLYGON_OFFSET_FILL)
@@ -471,7 +491,7 @@ priv fn View.far_shadow(mut v: View, w: world.World, sc: Scene) needs { gl.Gl } 
         v.dep.use()
         v.dep.m("uVP", v.svp_b)
         v.props.fixed(v.cars.shapes, v.dep, v.f, .Some(v.svp_b))
-        v.props.rows(v.cars.shapes, v.f, .Some(v.svp_b), 105.0)
+        v.props.rows(v.cars.shapes, w.side, v.f, .Some(v.svp_b), 105.0)
         v.far_step = 1
         if !all { return }
     }

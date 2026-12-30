@@ -1,0 +1,440 @@
+/// What stands at each named place: buildings, stacks of goods, and a clear bay to park or load in. Pure, draws nothing.
+namespace places
+
+pub struct Item { pub model: str, pub x: f32 = 0.0, pub y: f32 = 0.0, pub z: f32 = 0.0, pub yaw: f32 = 0.0, pub hw: f32 = 0.0, pub hl: f32 = 0.0, pub snow: bool = false }
+/// `site`: which of land.sites. The bay lies at bx, bz, turned yaw. `pump`: there is fuel, at px, pz. `walls`: posts a car can't go through: x, z, radius.
+pub struct Place { pub site: u64, pub name: str, pub sx: f32, pub sz: f32, pub sy: f32, pub items: Vec<Item> = [], pub bx: f32 = 0.0, pub bz: f32 = 0.0, pub yaw: f32 = 0.0, pub px: f32 = 0.0, pub pz: f32 = 0.0, pub pump: bool = false, pub walls: Vec<[f32; 3]> = [] }
+/// One for every site, in the same order.
+pub struct Places { pub all: Vec<Place>, last: i32, lx: f32, lz: f32 }
+
+/// Hand made layouts of the places that have a lane of their own. Each thing: model, metres along the lane, metres across it, and the way its front faces
+/// (0 along the lane, 90 to the right; left out: towards the lane). Kept free: 17 m each way in front of the bay at 0,7.5, and the lane itself, so a trailer can turn or pass.
+const LAY: [(str, str); 49] = [
+    ("Market town", "tw_town -112,16 tw_shop -97,15 tw_shopb -87,15 tw_cott -72,15 tw_townb -56,16 tw_shopc -41,15 tw_inn 32,16 tw_townc 53,16 tw_cottb 68,15 tw_shop 83,15 tw_town 98,16 tw_farm 116,16 tw_cottb -112,-15 tw_shopb -97,-15 tw_townc -82,-16 tw_shopc -67,-15 tw_shop -57,-15 tw_town -42,-16 tw_townb -26,-16 tw_mark 0,-12 tw_mark 0,-19 tw_shopc 18,-15 tw_shopb 28,-15 tw_cott 44,-15 tw_town 60,-16 tw_gar 78,-16 tw_townb 96,-16 tw_school 0,30 watertower -26,36 barn 32,42 silo 46,42 shrine 2,-40,90 wall -72,32,90 wall -66,32,90 wall -60,32,90 house2 -88,36,90 house -48,38,90 container 14,40,0 crates 18,34 tw_bench -9,-22 tw_bench 9,-22 tw_plant -9,-12 tw_plant 9,-12 tw_bus -21,8 tw_bike 24,-8.9 tw_bike -92,8.9 tw_name -122,7,180 tw_name 122,-7,0 tw_green -12,46 tw_green -2,46"),
+    ("Harbour town", "tw_coast -82,16 tw_coastb -64,16 tw_shopc -46,15 tw_shopb -36,15 tw_coast 34,16 tw_town 52,16 tw_coastb 67,16 tw_cottb 86,15 tw_shop -80,-15 tw_townb -65,-16 tw_coastb -49,-16 tw_town -30,-16 tw_shopb -15,-15 tw_shop -5,-15 tw_shopc 5,-15 tw_coast 22,-16 tw_gar 42,-16 tw_cott 60,-15 boat 76,-14,20 boat 84,-15,10 tw_net 80,-22 watertower 54,36 container -14,24,0 container -5,24,0 container 4,24,0 crates 11,22 tw_ware -2,38 wall -60,-30,90 wall -54,-30,90 wall -48,-30,90 wall -42,-30,90 tw_bus 20,8 tw_bike -10,-8.9 tw_name -92,7,180 tw_name 92,-7,0 tw_plant -20,-9 tw_bench -26,-9"),
+    ("Barley farm", "barn -32,17 silo -46,16 silo -46,21 tw_farm 34,17 shed 12,-14 bale -10,-11 bale -14,-11 bale -18,-12 watertower 38,-16 fence -24,34,90 fence -18,34,90 fence -12,34,90 fence -6,34,90 fence 0,34,90 fence 6,34,90 fence 12,34,90 corn -48,72,0 corn -32,72,0 corn -16,72,0 corn 0,72,0 corn 16,72,0 corn 32,72,0 corn -48,88,0 corn -32,88,0 corn -16,88,0 corn 0,88,0 corn 16,88,0 corn 32,88,0 crop 80,80,0 crop 96,80,0 crop 80,96,0 crop 96,96,0 crop 112,80,0 crop 112,96,0"),
+    ("Greenhouses", "glasshouse -50,20,90 glasshouse -42,20,90 glasshouse -34,20,90 tw_green 28,20 tw_green 37,20 tw_green 46,20 tw_cott -30,-15 shed 6,-14 watertower 30,-16 crates -10,-11 crates -14,-11 barrels 18,-11 crop 46,76,0 crop 62,76,0 crop 78,76,0 crop 46,92,0 crop 62,92,0 crop 78,92,0 crop 46,108,0 crop 62,108,0 corn -52,-80,0 corn -36,-80,0 corn -20,-80,0 corn -4,-80,0 corn 12,-80,0 corn -52,-96,0 corn -36,-96,0 corn -20,-96,0 corn -4,-96,0"),
+    ("Hay farm", "barn 30,17 tw_farm -32,17 bale 46,13 bale 50,13 bale 54,13 silo 14,-15 shed -14,-15 wall -46,-12,90 wall -40,-12,90 wall -34,-12,90 wall -28,-12,90 bale -50,76 bale -30,96 bale -8,82 bale 18,100 bale 36,78 crop -10,-84,0 crop 6,-84,0 crop 22,-84,0 crop 38,-84,0 crop 54,-84,0 crop -10,-100,0 crop 6,-100,0 crop 22,-100,0 crop 38,-100,0"),
+    ("Pump house", "house2 -30,12 watertower 28,14 pipeline -10,-13,0 pipeline 2,-13,0 pipeline 14,-13,0 pipeline 26,-13,0 shed -30,-14 barrels -14,-8 container 2,18,0"),
+    ("Cedar camp", "stack -32,12,90 stack -38,20,90 stack 30,13,90 stack 40,13,90 stack 34,21,90 cabin 8,-14 cabin 20,-14 shed -14,-15 logs -30,-11 logs -34,-11 crane 38,-13,90 barrels 0,-11"),
+    ("Hunter hut", "cabin 4,-12 crates -5,-9 logs 12,-11 tent -14,9 fence -10,-14,90 fence -16,-14,90"),
+    ("North light", "lighthouse 16,-15,90 house2 -8,-13 wall 26,-9 wall 28,-22,0 wall 8,-25,90 wall 2,-25,90 boat -26,11,30 crates -18,-10"),
+    ("Old mine", "adit -28,-22,90 adit 26,-23,90 belt -4,-19,-90 shed 34,14 wreck -26,13,20 scrap 24,16 cabin -34,20 barrels 14,-10 container 10,20,0"),
+    ("Pass hut", "cabin 2,-12 logs -8,-10 wall 12,-10 wall 18,-12 tent -13,9"),
+    ("Ridge view", "cabin -2,-12 crates 7,-9 mast 14,13 wall -14,10 wall -20,12"),
+    ("Ice fishers", "tent -22,9 tent -28,12 tent 24,10 tent 30,10 cabin -8,-12 cabin 8,-12 boat 20,-13,10 boat 28,-13,0 crates -18,-9 barrels -24,-9 fence 34,-10,90"),
+    ("North shore", "tw_north -34,16 tw_northb 30,16 tw_north 46,16 cabin -14,-12 shed 4,-15 boat 20,-12,20 boat 28,-13,10 boat 36,-12,0 jetty -34,-20,-90 crates 12,-10 crates 15,-10 container 0,20,0"),
+    ("Pine camp", "stack -36,12,90 stack -26,12,90 stack -36,20,90 stack 28,12,90 stack 38,12,90 crane -32,-13,90 cabin 8,-13 cabin 20,-13 cabin 32,-13 shed -10,-15 logs 26,20 barrels 0,-10"),
+    ("Airstrip", "hangar -40,24 hangar -66,24 tw_gar 26,17 watertower 44,17 pump -22,14 barrels -24,17 barrels -20,17 container 60,14,0 container 68,14,0 crates 76,13 sock 100,-12 sock -150,-12 wreck -100,20,10 mast 90,22 shed 0,26"),
+    ("Upper cutting", "stack 28,12,90 stack 38,12,90 stack 33,20,90 cabin -28,12 cabin -40,12 stack -22,-12,90 stack -32,-12,90 shed 10,-15 crane 34,-13,90 logs -10,-10 barrels 0,-10"),
+    ("Log landing", "stack -32,12,90 stack -40,12,90 stack 26,-13,90 stack 36,-13,90 stack 36,-21,90 cabin 28,12 shed -8,-15 logs 8,-10 logs 12,-10 barrels 2,-9"),
+    ("Stone yard", "belt -28,18,90 belt -44,18,90 crane 30,15,0 house2 -30,-13 shed 4,-15 wall 26,-10 wall 32,-10 wall 38,-10 wall 26,-13 wall 32,-13 wall 38,-13 container -14,-11,0 barrels 14,-9"),
+    ("Tea terraces", "tw_farm -30,16 tw_cottb 32,15 shed 8,-14 shrine -26,-18,90 wall -40,10 wall 40,10 crates -6,-10 crates -9,-10 crop -58,72,0 crop -42,72,0 crop -26,72,0 crop -10,72,0 crop 6,72,0 crop -58,86,0 crop -42,86,0 crop -26,86,0 crop -10,86,0 crop 6,86,0 crop -36,-76,0 crop -20,-76,0 crop -4,-76,0 crop 12,-76,0 crop 28,-76,0 crop 44,-76,0"),
+    ("Sheep farm", "barn -30,16 tw_cott 30,15 shed 8,-15 wall -50,-11 wall -44,-11 wall -38,-11 wall -32,-11 wall -26,-11 wall -20,-11 wall -53,-14,0 wall -53,-20,0 wall -17,-14,0 wall -17,-20,0 wall -50,-23 wall -44,-23 wall -38,-23 wall -32,-23 wall -26,-23 wall -20,-23 bale 26,-11 bale 30,-11 silo 44,-14"),
+    ("Highway fuel", "tw_shop -2,-32 tw_fuel 0,-16 pump 8.5,-10 tw_gar 34,17 tw_inn -34,17 tw_lorry -24,-13,0 tw_lorry 24,-13,0 container 40,-14,0 watertower -46,-16 barrels 24,12 tw_shopc -13,-32"),
+    ("Pipe yard", "pipes -42,12,0 pipes -30,12,0 pipes 28,12,0 pipes 41,12,0 crane -30,-14,90 crane 34,-14,90 pipes -46,-14,0 shed 8,-15 house2 -10,-14 pipeline 56,-10,0 pipeline 56,10,0 container -4,20,0 container 6,20,0 pipes 20,-24,0"),
+    ("Scrapyard", "scrap -28,11 scrap -34,11 scrap -40,11 scrap -28,17 scrap -36,17 scrap 26,11 scrap 32,11 scrap 38,11 wreck 28,20,30 crane 30,-14,90 shed 4,-15 container -14,-12,0 wreck -30,-13,80 wreck -40,-13,60 scrap -22,-12 barrels 14,-9"),
+    ("Old diggings", "adit 0,-24,90 wreck -22,11,20 belt 22,-20,-90 shed 26,13 barrels -12,-10 scrap -24,-12 tent 16,11"),
+    ("Oasis", "tent -24,10 tent -30,11 tw_dune 26,16 tent 30,12 tent -6,-11 tent 4,-11 stall 14,-10 watertower -28,-15 crates -14,-9 barrels -17,-9 container 34,-12,0"),
+    ("Drill site", "rig -28,18 shed 28,15 container 8,-12,0 container 16,-12,0 tw_duneb -34,-16 pipes 30,-15,0 pipeline -8,-14,0 barrels 22,-9 barrels 25,-9 crane 40,14,90 tw_lorry -18,-12,0"),
+    ("Lost convoy", "wreck -26,9,12 wreck -13,-9,-8 wreck 4,-10,20 wreck 20,-8,150 wreck 32,8,40 container -4,-14,30 crates 12,-12 barrels -20,-11 barrels 26,11 tent 14,-15"),
+    ("Dune well", "watertower 8,-12 tent -10,-10 tent -15,9 barrels 2,-8 fence -4,-15,90"),
+    ("South cutting", "stack 28,12,90 stack 38,12,90 stack 46,12,90 stack 34,20,90 cabin -28,12 cabin -40,12 shed 6,-15 crane -28,-13,90 stack -30,-12,90 logs 18,-10 logs 22,-10 barrels -8,-10"),
+    ("Shell cove", "tw_coast -64,16 tw_coastb -46,16 tw_shopb -29,15 tw_coastb 30,16 tw_town 49,16 tw_coast 66,16 tw_cottb -58,-15 tw_coast -40,-16 tw_townb -21,-16 tw_shopc 2,-15 boat 18,-12,30 boat 25,-13,15 boat 32,-12,5 boat 39,-13,350 jetty 52,-20,-90 stall -30,24 crates 11,-10 crates 14,-10 watertower 24,32"),
+    ("South fuel", "tw_shop 2,-32 tw_fuel 2,-16 pump 11,-10 tw_gar -32,17 tw_townb -36,-16 container 30,-13,0 tw_lorry 24,13,0 barrels -22,12 watertower 42,16 tw_bus 18,-9"),
+    ("Fish farm", "jetty -34,18,90 jetty -24,18,90 boat -14,16,80 boat 26,11,10 shed 30,-15 tw_coastb 8,-16 glasshouse -30,-18,90 glasshouse -20,-18,90 watertower 42,14 crates 0,-9 barrels -4,-9 container 34,18,0"),
+    ("Reed hut", "cabin 2,-12 jetty -14,-14,-90 boat 14,-10,20 tent 14,9 logs -6,-10"),
+    ("Sunk barge", "boat -18,10,40 boat 12,-12,200 wreck 18,10,70 container -6,-12,20 container 2,-17,60 crates -12,-9 barrels 6,-9 tent -22,-10"),
+    ("Beacon point", "mast 10,-14 cabin -6,-12 wall 20,9 wall 26,10 wall -20,10 crates 2,-9"),
+    ("Shrine wood", "shrine 0,-19,90 wall -12,-9 wall -18,-9 wall 12,-9 wall 18,-9 tw_farm -22,16 stall 20,-14 logs 18,11"),
+    ("Bridge town", "tw_town -114,16 tw_shopc -99,15 tw_shop -89,15 tw_shopb -79,15 tw_cott -64,15 tw_school -43,17 tw_hall 0,30 tw_inn 47,16 tw_shop 62,15 tw_townc 77,16 tw_townb 93,16 tw_cottb 109,15 tw_gar -114,-16 tw_cottb -96,-15 tw_town -80,-16 tw_shopc -64,-15 tw_shop -54,-15 tw_townc -39,-16 tw_townb -23,-16 tw_shopb -8,-15 tw_shop 2,-15 tw_shopc 12,-15 tw_cott 24,-15 tw_town 60,-16 tw_cott 76,-15 tw_townb 92,-16 tw_ware 114,-20 tw_townc 29,-36,0 tw_cottb 28,-53,0 tw_town 29,-70,0 tw_cott 61,-37,180 tw_townb 61,-54,180 tw_shopb 59,-70,180 tw_inn 44,-106 tw_mark 27,13 tw_bus -22,8 tw_bench -14,20 tw_bench 14,20 tw_plant -10,20 tw_plant 10,20 tw_plant -10,23.5 tw_plant 10,23.5 tw_hedge -14,30,0 tw_hedge -14,33.2,0 tw_hedge 14,30,0 tw_hedge 14,33.2,0 tw_name -124,7.5,180 tw_name 124,-7.5,0 tw_bike -92,8.9 tw_bike 0,-8.9 tw_bike 13,-8.9 tw_bins 7,-22 watertower 110,38 tw_green -72,40 tw_green -62,40"),
+    ("Stilt village", "tw_stilt -58,14 tw_stiltb -44,15 tw_stilt -30,14 tw_stiltb 28,15 tw_stilt 42,14 tw_stiltb 56,16 tw_stiltb -56,-15 tw_stilt -42,-14 tw_stiltb -27,-16 tw_shopc -9,-15 tw_stilt 20,-15 tw_stilt 34,-14 tw_stiltb 49,-16 tw_stilt -38,34 tw_stiltb 36,34 tw_deck -37,22,90 tw_deck -37,27.5,90 tw_deck 35,23,90 tw_deck 35,28,90 boat -18,24,60 boat 18,25,100 boat 6,30,20 boat 8,-27,70 tw_net -14,17 tw_net 14,17 tw_net 4,-10 crates 0,-10 barrels 9,-9 tw_name -66,6.5,180"),
+    ("Pass village", "tw_north -60,16 tw_northb -46,17 tw_north -31,16 tw_northb 27,17 tw_north 42,16 tw_northb 57,17 tw_inn -44,-16 tw_northb -26,-16 tw_shopb -11,-15 tw_north 4,-16 tw_gar 21,-16 tw_northb 38,-16 tw_north 53,-17 tw_wood -52,9.5 tw_wood 34,9.5 tw_well 0,20 tw_bench -3.5,18 tw_bench 3.5,18 shrine -14,26 tw_stonef 47,-9 tw_stonef 50,-9 tw_name -68,6.5,180 tw_bus 13,-8.4"),
+    ("Sand wells", "tw_dune -40,16 tw_duneb -27,17 tw_dune 27,16 tw_duneb 40,17 tw_duneb -42,-16 tw_dune -28,-17 tw_duneb -13,-16 tw_dune 14,-16 tw_duneb 28,-17 tw_dune 42,-16 tw_well 0,17 tw_mark 0,-12 tw_dwall -52,14,0 tw_dwall -52,20,0 tw_dwall -52,-14,0 tw_dwall -52,-20,0 tw_dwall 52,14,0 tw_dwall 52,20,0 tw_dwall 52,-14,0 tw_dwall 52,-20,0 tw_dwall -49,24 tw_dwall -43,24 tw_dwall -37,24 tw_dwall -31,24 tw_dwall -25,24 tw_dwall -49,-24 tw_dwall -43,-24 tw_dwall -37,-24 tw_dwall -31,-24 tw_dwall -25,-24 tw_dwall 49,24 tw_dwall 43,24 tw_dwall 37,24 tw_dwall 31,24 tw_dwall 25,24 tw_dwall 49,-24 tw_dwall 43,-24 tw_dwall 37,-24 tw_dwall 31,-24 tw_dwall 25,-24 tw_plant -4,19 tw_plant 4,19 tw_bench -4,16 tw_cart 8,18,30 tw_gen 20,-13 watertower -13,27 barrels 9,-9 tw_name 56,7,0 tent 14,27 tent 20,28"),
+    ("Orchard village", "tw_farm -66,16 tw_cott -48,15 tw_townb -32,16 tw_farm 30,16 tw_cottb 48,15 tw_town 63,16 tw_cottb -64,-15 tw_town -48,-16 tw_shop -33,-15 tw_shopb -23,-15 tw_farm 8,-16 tw_cott 27,-15 tw_townc 43,-16 tw_green 62,-19 tw_green 72,-19 tw_mark -8,-12 shrine 0,26 tw_cart -13,16,20 tw_cart 12,17,-30 crates -9,17 tw_bench 5,19 tw_bus 17,-8.3 tw_name -75,7,180 tw_name 75,-7,0 crop -52,92,0 crop -36,92,0 crop -20,92,0 crop -4,92,0 crop 12,92,0 crop -28,-92,0 crop -12,-92,0 crop 4,-92,0 crop 20,-92,0 crop 36,-92,0"),
+    ("Sawyers hamlet", "tw_north -48,16 tw_northb -34,16 tw_ware 36,22 tw_northb -46,-16 tw_north -31,-16 tw_shopb -16,-15 tw_gar 6,-16 tw_north 24,-16 tw_northb 39,-16 stack -18,24,90 stack -28,34,90 stack 10,28,90 stack 0,28,90 logs 20,14 logs 23,14 tw_gen 16,15 tw_wood -40,9.5 tw_wood 31,-9.4 crane 10,38,0 tw_name -58,6.5,180 tw_bench -9,-9 tw_well -24,-26"),
+    ("Paddy farm", "tw_farm -30,17 tw_farm 30,17 barn -30,-19 silo -18,-17 tw_green 12,-20 tw_green 22,-20 tw_cottb 38,-16 shed 0,-16 tw_cart -12,-11,40 tw_cart 14,14,-20 tw_well -12,20 bale -20,30 bale -14,30 tw_stonef -44,9 tw_stonef -41,9 tw_stonef 41,9 tw_stonef 44,9 tw_name -52,6.5,180 corn -50,82,0 corn -34,82,0 corn -18,82,0 corn -2,82,0 corn 14,82,0 corn 30,82,0 corn -20,-84,0 corn -4,-84,0 corn 12,-84,0 corn 28,-84,0 corn 44,-84,0 corn 60,-84,0"),
+    ("Dairy farm", "barn -32,18 barn -32,-19 silo -19,18 silo -19,22.5 tw_farm 32,17 tw_cott 30,-16 shed 4,-17 watertower 44,-18 bale -18,-14 bale -14,-14 bale -10,-14 tw_stonef -48,10 tw_stonef -45,10 tw_cart 14,-13,20 tw_well 14,22 fence -30,48 fence -24,48 fence -18,48 fence -12,48 fence -6,48 fence 0,48 fence 6,48 fence 12,48 fence 18,48 fence 24,48 fence 30,48 fence -33,51,0 fence -33,57,0 fence -33,63,0 fence 33,51,0 fence 33,57,0 fence 33,63,0 bale 20,60 bale -12,66 tw_name -52,6.5,180"),
+    ("West fuel", "tw_fuel 0,-15 tw_shop -20,-15 tw_shopc -30,-15 tw_inn -46,18 tw_gar 32,17 tw_bus 18,-8.3 tw_lorry 30,-14,0 tw_lorry 38,-14,0 container 47,-14,0 tw_table -14,18 tw_table -9,20 tw_table 10,20 tw_plant 5,19 tw_bench -5,19 tw_bins -12,-20 watertower 50,20 tw_name -60,7,180 tw_townb 56,-17"),
+    ("Winter inn", "tw_inn 0,-15 tw_northb -20,-15 shed 17,-15 tw_wood 12,-10 tw_wood -10.5,-10 tw_gen 24,-13 tw_name -28,5.5,180 tent -14,10 tw_fire -8,10 tw_bench -8,12.4 tw_table 12,11 tw_stonef 22,8.5 tw_stonef 25,8.5 tw_stonef 28,8.5"),
+    ("Bay campsite", "tw_van -28,11 tw_van -16,12 tw_van 18,11 tent -22,-11 tent -15,-12 tent -8,-11 tent 24,-11 tent 30,-12 tw_fire -4,14 tw_bench -4,16.6 tw_table 4,13 tw_table -26,-16 tw_table 14,-11 tw_table 26,18 tw_cott 4,-17 tw_bins 13,-16 tw_wash -14,-18 tw_bike -2,-10 tw_bike 0,-10 tw_name -33,5.5,180 tw_fire 26,-15 watertower 34,-20"),
+    ("East quay", "tw_ware -36,-20 tw_coast 20,-16 tw_coastb 40,-16 tw_shopc 0,-15 tw_coastb -34,18 tw_coast 34,18 jetty -14,34,-90 jetty 10,34,-90 jetty -14,48,-90 jetty 10,48,-90 boat -4,30,20 boat 20,32,-20 boat 2,46,10 tw_net -14,18 tw_net 14,18 crane -60,-20,0 container -58,14,0 container -52,14,0 crates -20,13 barrels 20,12 tw_bench 4,18 tw_name -60,6.5,180")]
+/// Half width and half length on the ground.
+const SZ: [(str, f32, f32); 87] = [("cabin", 4.6, 4.1), ("shed", 4.2, 4.5), ("container", 1.3, 3.1), ("tent", 1.6, 2.3), ("mast", 1.3, 1.3), ("logs", 0.95, 2.0), ("pump", 0.6, 0.6), ("crates", 0.75, 0.7), ("house", 4.4, 3.5), ("house2", 3.8, 3.3), ("house3", 5.0, 3.7), ("shop", 4.6, 3.6), ("shrine", 3.0, 3.0), ("barn", 5.6, 4.3), ("silo", 1.8, 1.8), ("glasshouse", 3.0, 9.0), ("watertower", 2.2, 2.2), ("crane", 0.0, 0.0), ("hangar", 0.0, 0.0), ("stack", 3.2, 3.1), ("pipes", 2.6, 5.6), ("pipeline", 0.9, 6.0), ("wreck", 1.1, 3.6), ("boat", 1.2, 3.4), ("jetty", 1.6, 8.0), ("wall", 3.0, 0.35), ("fence", 3.0, 0.15), ("lighthouse", 2.1, 2.1), ("crop", 0.0, 0.0), ("corn", 0.0, 0.0), ("bale", 1.4, 0.7), ("adit", 4.2, 2.6), ("rig", 3.2, 3.2), ("stall", 1.6, 1.1), ("scrap", 2.1, 2.0), ("belt", 2.6, 5.0), ("weir", 11.0, 1.2), ("sock", 0.2, 0.2), ("tw_lorry", 1.1, 3.3), ("tw_town", 5.0, 4.4), ("tw_townb", 5.2, 4.4), ("tw_townc", 4.8, 4.5), ("tw_cott", 4.8, 4.0), ("tw_cottb", 4.8, 4.0), ("tw_north", 4.3, 4.6), ("tw_northb", 4.3, 4.6), ("tw_coast", 3.9, 3.4), ("tw_coastb", 3.9, 3.4), ("tw_farm", 5.7, 4.0), ("tw_dune", 4.7, 3.9), ("tw_duneb", 4.7, 3.9), ("tw_stilt", 4.4, 4.2), ("tw_stiltb", 4.4, 4.2), ("tw_shop", 4.3, 4.6), ("tw_shopb", 4.3, 4.6), ("tw_shopc", 4.3, 4.6), ("tw_inn", 7.6, 4.6), ("tw_gar", 6.3, 4.3), ("tw_hall", 8.1, 5.6), ("tw_school", 9.1, 4.6), ("tw_ware", 9.1, 7.0), ("tw_bus", 2.1, 1.0), ("tw_green", 3.1, 6.1), ("tw_fuel", 6.5, 4.2), ("tw_mark", 5.2, 1.2), ("tw_well", 1.15, 1.15), ("tw_dwall", 3.0, 0.28), ("tw_lbox", 0.2, 0.25), ("tw_bench", 0.85, 0.3), ("tw_wash", 2.4, 0.5), ("tw_wood", 1.7, 0.5), ("tw_hedge", 1.5, 0.45), ("tw_gate", 0.85, 0.1), ("tw_picket", 1.5, 0.1), ("tw_stonef", 1.5, 0.25), ("tw_plant", 0.75, 0.25), ("tw_butt", 0.42, 0.42), ("tw_bins", 0.75, 0.35), ("tw_bike", 0.3, 0.85), ("tw_cart", 0.7, 1.0), ("tw_gen", 0.55, 0.9), ("tw_name", 1.3, 0.12), ("tw_net", 2.5, 0.25), ("tw_deck", 0.9, 3.0), ("tw_table", 0.95, 0.9), ("tw_fire", 0.8, 0.8), ("tw_van", 1.15, 2.5)]
+const SHOPS: [str; 15] = ["Corner store", "Hoshi bakery", "Noodle bar", "Rope and tool", "Tea room", "Fish and ice", "Paper and ink", "Moon barber", "Rice and miso", "Boots and coats", "Radio repair", "Little chemist", "Seed shop", "Pickle house", "Sunday books"]
+
+/// Small things of a yard: many alike, drawn together. Soft ones a car just pushes through.
+const SMALL: str = " tw_lbox tw_bench tw_wash tw_wood tw_hedge tw_gate tw_picket tw_stonef tw_plant tw_butt tw_bins tw_bike tw_cart tw_gen tw_name tw_net tw_deck tw_table crop corn bale wall fence crates barrels "
+const SOFT: str = " tw_lbox tw_wash tw_hedge tw_gate tw_plant tw_bike tw_deck tw_fire "
+pub fn small(m: str) -> bool { SMALL.contains(" $m ") }
+fn soft(m: str) -> bool { SOFT.contains(" $m ") }
+/// How far away a thing is still drawn, so the number of buildings drawn stays bounded.
+pub fn far(i: Item) -> f32 {
+    let m = i.model.clone()
+    if m.starts_with("tw_") { return if small(m) { 230.0 } else if m == "tw_hall" { 1600.0 } else if m == "tw_dwall" || m == "tw_well" || m == "tw_bus" { 420.0 } else { 1100.0 } }
+    match m {
+        "mast" | "lighthouse" => 3000.0
+        "rig" | "watertower" | "silo" | "hangar" => 1000.0
+        "crop" | "corn" | "crates" | "barrels" | "wall" | "fence" | "bale" => 240.0
+        _ => if i.hl > 2.0 { 600.0 } else { 260.0 }
+    }
+}
+fn size(m: str) -> [f32; 2] { for s in SZ { if s.0 == m { return [s.1, s.2] } }
+    [0.85, 1.1] }
+fn num(s: str) -> f32 { let v: f64 = std.num.parse_f64(s) ?? 0.0
+    v.to_f32() }
+fn rad(a: f32) -> f32 { (a.to_f64() / 180.0 * std.f64.PI).to_f32() }
+fn sgn(v: f32) -> f32 { if v > 0.0 { 1.0 } else if v < 0.0 { -1.0 } else { 0.0 } }
+fn snowy(l: land.Land, x: f32, z: f32) -> bool { l.plane(land.P_SNOW, x, z) > 0.10 }
+/// The same small number for the same house every time, 0..1.
+@overflow(wrap) fn h(name: str, u: f32, v: f32, k: i32) -> f32 {
+    let c: i32 = 0
+    for i in 0..name.len() { c = c * 31 + name.byte(i).to_i32() }
+    let a: u32 = (c * 31 + land.fl(u * 7.0 + 0.5) * 374761393 + land.fl(v * 5.0 + 0.5) * 668265263 + k * 1274126177).to_u32()
+    let b: u32 = (a ^ (a >> 13)) * 1274126177
+    ((b ^ (b >> 16)) & 0xffff).to_f32() / 65536.0
+}
+
+pub fn Places.new(mut w: world.World) -> Places {
+    let all: Vec<Place> = []
+    let texts = std.mem.take(mut w.side.texts)
+    for i in 0..w.land.sites.len() {
+        let s = w.land.sites[i]
+        let p = Place { site: i, name: s.name.clone(), sx: s.x, sz: s.z, sy: s.y }
+        let done = false
+        for e in LAY { if e.0 == p.name { done = p.lay(w.land, mut texts, e.1) } }
+        if !done {
+            let snow = snowy(w.land, s.x, s.z)
+            p.bay(w.land)
+            let list = match s.kind {
+                1 => "cabin pump shed barrels crates"
+                2 => if p.name == "Sawmill" { "shed logs logs logs container barrels" } else { "shed container crates crates barrels logs" }
+                3 => "shed container container barrels barrels crates"
+                4 => "tent tent tent crates barrels container"
+                _ => "mast container barrels"
+            }
+            let n: f32 = 0.0
+            for m in list.split(" ") {
+                p.put(w.land, m, snow, i.to_f32() * 1.7 + n * 2.1)
+                n += 1.0
+            }
+        }
+        all.push(move p)
+    }
+    w.side.texts = texts
+    Places { all, last: -1, lx: -1.0e6, lz: 0.0 }
+}
+/// Which place has this name, -1 none.
+pub fn Places.find(p: Places, name: str) -> i32 { for i in 0..p.all.len() { if p.all[i].name == name { return i.to_i32() } }
+    -1 }
+/// The place we are at, -1 none. Only the walls within reach of the place we are near are tested against vehicles: they are put into w.solids here.
+pub fn Places.near(mut p: Places, mut w: world.World, x: f32, z: f32) -> i32 {
+    let b: i32 = -1
+    let bd: f32 = 200.0
+    for i in 0..p.all.len() {
+        let d = land.hyp(p.all[i].sx - x, p.all[i].sz - z)
+        if d < bd {
+            bd = d
+            b = i.to_i32()
+        }
+    }
+    if b != p.last || land.hyp(x - p.lx, z - p.lz) > 12.0 {
+        p.last = b
+        p.lx = x
+        p.lz = z
+        w.solids.clear()
+        if b >= 0 { for s in p.all[b.to_u64()].walls { if land.ab(s[0] - x) < 55.0 && land.ab(s[1] - z) < 55.0 { w.solids.push(s) } } }
+    }
+    if bd < 90.0 { b } else { -1 }
+}
+
+/// Sets a place out as its plan says; a thing that would stand on a road moves back from it a little, or stays away.
+fn Place.lay(mut p: Place, l: land.Land, mut texts: Vec<side.Text>, plan: str) -> bool {
+    let bd: f32 = 1.0e9
+    let dx: f32 = 0.0
+    let dz: f32 = 1.0
+    for r in l.roads {
+        let k: u64 = 0
+        while k + 5 < r.len() {
+            let d = land.hyp((r[k] + r[k + 3]) / 2.0 - p.sx, (r[k + 1] + r[k + 4]) / 2.0 - p.sz)
+            if d < bd {
+                bd = d
+                dx = r[k + 3] - r[k]
+                dz = r[k + 4] - r[k + 1]
+            }
+            k += 3
+        }
+    }
+    if bd > 20.0 { return false }
+    p.yaw = land.atan2f(dx, dz)
+    let f = land.sinf(p.yaw)
+    let g = land.cosf(p.yaw)
+    p.bx = p.sx + g * 7.5
+    p.bz = p.sz - f * 7.5
+    let homes: Vec<u64> = []
+    let words = plan.split(" ")
+    for e in 0..words.len() / 2 {
+        let m = words[e * 2].clone()
+        let n = words[e * 2 + 1].split(",")
+        let u = num(n[0])
+        let v = num(n[1])
+        let a: f32 = if n.len() > 2 { num(n[2]) } else if v > 0.0 { -90.0 } else { 90.0 }
+        let s = size(m)
+        let low = s[0] == 0.0
+        let room: f32 = if low { if m == "crane" { 5.0 } else if m == "hangar" { 9.0 } else { 9.5 } } else { land.mx(s[0], land.mn(s[1], 6.0)) }
+        let home = garden(m).is_some()
+        if home {
+            v += sgn(v) * (h(p.name, u, v, 1) * 1.4 - 0.2)
+            a += h(p.name, u, v, 2) * 9.0 - 4.5
+        }
+        for t in 0..7 {
+            let vv = v + sgn(v) * t.to_f32() * 2.2
+            let x = p.sx + f * u + g * vv
+            let z = p.sz + g * u - f * vv
+            let on = false
+            for q0 in TRI { for q1 in TRI { if l.road(x + q0 * room * 0.7, z + q1 * room * 0.7) is .Some(q) { if q.d < land.HW[q.kind.to_u64()] + 1.6 { on = true } } } }
+            if on { continue }
+            let wading = m == "jetty" || m == "boat" || m.starts_with("tw_stilt") || m == "tw_deck"
+            if l.water_at(x, z) > l.coarse(x, z) + 0.3 && !wading { break }
+            let o = Item { model: m.clone(), x, z, snow: snowy(l, x, z), yaw: p.yaw + rad(a) + (if m == "cabin" || m == "shed" { 1.5708 } else { 0.0 }), hw: s[0], hl: if low { 8.0 } else { s[1] } }
+            let cs = land.cosf(o.yaw)
+            let sn = land.sinf(o.yaw)
+            o.y = if land.hyp(x - p.sx, z - p.sz) < 22.0 { p.sy } else { l.wild(x, z) }
+            if m != "jetty" && m != "weir" { for h0 in PAIR { for h1 in PAIR {
+                let i = h0 * room * 0.6
+                let j = h1 * room * 0.6
+                o.y = land.mn(o.y, l.wild(x + i * cs + j * sn, z - i * sn + j * cs) + 0.12)
+            } } }
+            if wading && m != "jetty" { o.y = land.mx(o.y, l.water_at(x, z) - (if m == "tw_deck" { 0.1 } else if m == "boat" { 0.2 } else { 0.9 })) }
+            p.sign(mut texts, o)
+            if m == "pump" || m == "tw_fuel" {
+                p.pump = true
+                p.px = x
+                p.pz = z
+            }
+            if home { homes.push(p.items.len()) }
+            if m == "tw_fuel" { for h0 in PAIR { for k in 0..5 { p.post(o, h0 * 3.6, (k.to_f32() - 2.0) * 1.2, 0.55) } } }
+            else if soft(m) {}
+            else if m.starts_with("tw_coast") {
+                p.wall(x, z, o.yaw, s, 1.0, 1.75)
+                p.wall(x - 5.7 * cs, z + 5.7 * sn, o.yaw, [2.0, 2.8], 1.0, 1.75)
+            }
+            else if !low { p.wall(x, z, o.yaw, s, 1.0, 1.75) }
+            else if m == "hangar" { for i in 0..9 {
+                let k = i.to_f32() * 2.0 - 8.0
+                p.post(o, 8.4, k, 0.5)
+                p.post(o, -8.4, k, 0.5)
+                if land.ab(k) < 8.0 { p.post(o, k, -7.8, 0.5) }
+            } }
+            else if m == "crane" { for h1 in PAIR { for h0 in PAIR { p.post(o, h0 * 6.5, h1 * 2.2, 0.3) } } }
+            p.items.push(move o)
+            break
+        }
+    }
+    for o in homes { p.yard(l, o) }
+    true
+}
+const TRI: [f32; 3] = [-1.0, 0.0, 1.0]
+const PAIR: [f32; 2] = [1.0, -1.0]
+/// A round post at a spot given from a thing: across, ahead.
+fn Place.post(mut p: Place, o: Item, a: f32, b: f32, r: f32) {
+    let c = land.cosf(o.yaw)
+    let s = land.sinf(o.yaw)
+    p.walls.push([o.x + a * c + b * s, o.z - a * s + b * c, r])
+}
+/// Posts all round a box.
+fn Place.wall(mut p: Place, x: f32, z: f32, yaw: f32, s: [f32; 2], big: f32, step: f32) {
+    let c = land.cosf(yaw)
+    let sn = land.sinf(yaw)
+    let cr = land.mn(big, land.mn(s[0], s[1]))
+    let u = -s[0] + cr
+    while u <= s[0] - cr + 0.01 {
+        let v = -s[1] + cr
+        while v <= s[1] - cr + 0.01 {
+            if !(land.ab(u) < s[0] - cr - step - 0.05 && land.ab(v) < s[1] - cr - step - 0.05) { p.walls.push([x + u * c + v * sn, z - u * sn + v * c, cr]) }
+            v += land.mx(0.05, land.mn(step, 2.0 * (s[1] - cr)))
+        }
+        u += land.mx(0.05, land.mn(step, 2.0 * (s[0] - cr)))
+    }
+}
+/// What stands round a house of this kind: along its front, then behind and beside it; none for shops, barns and the like.
+fn garden(m: str) -> Option<(str, str)> {
+    if m.starts_with("tw_town") || m.starts_with("tw_cott") { return .Some(("tw_picket tw_hedge tw_stonef", "tw_wash tw_butt tw_bins tw_plant tw_bike tw_table tw_wood")) }
+    if m.starts_with("tw_north") { return .Some(("tw_stonef", "tw_wood tw_wood tw_butt tw_bins tw_cart")) }
+    if m.starts_with("tw_coast") { return .Some(("tw_stonef tw_picket", "tw_net tw_bike tw_bins tw_wash tw_plant")) }
+    if m.starts_with("tw_farm") { return .Some(("tw_hedge tw_stonef", "tw_cart tw_wood tw_wash tw_butt tw_table")) }
+    if m.starts_with("tw_dune") { return .Some(("", "tw_plant tw_gen tw_butt tw_wash tw_cart")) }
+    if m.starts_with("tw_stilt") { return .Some(("", "tw_net tw_butt")) }
+    .None
+}
+/// Fence with a gate and a letter box in front, and two to four things round the house, never on a road or in a neighbour's wall.
+fn Place.yard(mut p: Place, l: land.Land, i: u64) {
+    let m = p.items[i].model.clone()
+    let ox = p.items[i].x
+    let oz = p.items[i].z
+    let hw = p.items[i].hw
+    let hl = p.items[i].hl
+    let .Some(t) = garden(m) else { return }
+    let r1 = h(p.name, ox, oz, 3)
+    let r2 = h(p.name, ox, oz, 4)
+    let fr = t.0.split(" ")
+    let bk = t.1.split(" ")
+    let front = !t.0.is_empty()
+    let door: f32 = if m.starts_with("tw_town") { 1.9 } else if m.starts_with("tw_cott") { 0.6 } else { 0.0 }
+    let reach = hl + (if m.starts_with("tw_farm") { 1.9 } else { 2.1 })
+    if front && r1 < 0.84 {
+        let e = fr[(r2 * fr.len().to_f32()).to_u64()].clone()
+        p.extra(l, i, "tw_gate", door, reach, 0.0, 0.1)
+        for k in 0..2 {
+            p.extra(l, i, e, door + 2.35 + k.to_f32() * 3.02, reach, 0.0, 0.1)
+            p.extra(l, i, e, door - 2.35 - k.to_f32() * 3.02, reach, 0.0, 0.1)
+        }
+        if r2 < 0.5 {
+            p.extra(l, i, e, door + 6.9, reach - 1.5, 90.0, 0.1)
+            p.extra(l, i, e, door - 6.9, reach - 1.5, 90.0, 0.1)
+        }
+    }
+    if front { p.extra(l, i, "tw_lbox", door + 1.15, reach + 0.1, 0.0, 0.05) }
+    let n = 2 + (h(p.name, ox, oz, 5) * 3.0).to_i32()
+    let b = (h(p.name, ox, oz, 6) * bk.len().to_f32()).to_u64()
+    for k in 0..n {
+        let e = bk[(b + k.to_u64()) % bk.len()].clone()
+        let q = h(p.name, ox, oz, 7 + k)
+        match e {
+            "tw_wash" | "tw_table" => p.extra(l, i, e, (q - 0.5) * 5.0, -hl - 3.4 - q * 2.0, q * 20.0 - 10.0, 0.3)
+            "tw_net" | "tw_wood" | "tw_cart" => p.extra(l, i, e, (q - 0.5) * 6.0, -hl - 1.6, if e == "tw_cart" { q * 90.0 } else { 0.0 }, 0.2)
+            "tw_bins" => p.extra(l, i, e, hw + 1.3, -1.0 + q * 2.0, 90.0, 0.2)
+            _ => p.extra(l, i, e, -hw - 0.9, -2.5 + q * 4.5, if e == "tw_plant" { 90.0 } else { q * 14.0 }, 0.1)
+        }
+    }
+}
+/// One thing at a spot given from a house: across (to the left of its front), ahead, turn.
+fn Place.extra(mut p: Place, l: land.Land, i: u64, m: str, a0: f32, b: f32, turn: f32, room: f32) {
+    let a = -a0
+    let yaw = p.items[i].yaw
+    let hl = p.items[i].hl
+    let c = land.cosf(yaw)
+    let sn = land.sinf(yaw)
+    let x = p.items[i].x + a * c + b * sn
+    let z = p.items[i].z - a * sn + b * c
+    let s = size(m)
+    let r = land.mx(s[0], s[1])
+    if l.road(x, z) is .Some(q) { if q.d < land.HW[q.kind.to_u64()] + 1.2 + r * 0.4 { return } }
+    if l.water_at(x, z) > l.coarse(x, z) + 0.1 { return }
+    let dx = x - p.bx
+    let dz = z - p.bz
+    let sy = std.f64.sin(p.yaw.to_f64())
+    let cy = std.f64.cos(p.yaw.to_f64())
+    let away = land.hyp(dx, dz)
+    if away < 6.0 + r || (dx.to_f64() * sy + dz.to_f64() * cy).abs() < 17.0 && away < 17.0 && (dx.to_f64() * cy - dz.to_f64() * sy).abs() < 3.0 { return }
+    let n = Item { model: m.clone(), x, z, yaw: yaw + rad(turn), hw: s[0], hl: s[1], y: l.wild(x, z) + 0.02 }
+    for k in 0..p.items.len() { if k != i && hits(n, p.items[k], room) { return } }
+    if b < hl && b > -hl && hits(n, p.items[i], 0.0) { return }
+    if !soft(m) { p.wall(x, z, n.yaw, s, 1.0, 1.75) }
+    p.items.push(move n)
+}
+/// Do two things stand in each other, as boxes on the ground.
+fn hits(a: Item, b: Item, room: f32) -> bool { !apart(a, b, room) && !apart(b, a, room) }
+fn apart(i: Item, j: Item, room: f32) -> bool {
+    let c = land.cosf(i.yaw)
+    let s = land.sinf(i.yaw)
+    let dx = j.x - i.x
+    let dz = j.z - i.z
+    let cc = land.ab(land.cosf(j.yaw - i.yaw))
+    let ss = land.ab(land.sinf(j.yaw - i.yaw))
+    land.ab(dx * c - dz * s) > i.hw + j.hw * cc + j.hl * ss + room || land.ab(dx * s + dz * c) > i.hl + j.hw * ss + j.hl * cc + room
+}
+/// Writing on name boards and shop fronts, all invented.
+fn Place.sign(p: Place, mut texts: Vec<side.Text>, o: Item) {
+    let m = o.model.clone()
+    let t = p.name.clone()
+    let y: f32 = 3.17
+    let d: f32 = 4.72
+    let size: f32 = 0.40
+    if m == "tw_name" {
+        y = 1.5
+        d = 0.08
+        size = if t.len() > 12 { 0.30 } else { 0.36 }
+    } else if m.starts_with("tw_shop") { t = SHOPS[(h(p.name, o.x, o.z, 9) * SHOPS.len().to_f32()).to_u64()].clone() }
+    else if m == "tw_inn" {
+        if !t.ends_with("inn") { t = "${t.split(" ")[0]} inn" }
+        d = 6.32
+    } else if m == "tw_gar" {
+        t = "Workshop"
+        y = 3.88
+        d = 4.33
+    } else if m == "tw_hall" {
+        t = "Town hall"
+        y = 3.85
+        d = 6.46
+    } else if m == "tw_ware" {
+        t = "Island freight"
+        y = 5.65
+        d = 6.2
+        size = 0.5
+    } else { return }
+    let faces: i32 = if m == "tw_name" { 2 } else { 1 }
+    for k in 0..faces {
+        let a = o.yaw + k.to_f32() * 3.14159
+        texts.push(side.Text { x: o.x + land.sinf(a) * d, y: o.y + y + size * 0.5, z: o.z + land.cosf(a) * d, yaw: a + 3.14159, size, line: [t.clone()] })
+    }
+}
+/// A level spot beside the road, turned along it.
+fn Place.bay(mut p: Place, l: land.Land) {
+    let best: f32 = 1.0e9
+    for a in 0..48 { for r in 6..14 {
+        let t = a.to_f64() * std.f64.PI / 24.0
+        let x = p.sx + std.f64.sin(t).to_f32() * r.to_f32()
+        let z = p.sz + std.f64.cos(t).to_f32() * r.to_f32()
+        let d: f32 = 20.0
+        if l.road(x, z) is .Some(q) { d = q.d }
+        let c = land.ab(d - 7.5) * 2.0 + land.ab(r.to_f32() - 9.0) * 0.3
+        if c < best {
+            best = c
+            p.bx = x
+            p.bz = z
+        }
+    } }
+    let bd: f32 = 1.0e9
+    for r in l.roads {
+        let k: u64 = 0
+        while k + 5 < r.len() {
+            let d = land.hyp(r[k] - p.bx, r[k + 1] - p.bz)
+            if d < bd {
+                bd = d
+                p.yaw = land.atan2f(r[k + 3] - r[k], r[k + 4] - r[k + 1])
+            }
+            k += 3
+        }
+    }
+}
+/// Finds room for one thing round the middle of a place without a plan.
+fn Place.put(mut p: Place, l: land.Land, m: str, snow: bool, a0: f32) {
+    let s = size(m)
+    let room = land.hyp(s[0], s[1])
+    let fx = land.sinf(p.yaw)
+    let fz = land.cosf(p.yaw)
+    for k in 0..600 {
+        let a = a0 + k.to_f32() * 2.39996
+        let r = 10.5 + room + (k % 11).to_f32() * 1.1
+        if r > 24.5 { continue }
+        let x = p.sx + land.sinf(a) * r
+        let z = p.sz + land.cosf(a) * r
+        if l.road(x, z) is .Some(q) { if q.d < 3.6 + room + 0.8 { continue } }
+        let dx = x - p.bx
+        let dz = z - p.bz
+        if land.hyp(dx, dz) < room + 5.2 || land.ab(dx * fx + dz * fz) < 17.0 + room && land.ab(dx * fz - dz * fx) < 3.0 + room { continue }
+        let ok = true
+        for o in p.items { if land.hyp(o.x - x, o.z - z) < room + land.hyp(o.hw, o.hl) + (if room > 3.0 && o.hl > 2.0 { 1.2 } else { 0.3 }) { ok = false } }
+        if !ok { continue }
+        if m == "pump" {
+            p.pump = true
+            p.px = x
+            p.pz = z
+        }
+        let yaw = land.atan2f(p.sx - x, p.sz - z)
+        p.items.push(Item { model: m.clone(), x, y: p.sy, z, yaw, hw: s[0], hl: s[1], snow })
+        p.wall(x, z, yaw, s, 0.45, 0.8)
+        return
+    }
+}

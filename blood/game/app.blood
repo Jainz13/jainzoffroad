@@ -80,7 +80,10 @@ priv fn begin(mut g: Game, w: i32, h: i32) needs { gl.Gl, sys.C } fails { sys.St
         sys.log(g.log, "island read")
     }
     if g.step == 4 { for p in mut g.play {
-        g.view.push(view.View.new(g.pack, p.w, p.quality(), g.log)?)
+        let v = view.View.new(g.pack, p.w, p.quality(), g.log)?
+        v.put_places(p.places)
+        for u in g.ui { v.letters(u) }
+        g.view.push(move v)
         p.changed = false
         sys.log(g.log, "graphics ready, error ${gl.Gl.get_error()}")
     } }
