@@ -24,7 +24,7 @@ pub struct Meadow {
     pub full: f32, pub reach: f32, pub dense: f32
     g: i32, top: i32, a: Vec<f32>, key: Vec<i32>, up_to: Vec<i32>, lo: Vec<f32>, hi: Vec<f32>
     /// squares within reach, nearest first, as steps from the middle one
-    ring: Vec<[i32; 2]>, order: Vec<i32>, grain: Vec<f32>
+    ring: Vec<[i32; 2]>, order: Vec<i32>
     pub clock: f32 = 10.0, pub waiting: i32 = 0, pub planted: i32 = 0
     /// what this frame draws: x, y, z, size, turn and picture and rank in one number, when it was planted. First those with three leaves, then those with two
     pub out: Vec<f32>, pub near: u64 = 0, pub all: u64 = 0
@@ -37,53 +37,6 @@ priv fn Rnd.new(seed: u64) -> Rnd { Rnd { s: (seed ^ 0x5DEECE66D) & 0xFFFFFFFFFF
 priv fn Rnd.next(mut r: Rnd, bits: u64) -> u32 { r.s = (r.s * 0x5DEECE66D + 0xB) & 0xFFFFFFFFFFFF
     (r.s >> (48 - bits)).to_u32() }
 priv fn Rnd.f(mut r: Rnd) -> f32 { r.next(24).to_f32() / 16777216.0 }
-
-/// The fine mottle of the ground, 512 x 512 half metres that repeat; the same one the land is made with.
-priv fn grain() -> Vec<f32> {
-    let o: Vec<f32> = Vec.filled(512 * 512, 0.0)
-    let r = Rnd.new(5)
-    let per: [u64; 3] = [16, 40, 96]
-    let amp: [f32; 3] = [1.0, 0.55, 0.3]
-    for k in 0..3 {
-        let p = per[k]
-        let g: Vec<f32> = []
-        for _i in 0..p * p { g.push(r.f() * 2.0 - 1.0) }
-        for z in 0..512 { for x in 0..512 {
-            let fx = x.to_f32() * p.to_f32() / 512.0
-            let fz = z.to_f32() * p.to_f32() / 512.0
-            let ix = fx.to_u64()
-            let iz = fz.to_u64()
-            fx = fx - ix.to_f32()
-            fz = fz - iz.to_f32()
-            fx = fx * fx * (3.0 - 2.0 * fx)
-            fz = fz * fz * (3.0 - 2.0 * fz)
-            let x1 = (ix + 1) % p
-            let z1 = (iz + 1) % p
-            let a = g[iz * p + ix] * (1.0 - fx) + g[iz * p + x1] * fx
-            let c = g[z1 * p + ix] * (1.0 - fx) + g[z1 * p + x1] * fx
-            o[z * 512 + x] = o[z * 512 + x] + amp[k] * (a * (1.0 - fz) + c * fz)
-        } }
-    }
-    o
-}
-@overflow(wrap)
-priv fn hash(x: i32, z: i32, s: u32) -> f32 {
-    let v = x.cast_unsigned() * 374761393 + z.cast_unsigned() * 668265263 + s * 1274126177
-    v = (v ^ (v >> 13)) * 1274126177
-    ((v ^ (v >> 16)) & 0xffffff).to_f32() / 16777215.0
-}
-/// Smooth noise, -1..1.
-priv fn vn(x0: f32, z0: f32, wave: f32, s: u32) -> f32 {
-    let x = x0 / wave
-    let z = z0 / wave
-    let ix = std.f32.floor(x).to_i32()
-    let iz = std.f32.floor(z).to_i32()
-    let fx = x - ix.to_f32()
-    let fz = z - iz.to_f32()
-    fx = fx * fx * (3.0 - 2.0 * fx)
-    fz = fz * fz * (3.0 - 2.0 * fz)
-    ((hash(ix, iz, s) * (1.0 - fx) + hash(ix + 1, iz, s) * fx) * (1.0 - fz) + (hash(ix, iz + 1, s) * (1.0 - fx) + hash(ix + 1, iz + 1, s) * fx) * fz) * 2.0 - 1.0
-}
 
 /// The cells of a square, each as far as can be from the ones before it, so thin grass is evenly thin.
 priv fn cells() -> Vec<i32> {
@@ -130,7 +83,7 @@ pub fn Meadow.new(full: f32, reach: f32, dense: f32) -> Meadow {
     Meadow {
         full, reach, dense, g, top: std.f32.floor(CAP.to_f32() * dense + 0.5).to_i32()
         a: Vec.filled(n * CAP.to_u64() * 6, 0.0), key: Vec.filled(n, NEVER), up_to: Vec.filled(n * (STEPS + 1).to_u64(), 0), lo: Vec.filled(n, 0.0), hi: Vec.filled(n, 0.0)
-        ring, order: cells(), grain: grain(), out: Vec.filled(MAX * 6, 0.0)
+        ring, order: cells(), out: Vec.filled(MAX * 6, 0.0)
     }
 }
 
@@ -234,15 +187,15 @@ priv fn Meadow.plant(mut m: Meadow, w: world.World, tx: i32, tz: i32, s: u64, bo
         let snow = world.at(w.snow, x, z) * 0.75
         let mud = world.at(w.mud, x, z)
         let r = ((h >> 20) & 255).to_f32() / 255.0
-        let dn = m.grain[(((z * 2.0).to_i32().cast_unsigned() & 511) * 512 + ((x * 2.0).to_i32().cast_unsigned() & 511)).to_u64()]
+        let dn = w.land.det_noise[(((z * 2.0).to_i32().cast_unsigned() & 511) * 512 + ((x * 2.0).to_i32().cast_unsigned() & 511)).to_u64()]
         let wood = w.land.plane(land.P_DENS, x, z)
         let gg = world.at(w.grass, x, z)
         let wt = world.at(w.thaw, x, z)
         if dn < 0.05 + (if mud > 0.3 { -0.2 } else { snow * 0.8 }) - gg * 0.75 - wt * 0.5 - wood * 0.25 { continue }
         let y = w.base(x, z)
         if y < w.land.water_at(x, z) - 0.25 { continue }
-        let pat = vn(x, z, 11.0, 31)
-        let pat2 = vn(x, z, 5.0, 32)
+        let pat = land.vn(x, z, 11.0, 31)
+        let pat2 = land.vn(x, z, 5.0, 32)
         let t = if snow > 0.025 { SNOWY } else if wt > 0.35 { if pat2 > 0.3 { DRY } else { SEDGE } } else if wood > 0.30 { if pat > 0.1 { FERN } else if pat < -0.4 { HEATHER } else { DRY } } else if y > 85.0 { if pat > -0.1 { HEATHER } else { DRY } } else if gg > 0.3 { if pat > 0.45 { FLOWERS } else if pat > -0.35 { MEADOW } else { DRY } } else if pat > 0.3 { HEATHER } else { DRY }
         let size = 0.5 + r * 0.7
         if t == MEADOW || t == SEDGE { size *= 1.25 } else if t == FERN { size *= 1.1 } else if t == HEATHER { size *= 0.85 }
