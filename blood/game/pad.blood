@@ -298,5 +298,5 @@ pub fn Pad.steer(p: Pad, speed: f32) -> f32 { curve(p.x, p.feel, speed) }
 pub fn curve(x: f32, feel: i32, speed: f32) -> f32 {
     let a = x.abs()
     let fine = (if feel == 0 { 0.62 } else if feel == 1 { 0.42 } else { 0.15 }) + 0.25 * std.f32.min(1.0, speed.abs() / 25.0)
-    (if x > 0.0 { 1.0 } else if x < 0.0 { -1.0 } else { 0.0 }) * a * (1.0 - fine + fine * a * a)
+    (if x > 0.0 { 1.0 } else if x < 0.0 { -1.0 } else { x }) * a * (1.0 - fine + fine * a * a)
 }
