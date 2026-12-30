@@ -69,7 +69,7 @@ priv fn trouble(log: i32, at: str) needs { gl.Gl, sys.C } { let e = gl.Gl.get_er
 /// 16 bits of depth are plenty for shadows and halve what is moved
 priv fn shade(n: i32) -> glx.Target needs { gl.Gl } { glx.Target.new(n, n, .{ depth: gl.DEPTH_COMPONENT16 }) }
 priv fn empty(q: Quality) -> frame.Frame {
-    frame.Frame { q, env: env.dusk(), cam: Camera { at: [0.0, 0.0, 0.0], dir: [0.0, 0.0, 1.0], up: [0.0, 1.0, 0.0], fov: 60.0 }, tex: frame.Tex {}, w: 0, h: 0, n: 0, time: 0.0, dt: 0.016, vp: m4.id(), ivp: m4.id(), planes: [0.0; 24], sm0: m4.id(), sm1: m4.id(), sh: [0.0; 27], clip: [0.0; 4], mirror: false, wcx: 0.0, wcz: 0.0, win_r: terrain.WINR, fog_y: 20.0, mist_y: 20.0, rain: 0.0, wet: 0.0, flash: 0.0, mist: 0.0, snow_here: 0.0, own: false, body: m4.id(), own_len: 0.0, lamp_pos: [0.0; 6], lamp_dir: [0.0, 0.0, 1.0], lamp: 0.0, tail: [0.0; 4], lit_on: 0.0, lit: [0.0; 24], half_fov: 0.6, fine_x: 0.0, fine_z: 0.0, own_wide: 0.0 }
+    frame.Frame { q, env: env.dusk(), cam: Camera { at: [0.0, 0.0, 0.0], dir: [0.0, 0.0, 1.0], up: [0.0, 1.0, 0.0], fov: 60.0 }, tex: frame.Tex {}, w: 0, h: 0, n: 0, time: 0.0, dt: 0.016, vp: m4.id(), ivp: m4.id(), planes: [0.0; 24], sm0: m4.id(), sm1: m4.id(), sh: [0.0; 27], clip: [0.0; 4], mirror: false, wcx: 0.0, wcz: 0.0, win_r: terrain.WINR, fog_y: 20.0, mist_y: 20.0, rain: 0.0, wet: 0.0, flash: 0.0, mist: 0.0, snow_here: 0.0, own: false, body: m4.id(), own_len: 0.0, lamp_pos: [0.0; 6], lamp_dir: [0.0, 0.0, 1.0], lamp: 0.0, tail: [0.0; 4], lit_on: 0.0, lit: [0.0; 24], half_fov: 0.6 }
 }
 
 /// Everything that is made once per graphics context. `log` says what a phone refused.
@@ -278,8 +278,8 @@ pub fn View.draw(mut v: View, mut w: world.World, cars: [veh.Vehicle], sc: Scene
     v.ground.lug_centre(fx, fz)
     if sc.own >= 0 { v.ground.tread(cars[sc.own.to_u64()]) }
     v.ground.flush_lug()
-    v.f.fine_x = v.ground.fine_x()
-    v.f.fine_z = v.ground.fine_z()
+    v.f.fine_p = [v.ground.fine_x(), v.ground.fine_z(), 58.0, 1.0 / 1024.0]
+    for i in 0..std.num.min(16, cars.len()) { v.f.sizes[i] = [cars[i].s.z_back, cars[i].s.length, cars[i].s.width] }
     v.flora.gather(mut w, v.f)
     v.shadows(w, cars, sc)
     gl.Gl.disable(gl.BLEND)

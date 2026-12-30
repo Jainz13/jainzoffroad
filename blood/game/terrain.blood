@@ -480,7 +480,7 @@ priv fn land_inputs(p: glx.Prog, f: frame.Frame, g: Ground) needs { gl.Gl } {
     p.f4("uHgtP", g.h_min, g.h_range, 0.0, 0.0)
     p.f4("uWinQ", f.wcx, f.wcz, WINR, 0.0)
     p.tex("uFine", 6, g.fine)
-    p.f4("uFineP", g.fine_x(), g.fine_z(), 58.0, 1.0 / FS.to_f32())
+    p.v4("uFineP", f.fine_p)
 }
 /// The ground, from the finest ring `from` on. `refl` is the mirror picture, 0 for none; cheap is for drawing that picture itself.
 pub fn Ground.draw(mut g: Ground, f: frame.Frame, w: world.World, from: i32, to: i32, cheap: bool, refl: u32) needs { gl.Gl } {

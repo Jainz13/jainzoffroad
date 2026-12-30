@@ -1,0 +1,305 @@
+/// Grass, ferns, heather and flowers in fixed squares of land around the player. A square is planted once, long before it can be seen, and kept until it falls behind.
+/// Every plant has a rank from 0 to 1. It stands only where the grass is thicker than its rank, and grows out of nothing as the grass thickens, so none ever appears at full size. Plants lie in order of rank, so a far square is a short list.
+namespace meadow
+
+pub const CELLS: i32 = 18
+pub const CAP: i32 = 324
+pub const STEPS: i32 = 24
+pub const MAX: u64 = 22000
+pub const SIDE: f32 = 16.0
+/// metres up to which a plant has its third leaf
+pub const THREE: f32 = 38.0
+const NEVER: i32 = -2147483648
+// pictures on the leaf sheet, counted across and down
+const DRY: i32 = 6
+const MEADOW: i32 = 12
+const SEDGE: i32 = 13
+const SNOWY: i32 = 14
+const FERN: i32 = 15
+const HEATHER: i32 = 16
+const FLOWERS: i32 = 17
+
+pub struct Meadow {
+    /// metres up to which the grass is at its thickest; where the last of it ends; how many of the places in a square are used
+    pub full: f32, pub reach: f32, pub dense: f32
+    g: i32, top: i32, a: Vec<f32>, key: Vec<i32>, up_to: Vec<i32>, lo: Vec<f32>, hi: Vec<f32>
+    /// squares within reach, nearest first, as steps from the middle one
+    ring: Vec<[i32; 2]>, order: Vec<i32>, grain: Vec<f32>
+    pub clock: f32 = 10.0, pub waiting: i32 = 0, pub planted: i32 = 0
+    /// what this frame draws: x, y, z, size, turn and picture and rank in one number, when it was planted. First those with three leaves, then those with two
+    pub out: Vec<f32>, pub near: u64 = 0, pub all: u64 = 0
+}
+
+/// The same numbers as java.util.Random, so that grass stands where it always stood.
+struct Rnd { s: u64 }
+priv fn Rnd.new(seed: u64) -> Rnd { Rnd { s: (seed ^ 0x5DEECE66D) & 0xFFFFFFFFFFFF } }
+@overflow(wrap)
+priv fn Rnd.next(mut r: Rnd, bits: u64) -> u32 { r.s = (r.s * 0x5DEECE66D + 0xB) & 0xFFFFFFFFFFFF
+    (r.s >> (48 - bits)).to_u32() }
+priv fn Rnd.f(mut r: Rnd) -> f32 { r.next(24).to_f32() / 16777216.0 }
+
+/// The fine mottle of the ground, 512 x 512 half metres that repeat; the same one the land is made with.
+priv fn grain() -> Vec<f32> {
+    let o: Vec<f32> = Vec.filled(512 * 512, 0.0)
+    let r = Rnd.new(5)
+    let per: [u64; 3] = [16, 40, 96]
+    let amp: [f32; 3] = [1.0, 0.55, 0.3]
+    for k in 0..3 {
+        let p = per[k]
+        let g: Vec<f32> = []
+        for _i in 0..p * p { g.push(r.f() * 2.0 - 1.0) }
+        for z in 0..512 { for x in 0..512 {
+            let fx = x.to_f32() * p.to_f32() / 512.0
+            let fz = z.to_f32() * p.to_f32() / 512.0
+            let ix = fx.to_u64()
+            let iz = fz.to_u64()
+            fx = fx - ix.to_f32()
+            fz = fz - iz.to_f32()
+            fx = fx * fx * (3.0 - 2.0 * fx)
+            fz = fz * fz * (3.0 - 2.0 * fz)
+            let x1 = (ix + 1) % p
+            let z1 = (iz + 1) % p
+            let a = g[iz * p + ix] * (1.0 - fx) + g[iz * p + x1] * fx
+            let c = g[z1 * p + ix] * (1.0 - fx) + g[z1 * p + x1] * fx
+            o[z * 512 + x] = o[z * 512 + x] + amp[k] * (a * (1.0 - fz) + c * fz)
+        } }
+    }
+    o
+}
+@overflow(wrap)
+priv fn hash(x: i32, z: i32, s: u32) -> f32 {
+    let v = x.cast_unsigned() * 374761393 + z.cast_unsigned() * 668265263 + s * 1274126177
+    v = (v ^ (v >> 13)) * 1274126177
+    ((v ^ (v >> 16)) & 0xffffff).to_f32() / 16777215.0
+}
+/// Smooth noise, -1..1.
+priv fn vn(x0: f32, z0: f32, wave: f32, s: u32) -> f32 {
+    let x = x0 / wave
+    let z = z0 / wave
+    let ix = std.f32.floor(x).to_i32()
+    let iz = std.f32.floor(z).to_i32()
+    let fx = x - ix.to_f32()
+    let fz = z - iz.to_f32()
+    fx = fx * fx * (3.0 - 2.0 * fx)
+    fz = fz * fz * (3.0 - 2.0 * fz)
+    ((hash(ix, iz, s) * (1.0 - fx) + hash(ix + 1, iz, s) * fx) * (1.0 - fz) + (hash(ix, iz + 1, s) * (1.0 - fx) + hash(ix + 1, iz + 1, s) * fx) * fz) * 2.0 - 1.0
+}
+
+/// The cells of a square, each as far as can be from the ones before it, so thin grass is evenly thin.
+priv fn cells() -> Vec<i32> {
+    let o: Vec<i32> = []
+    let d: Vec<f32> = Vec.filled(CAP.to_u64(), 1000000000.0)
+    let r = Rnd.new(4)
+    let at = (r.next(31) % CAP.to_u32()).to_i32()
+    for _k in 0..CAP {
+        o.push(at)
+        let ax = at % CELLS
+        let az = at / CELLS
+        d[at.to_u64()] = -1.0
+        let best: f32 = -1.0
+        let bi: i32 = 0
+        for i in 0..CAP {
+            let u = i.to_u64()
+            if d[u] < 0.0 { continue }
+            let x = (i % CELLS - ax).abs()
+            let z = (i / CELLS - az).abs()
+            x = std.num.min(x, CELLS - x)
+            z = std.num.min(z, CELLS - z)
+            d[u] = std.f32.min(d[u], (x * x + z * z).to_f32())
+            let v = d[u] + r.f() * 0.9
+            if v > best { best = v
+                bi = i }
+        }
+        at = bi
+    }
+    o
+}
+
+pub fn Meadow.new(full: f32, reach: f32, dense: f32) -> Meadow {
+    let g = std.f32.ceil((reach + 24.0) / SIDE).to_i32() * 2 + 1
+    let n = (g * g).to_u64()
+    let h = g / 2
+    let far: Vec<i32> = []
+    for i in 0..g * g { let x = i % g - h
+        let z = i / g - h
+        if std.f64.sqrt((x * x + z * z).to_f64()) * 16.0 < (reach + 24.0).to_f64() { far.push((x * x + z * z) * 4096 + i) } }
+    far.sort()
+    let ring: Vec<[i32; 2]> = []
+    for v in far { let i = v % 4096
+        ring.push([i % g - h, i / g - h]) }
+    Meadow {
+        full, reach, dense, g, top: std.f32.floor(CAP.to_f32() * dense + 0.5).to_i32()
+        a: Vec.filled(n * CAP.to_u64() * 6, 0.0), key: Vec.filled(n, NEVER), up_to: Vec.filled(n * (STEPS + 1).to_u64(), 0), lo: Vec.filled(n, 0.0), hi: Vec.filled(n, 0.0)
+        ring, order: cells(), grain: grain(), out: Vec.filled(MAX * 6, 0.0)
+    }
+}
+
+/// 0 at `a`, 1 at `b`, no more and no less outside.
+@inline
+priv fn unit(u: f32) -> f32 { if u < 0.0 { 0.0 } else if u > 1.0 { 1.0 } else { u } }
+/// How thick the grass is, the same sum as in grass.vert.
+pub fn Meadow.thick(m: Meadow, d: f32) -> f32 {
+    let t = unit((d - m.reach * 0.62) / (m.reach * 0.38))
+    let r = m.full / std.f32.max(d, 1.0)
+    r * std.f32.sqrt(r) * (1.0 - t * t * (3.0 - 2.0 * t))
+}
+/// How much of its height a plant has here.
+pub fn Meadow.up(m: Meadow, rank: f32, d: f32) -> f32 {
+    let u = unit((m.thick(d) / rank - 1.0) * 1.3)
+    let t = unit((d - m.reach * 0.62) / (m.reach * 0.38))
+    u * u * (3.0 - 2.0 * u) * std.f32.min(1.0, 2.5 * (1.0 - t * t * (3.0 - 2.0 * t)))
+}
+@inline
+priv fn rem(a: i32, b: i32) -> i32 { let m = a % b
+    if m < 0 { m + b } else { m } }
+@inline
+priv fn id(x: i32, z: i32) -> i32 { z * 4096 + x }
+@inline
+priv fn Meadow.slot(m: Meadow, x: i32, z: i32) -> u64 { (rem(z, m.g) * m.g + rem(x, m.g)).to_u64() }
+
+/// Plants what is missing, closest first: a little in every frame, or at once after a jump.
+pub fn Meadow.tend(mut m: Meadow, w: world.World, x: f32, z: f32, dt: f32) {
+    m.clock += std.f32.min(dt, 0.1)
+    let cx = std.f32.floor(x / SIDE).to_i32()
+    let cz = std.f32.floor(z / SIDE).to_i32()
+    let miss: u64 = 0
+    for p in m.ring { let tx = cx + p[0]
+        let tz = cz + p[1]
+        if m.key[m.slot(tx, tz)] != id(tx, tz) { miss += 1 } }
+    m.waiting = miss.to_i32()
+    if miss == 0 { return }
+    let n = m.ring.len()
+    let jump = miss > n * 6 / 10
+    let most = if jump { n } else if miss > n / 5 { 3 } else { 1 }
+    for i in 0..n {
+        let p = m.ring[i]
+        let tx = cx + p[0]
+        let tz = cz + p[1]
+        let s = m.slot(tx, tz)
+        if m.key[s] == id(tx, tz) { continue }
+        let x0 = tx.to_f32() * SIDE
+        let z0 = tz.to_f32() * SIDE
+        if !w.ready(x0, z0) || !w.ready(x0 + SIDE + 1.0, z0 + SIDE + 1.0) { continue }
+        m.plant(w, tx, tz, s, if jump { -9.0 } else { m.clock })
+        most -= 1
+        if most == 0 { return }
+    }
+}
+
+/// The scramble that every place's numbers come from.
+@overflow(wrap)
+pub fn scramble(x: i32, z: i32) -> u32 {
+    let h = (z.cast_unsigned() * 73856093) ^ (x.cast_unsigned() * 19349663)
+    h = h ^ (h >> 13)
+    h = h * 0x5bd1e995
+    h ^ (h >> 15)
+}
+
+@overflow(wrap)
+priv fn mix(tx: i32, tz: i32) -> i32 { let s = (tx * 7919).cast_unsigned() ^ (tz * 104729).cast_unsigned()
+    (s ^ (s >> 7)).cast_signed() }
+
+priv fn Meadow.plant(mut m: Meadow, w: world.World, tx: i32, tz: i32, s: u64, born: f32) {
+    m.key[s] = id(tx, tz)
+    m.planted += 1
+    let o = s * CAP.to_u64() * 6
+    let n: u64 = 0
+    let e = s * (STEPS + 1).to_u64()
+    let step: i32 = 0
+    let sh = mix(tx, tz)
+    let sx = rem(sh, CELLS)
+    let sz = rem(sh / CELLS, CELLS)
+    let flip = (sh.cast_unsigned() & 64) != 0
+    let l: f32 = 1000000000.0
+    let hi: f32 = -1000000000.0
+    let c1 = SIDE / CELLS.to_f32()
+    for k in 0..m.top {
+        while step < STEPS && k >= (step + 1) * m.top / STEPS { step += 1
+            m.up_to[e + step.to_u64()] = n.to_i32() }
+        let c = m.order[k.to_u64()]
+        let i = c % CELLS
+        let j = c / CELLS
+        if flip { let t = i
+            i = j
+            j = t }
+        i = (i + sx) % CELLS
+        j = (j + sz) % CELLS
+        let b = tx * CELLS + i
+        let q = tz * CELLS + j
+        let h = scramble(b, q)
+        if (h & 15) > 13 { continue }
+        let x = (b.to_f32() + ((h >> 4) & 255).to_f32() / 255.0) * c1
+        let z = (q.to_f32() + ((h >> 12) & 255).to_f32() / 255.0) * c1
+        if world.at(w.tar, x, z) > 0.02 || world.at(w.ice, x, z) > 0.1 || world.at(w.packed, x, z) > 0.2 || world.at(w.rock, x, z) > 0.4 || world.at(w.sand, x, z) > 0.35 { continue }
+        let snow = world.at(w.snow, x, z) * 0.75
+        let mud = world.at(w.mud, x, z)
+        let r = ((h >> 20) & 255).to_f32() / 255.0
+        let dn = m.grain[(((z * 2.0).to_i32().cast_unsigned() & 511) * 512 + ((x * 2.0).to_i32().cast_unsigned() & 511)).to_u64()]
+        let wood = w.land.plane(land.P_DENS, x, z)
+        let gg = world.at(w.grass, x, z)
+        let wt = world.at(w.thaw, x, z)
+        if dn < 0.05 + (if mud > 0.3 { -0.2 } else { snow * 0.8 }) - gg * 0.75 - wt * 0.5 - wood * 0.25 { continue }
+        let y = w.base(x, z)
+        if y < w.land.water_at(x, z) - 0.25 { continue }
+        let pat = vn(x, z, 11.0, 31)
+        let pat2 = vn(x, z, 5.0, 32)
+        let t = if snow > 0.025 { SNOWY } else if wt > 0.35 { if pat2 > 0.3 { DRY } else { SEDGE } } else if wood > 0.30 { if pat > 0.1 { FERN } else if pat < -0.4 { HEATHER } else { DRY } } else if y > 85.0 { if pat > -0.1 { HEATHER } else { DRY } } else if gg > 0.3 { if pat > 0.45 { FLOWERS } else if pat > -0.35 { MEADOW } else { DRY } } else if pat > 0.3 { HEATHER } else { DRY }
+        let size = 0.5 + r * 0.7
+        if t == MEADOW || t == SEDGE { size *= 1.25 } else if t == FERN { size *= 1.1 } else if t == HEATHER { size *= 0.85 }
+        let p = o + n * 6
+        n += 1
+        m.a[p] = x
+        m.a[p + 1] = y
+        m.a[p + 2] = z
+        m.a[p + 3] = size
+        m.a[p + 4] = (t + 32 * ((h >> 5) & 63).to_i32()).to_f32() + 0.04 + 0.95 * (k.to_f32() + r) / m.top.to_f32()
+        m.a[p + 5] = born
+        l = std.f32.min(l, y)
+        hi = std.f32.max(hi, y)
+    }
+    while step < STEPS { step += 1
+        m.up_to[e + step.to_u64()] = n.to_i32() }
+    m.up_to[e] = 0
+    m.lo[s] = l
+    m.hi[s] = hi
+}
+
+/// The plants this view needs, packed for one buffer.
+pub fn Meadow.gather(mut m: Meadow, planes: [f32; 24], x: f32, z: f32) {
+    let cx = std.f32.floor(x / SIDE).to_i32()
+    let cz = std.f32.floor(z / SIDE).to_i32()
+    let n: u64 = 0
+    m.near = 0
+    let row = (STEPS + 1).to_u64()
+    for i in 0..m.ring.len() {
+        let p = m.ring[i]
+        let tx = cx + p[0]
+        let tz = cz + p[1]
+        let s = m.slot(tx, tz)
+        if m.key[s] != id(tx, tz) || m.up_to[s * row + STEPS.to_u64()] == 0 { continue }
+        let x0 = tx.to_f32() * SIDE
+        let z0 = tz.to_f32() * SIDE
+        let dx = std.f32.max(0.0, std.f32.max(x0 - x, x - x0 - SIDE))
+        let dz = std.f32.max(0.0, std.f32.max(z0 - z, z - z0 - SIDE))
+        let d = std.f32.sqrt(dx * dx + dz * dz)
+        if d >= m.reach { continue }
+        if !m4.sees(planes, [x0 - 1.0, m.lo[s] - 0.3, z0 - 1.0], [x0 + SIDE + 1.0, m.hi[s] + 1.2, z0 + SIDE + 1.0]) { continue }
+        let t = (m.thick(d) - 0.04) / 0.95
+        if t <= 0.0 { continue }
+        let st = std.num.min(STEPS, (t * STEPS.to_f32()).to_i32_sat().saturating_add(1)).to_u64()
+        let c = std.num.min(MAX - n, m.up_to[s * row + st].to_u64())
+        std.buf.copy_from_slice(mut m.out.items, n * 6, m.a, s * CAP.to_u64() * 6, c * 6)
+        n += c
+        if d < THREE { m.near = n }
+        if n >= MAX { break }
+    }
+    m.all = n
+}
+
+test "the cells of a square are all used, each once" {
+    let o = cells()
+    let seen: Vec<bool> = Vec.filled(CAP.to_u64(), false)
+    for c in o { assert !seen[c.to_u64()]
+        seen[c.to_u64()] = true }
+    assert o.len() == CAP.to_u64()
+}

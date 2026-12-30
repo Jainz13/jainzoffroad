@@ -37,6 +37,7 @@ pub extern service Gl {
     fn buffer_data_u32(target: u32, size: i64, @ptr data: [u32], usage: u32) = "glBufferData"
     fn buffer_data_u16(target: u32, size: i64, @ptr data: [u16], usage: u32) = "glBufferData"
     fn buffer_sub_data(target: u32, off: i64, size: i64, @ptr data: [u8]) = "glBufferSubData"
+    fn buffer_sub_data_six(target: u32, off: i64, size: i64, @ptr data: [[f32; 6]]) = "glBufferSubData"
     fn buffer_sub_data_f32(target: u32, off: i64, size: i64, @ptr data: [f32]) = "glBufferSubData"
     fn enable_vertex_attrib_array(i: u32) = "glEnableVertexAttribArray"
     fn vertex_attrib_pointer(i: u32, n: i32, kind: u32, norm: bool, stride: i32, off: u64) = "glVertexAttribPointer"
