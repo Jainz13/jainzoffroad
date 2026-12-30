@@ -1,0 +1,564 @@
+/// Plans and drives whole ways and jobs without a picture, as test/AutoTest.java and test/JobTest.java do, for comparing the two. A program of its own, see check/drives.sh:
+/// WORLD.BIN ROCKS.BIN plan | auto [HOME,OFFER,CAR ...] | heavy MISSIONS WAY | job HOME,DONE,OFFER,CAR ...
+namespace drives
+
+struct Test {
+    w: world.World, j: jobs.Jobs, s: sim.Sim, pl: places.Places, a: auto.Auto, out: str = "", talk: bool = false
+    t: f32 = 0.0, g: [f32; 2] = [0.0; 2], r: [f32; 2] = [99.0, 0.0]
+    slow: f32 = 0.0, toil: f32 = 0.0, backing: f32 = 0.0, back_steer: f32 = 0.0, tried: f32 = 0.0, pull: f32 = 0.0, side: f32 = 1.0, hand: f32 = 0.0, tap_at: f32 = -9.0, round: f32 = 0.0, last_yaw: f32 = 0.0, ahead: f32 = 0.0
+    worst: f32 = 1.0, lean: f32 = 1.0, rolled: f32 = 0.0, best_left: f32 = 1.0e9, best_t: f32 = 0.0, gave_up: bool = false, was: bool = false, limit: bool = false
+    winches: i32 = 0, falls: i32 = 0, hands: i32 = 0
+    /// a car on the rope
+    worm: i32 = 0, pay_out: bool = false, since: f32 = 0.0, own: f32 = 0.0
+}
+const F: f32 = 0.016666668
+fn mn(a: f32, b: f32) -> f32 { if a < b { a } else { b } }
+fn mx(a: f32, b: f32) -> f32 { if a > b { a } else { b } }
+fn ab(a: f32) -> f32 { std.f32.abs(a) }
+fn sgn(a: f32) -> f32 { if a > 0.0 { 1.0 } else if a < 0.0 { -1.0 } else { 0.0 } }
+fn Test.land(mut q: Test) { let p = q.s.cars[0].p
+    q.w.centre(p[0], p[2], true)
+    q.w.changed.clear() }
+fn Test.steps(mut q: Test, n: u64) { for _ in 0..n { q.s.step(mut q.w) } }
+fn Test.off(mut q: Test, x: f32, z: f32) -> f32 {
+    q.r[0] = 99.0
+    if q.w.land.road(x, z) is .Some(n) { q.r = [n.d, n.kind.to_f32()] }
+    q.r[0]
+}
+/// a fresh car, nothing else about
+fn Test.fresh(mut q: Test, car: u64) {
+    q.j.drop(mut q.s)
+    q.w.wipe()
+    q.s.cars.clear()
+    let all = spec.all()
+    q.j.player(mut q.s, veh.Vehicle.new(spec.fit(all[car].id, [0; 7])))
+}
+
+// ------------------------------------------------------------------ AutoTest
+fn Test.to(mut q: Test, x: f32, z: f32, yaw: f32) {
+    q.w.centre(x, z, true)
+    let _ = q.pl.near(mut q.w, x, z)
+    q.s.cars[0].place(mut q.w, x, z, yaw)
+    q.s.cars[0].drive = 1
+    q.s.cars[0].lockers = false
+    q.steps(120)
+}
+fn Test.frame(mut q: Test) {
+    if (q.t * 60.0).to_i32() % 8 == 0 { q.land() }
+    let p = q.s.cars[0].p
+    let _ = q.pl.near(mut q.w, p[0], p[2])
+    q.s.cars[0].throttle = 0.0
+    q.s.cars[0].brake = 0.0
+    q.s.cars[0].handbrake = false
+    let _ = q.a.update(mut q.w, mut q.s, q.j.route, false, 0.0, 0.0, 0.0, false, F)
+    if q.a.say.len() > 0 { q.out.push("   ${shop.one(q.t)}s ${q.a.say}\n")
+        q.a.say = "" }
+    q.steps(4)
+    q.j.update(mut q.w, mut q.s, F)
+    q.j.say = ""
+    q.t += F
+}
+fn Test.auto(mut q: Test, home: u64, offer: u64, car: u64) {
+    q.fresh(car)
+    q.j.done = 0
+    let b = q.j.bays[home]
+    q.to(b[0], b[1], b[2])
+    q.j.list(q.w.land, q.w.land.sites[home].x, q.w.land.sites[home].z)
+    q.j.take_offer(mut q.s, q.w.land, offer)
+    q.j.say = ""
+    q.a.off(mut q.s)
+    let f = q.j.job.from.to_u64()
+    q.out.push("== ${q.j.job.title}, ${q.j.job.text}\n")
+    if f != home { let c = q.j.bays[f]
+        q.to(c[0], c[1], c[2]) }
+    q.j.act(q.w, mut q.s)
+    if q.j.stage != 1 { q.s.cars[0].v[0] = 0.0
+        q.s.cars[0].v[2] = 0.0
+        q.j.act(q.w, mut q.s) }
+    q.t = 0.0
+    q.a.tap_auto(mut q.w, mut q.s, q.j.route, false, 0.0)
+    let m: f32 = 0.0
+    let top: f32 = 0.0
+    let up: f32 = 1.0
+    let hit: f32 = 0.0
+    let back = 0i32
+    let was = false
+    let x = q.s.cars[0].p[0]
+    let z = q.s.cars[0].p[2]
+    while q.a.on() && q.t < 900.0 {
+        q.frame()
+        let p = q.s.cars[0].p
+        m += land.hyp(p[0] - x, p[2] - z)
+        x = p[0]
+        z = p[2]
+        top = mx(top, q.s.cars[0].speed() * 3.6)
+        up = mn(up, q.s.cars[0].m[4])
+        hit = mx(hit, q.s.cars[0].hit)
+        let b = q.s.cars[0].gear_mode < 0
+        if b && !was { back += 1 }
+        was = b
+    }
+    let d = land.hyp(q.j.route.tx - x, q.j.route.tz - z)
+    let v = q.s.cars[0].speed()
+    let t = q.t
+    for _ in 0..30 { q.frame() }
+    q.out.push("RESULT auto $home,$offer,$car ${if d < 17.0 { "OK" } else { "FAIL" }} time $t metres $m top $top off $d speed $v up $up hit $hit damage ${q.s.cars[0].damage} backed $back button ${jobs.button(q.j.action(q.w.land, q.s))}\n")
+}
+
+// ------------------------------------------------------------------ JobTest
+fn Test.stop(mut q: Test) { q.s.cars[0].throttle = 0.0
+    q.s.cars[0].brake = 1.0 }
+fn Test.put(mut q: Test, x: f32, z: f32, yaw: f32) {
+    q.w.centre(x, z, true)
+    let _ = q.pl.near(mut q.w, x, z)
+    q.s.cars[0].place(mut q.w, x, z, yaw)
+    q.stop()
+}
+/// anything on its side for a few seconds has rolled over
+fn Test.watch(mut q: Test) {
+    let u = q.s.cars[0].m[4]
+    if q.j.trailer >= 0 && q.s.cars[0].trailer == q.j.trailer { u = mn(u, q.s.cars[q.j.trailer.to_u64()].m[4]) }
+    q.lean = mn(q.lean, u)
+    q.rolled = if u < 0.35 { q.rolled + F } else { 0.0 }
+    if q.j.route.on {
+        if q.j.left < q.best_left - 4.0 || q.j.left > q.best_left + 400.0 { q.best_left = q.j.left
+            q.best_t = q.t }
+        if q.t - q.best_t > 150.0 { q.gave_up = true }
+    }
+}
+/// what the driver does: 0 nothing, 1 load on board, 2 trailer by hand, 3 trailer with auto drive, 4 pulls a stuck one, 5 tows
+fn Test.run(mut q: Test, sec: f32, how: i32) {
+    let t: f32 = 0.0
+    while t < sec {
+        q.t = t
+        if (t * 60.0).to_i32() % 10 == 0 { q.land() }
+        let p = q.s.cars[0].p
+        let _ = q.pl.near(mut q.w, p[0], p[2])
+        match how { 1 => q.carry(), 2 => q.haul(), 3 => q.haul_auto(), 4 => q.rescue(), 5 => q.tow(), _ => {} }
+        q.steps(4)
+        q.j.update(mut q.w, mut q.s, F)
+        if q.j.say.len() > 0 { if q.talk { q.out.push("    ${shop.one(t)}s ${q.j.say}\n") }
+            q.j.say = "" }
+        q.watch()
+        if q.j.paid || q.rolled > 4.0 || q.gave_up { return }
+        t += F
+    }
+}
+fn Test.to_goal(q: Test) -> f32 { let g = q.j.job.to.to_u64()
+    if !q.j.has { return 1.0e6 }
+    land.hyp(q.s.cars[0].p[0] - q.w.land.sites[g].x, q.s.cars[0].p[2] - q.w.land.sites[g].z) }
+fn Test.press(mut q: Test) { if q.j.action(q.w.land, q.s) != jobs.NOTHING { q.j.act(q.w, mut q.s) } }
+fn Test.carry(mut q: Test) { if q.to_goal() < 15.0 { q.stop()
+        q.press() } else { q.follow(45.0) } }
+fn Test.haul(mut q: Test) { if q.to_goal() < 16.0 { q.stop()
+        q.press() } else { let k = q.cruise()
+        q.follow(if q.j.job.kind == jobs.LOST && q.t < 25.0 { 12.0 } else { k }) } }
+fn Test.tow(mut q: Test) { if q.to_goal() < 9.0 { q.stop() } else { q.follow(28.0) } }
+/// what people drive with a trailer: brisk on tar, careful on gravel, slow on trails
+fn Test.cruise(mut q: Test) -> f32 {
+    let p = q.s.cars[0].p
+    if q.limit {
+        q.worst = mn(q.worst, q.j.big.straps)
+        if q.j.big.fallen && !q.was { q.falls += 1 }
+        q.was = q.j.big.fallen
+        if q.s.cars[0].m[7] < -0.07 { return 16.0 }
+        return if q.off(p[0], p[2]) > 4.0 || q.r[1] > 1.0 { 16.0 } else if q.r[1] > 0.0 { 26.0 } else { 40.0 }
+    }
+    if q.off(p[0], p[2]) > 4.0 || q.r[1] > 1.0 { 22.0 } else if q.r[1] > 0.0 { 32.0 } else { 45.0 }
+}
+fn Test.haul_auto(mut q: Test) {
+    if q.to_goal() < 16.0 { q.stop()
+        q.press()
+        return }
+    let kmh = q.cruise()
+    let act = q.j.action(q.w.land, q.s)
+    if q.j.big.straps < 0.45 || q.j.big.fallen || q.s.cars[0].trailer < 0 && act != jobs.NOTHING {
+        if q.a.auto { q.a.off(mut q.s) }
+        q.stop()
+        if act != jobs.NOTHING && act != jobs.DROP { q.out.push("     ${(q.t + 0.5).to_i32()} button ${jobs.button(act)}\n")
+            q.j.act(q.w, mut q.s) }
+    } else if q.hand > 0.0 {
+        q.hand -= F
+        if q.hand > 12.0 {
+            let e = if q.j.trailer >= 0 && q.s.cars[0].trailer >= 0 { mx(-0.6, mn(0.6, -jobs.ang(q.s.cars[0].yaw() - q.s.cars[q.j.trailer.to_u64()].yaw()) * 1.2)) } else { 0.0 }
+            q.s.cars[0].winch_cmd = 0
+            q.s.cars[0].gear_mode = -1
+            q.s.cars[0].drive = 2
+            q.s.cars[0].lockers = true
+            q.s.cars[0].brake = 0.0
+            q.s.cars[0].throttle = if q.s.cars[0].speed() < -1.5 { 0.1 } else { 0.6 }
+            q.s.cars[0].steer_in = e
+        } else { q.s.cars[0].gear_mode = 1
+            q.follow(mn(kmh, 14.0)) }
+        if q.hand <= 0.0 { if q.s.cars[0].winch_on { q.s.cars[0].unhook() }
+            q.s.cars[0].winch_cmd = 0
+            q.s.cars[0].lockers = false }
+    } else {
+        if !q.a.auto && q.t - q.tap_at > 2.0 { q.tap_at = q.t
+            q.s.cars[0].gear_mode = 1
+            q.a.tap_auto(mut q.w, mut q.s, q.j.route, false, 0.0) }
+        let _ = q.a.update(mut q.w, mut q.s, q.j.route, false, 0.0, 0.0, 0.0, false, F)
+        if q.a.say.len() > 0 {
+            if q.a.say.starts_with("Stuck") { q.hand = 14.0
+                q.side = -q.side
+                q.hands += 1
+                q.slow = 0.0
+                q.toil = 0.0
+                q.backing = 0.0
+                q.tried = 9.0 }
+            q.a.say = ""
+        }
+        if q.s.cars[0].m[7] > 0.10 && q.s.cars[0].drive != 2 { q.s.cars[0].drive = 2 }
+    }
+}
+/// what a player does when nothing else helps: rope to a tree, pull, let go. True while busy with that
+fn Test.winching(mut q: Test) -> bool {
+    if q.s.cars[0].roped >= 0 {     // stuck with a car on the rope: drive on while letting rope out, then brake and pull it up
+        if q.worm == 0 && q.slow > 4.0 { q.worm = 1
+            q.pull = 0.0
+            q.winches += 1 }
+        if q.worm == 0 { return false }
+        q.pull += F
+        if q.worm == 1 { q.s.cars[0].winch_cmd = -1
+            q.slow = mn(q.slow, 2.0)
+            if q.s.cars[0].rope_now > 13.0 || q.pull > 12.0 { q.worm = 2
+                q.pull = 0.0 }
+            return false }
+        q.s.cars[0].winch_cmd = 1
+        q.stop()
+        if q.s.cars[0].rope_now < 5.0 || q.pull > 30.0 { q.worm = 0
+            q.slow = 0.0
+            q.s.cars[0].winch_cmd = 0
+            q.s.cars[0].brake = 0.0 }
+        return true
+    }
+    let p = q.s.cars[0].p
+    if q.s.cars[0].winch_on {
+        q.pull += F
+        q.s.cars[0].gear_mode = 1
+        q.s.cars[0].brake = 0.0
+        q.s.cars[0].winch_cmd = 1
+        q.s.cars[0].throttle = 0.45
+        let g = q.j.route.guide(p[0], p[2], 9.0)
+        q.g = [g[0], g[1]]
+        q.s.cars[0].steer_in = mx(-1.0, mn(1.0, 2.0 * jobs.ang(land.atan2f(g[0] - p[0], g[1] - p[2]) - q.s.cars[0].yaw())))
+        if q.s.cars[0].rope_now < 3.2 || q.pull > 50.0 || q.pull > 3.0 && q.s.cars[0].speed() > 1.3 { q.s.cars[0].unhook()
+            q.s.cars[0].winch_cmd = 0
+            q.slow = 0.0 }
+        return q.s.cars[0].winch_on
+    }
+    if q.slow > 7.0 && q.s.cars[0].hook(q.w, false) {
+        if q.s.cars[0].rope_now < 4.0 { q.s.cars[0].unhook()
+            return false }
+        q.pull = 0.0
+        q.winches += 1
+        return true
+    }
+    false
+}
+/// drives to where the arrow points
+fn Test.follow(mut q: Test, kmh: f32) {
+    if q.s.cars[0].speed() > -0.4 && q.winching() { return }
+    let v = q.s.cars[0].speed()
+    let p = q.s.cars[0].p
+    let yaw = q.s.cars[0].yaw()
+    q.slow = if v < 0.8 { q.slow + F } else { mx(-3.0, q.slow - 1.0 / 90.0) }
+    q.toil = if q.s.cars[0].throttle > 0.9 && v < 3.2 { q.toil + F } else { mx(0.0, q.toil - 1.0 / 240.0) }
+    if q.slow > 1.5 || q.toil > 0.8 { q.s.cars[0].drive = 2
+        q.s.cars[0].lockers = true } else if q.slow < -2.0 && q.toil <= 0.0 && q.s.cars[0].drive == 2 { q.s.cars[0].drive = 1
+        q.s.cars[0].lockers = false }
+    if !q.j.route.on { return }
+    if q.backing > 0.0 {
+        q.backing -= F
+        q.s.cars[0].gear_mode = -1
+        q.s.cars[0].throttle = 0.55
+        q.s.cars[0].brake = 0.0
+        q.s.cars[0].steer_in = q.back_steer
+        if q.backing <= 0.0 { q.slow = 0.0
+            q.tried = 20.0 }
+        return
+    }
+    q.tried -= F
+    if q.slow > 3.5 && q.slow < 3.6 && q.tried <= 0.0 && q.s.cars[0].roped < 0 && q.s.cars[0].sink[0] + q.s.cars[0].sink[1] < 0.3 { q.backing = 3.0
+        q.back_steer = -q.s.cars[0].steer_in * 0.6
+        return }
+    // look well ahead for the bend to come and take it slowly, steer after a point close by
+    let sp = mx(0.0, v)
+    if q.limit {
+        q.round += jobs.ang(yaw - q.last_yaw)
+        q.last_yaw = yaw
+        q.round *= 1.0 - 1.0 / 1500.0
+        if ab(q.round) > 5.2 { q.round = 0.0
+            q.ahead = 7.0 }
+        q.ahead -= F
+    }
+    let a = q.j.route.guide(p[0], p[2], 12.0 + sp * 2.2)
+    let far = jobs.ang(land.atan2f(a[0] - p[0], a[1] - p[2]) - yaw)
+    let tight = ab(far) > 0.6 && q.j.trailer >= 0
+    let g = q.j.route.guide(p[0], p[2], if q.limit && q.ahead > 0.0 { 24.0 } else if tight { 3.2 + sp * 0.6 } else { 6.0 + sp * 0.75 })
+    if tight && ab(far) < 2.4 {
+        let hy = land.atan2f(g[0] - p[0], g[1] - p[2])
+        let sd = -sgn(far) * (if q.limit { 2.6 } else { 1.6 })
+        g[0] += land.cosf(hy) * sd
+        g[1] -= land.sinf(hy) * sd
+    }
+    q.g = [g[0], g[1]]
+    let e = jobs.ang(land.atan2f(g[0] - p[0], g[1] - p[2]) - yaw)
+    let bend = mx(ab(far), ab(e))
+    if ab(e) > 0.8 && ab(far) < ab(e) { e = far }
+    q.s.cars[0].gear_mode = 1
+    q.s.cars[0].steer_in = mx(-1.0, mn(1.0, e * 2.0))
+    let k = if bend > 0.6 { mn(kmh, 10.0) } else if bend > 0.35 { mn(kmh, 15.0) } else if bend > 0.18 { mn(kmh, 26.0) } else { kmh }
+    q.s.cars[0].throttle = if v * 3.6 > k * 1.1 { 0.0 } else { mx(0.0, mn(1.0, (k / 3.6 - v) * 0.5 + 0.3)) }
+    q.s.cars[0].brake = if v * 3.6 > k * 1.2 { 0.5 } else { 0.0 }
+}
+/// a stuck car: hold it on the rope and winch, then drive on while the rope runs out
+fn Test.rescue(mut q: Test) {
+    let T = q.t
+    q.s.cars[0].steer_in = 0.0
+    if q.own > 0.0 {
+        q.own -= F
+        q.s.cars[0].brake = 0.0
+        q.s.cars[0].throttle = 0.4
+        q.s.cars[0].winch_cmd = 1
+        if q.j.rope_gap(q.s) > 12.0 || q.own <= 0.0 { q.own = 0.0
+            q.s.cars[0].unhook()
+            q.pay_out = false }
+        return
+    }
+    if q.s.cars[0].roped < 0 { q.stop()
+        q.press()
+        return }
+    if q.pay_out && T - q.since > 7.0 && q.s.cars[0].rope_now < 7.0 && q.s.cars[0].speed() < 0.3 {
+        q.s.cars[0].unhook()
+        if q.s.cars[0].hook(q.w, false) { q.own = 25.0
+            q.winches += 1
+            return }
+        q.s.hook(0, q.j.other.to_u64())
+    }
+    if q.s.cars[0].rope_now < 5.2 && !q.pay_out { q.pay_out = true
+        q.since = T }
+    if q.pay_out && T - q.since > (if T > 45.0 { 14.0 } else { 9.0 }) { q.pay_out = false }
+    if !q.pay_out { q.stop()
+        q.s.cars[0].winch_cmd = 1 }
+    else { q.s.cars[0].winch_cmd = if q.s.cars[0].rope_l < 14.0 { -1 } else { 0 }
+        q.s.cars[0].brake = 0.0
+        q.s.cars[0].throttle = if T - q.since < 8.0 { if T > 45.0 { 0.95 } else { 0.6 } } else { 0.0 } }
+}
+/// one job from beginning to end; false when it could not begin
+fn Test.go(mut q: Test, move o: jobs.Job, with_auto: bool) -> bool {
+    q.j.paid = false
+    q.winches = 0
+    q.toil = 0.0
+    q.worm = 0
+    q.best_left = 1.0e9
+    q.best_t = 0.0
+    q.gave_up = false
+    q.lean = 1.0
+    q.rolled = 0.0
+    q.slow = 0.0
+    q.pull = 0.0
+    q.backing = 0.0
+    q.tried = 0.0
+    q.j.take(mut q.s, q.w.land, move o)
+    let kind = q.j.job.kind
+    let dist = q.j.job.dist
+    let most = (if q.limit { 500.0 } else { 150.0 }) + dist / (if q.limit { 2.2 } else { 3.6 })
+    if kind == jobs.GOODS && !q.j.job.trailer {
+        let b = q.j.bays[q.j.job.from.to_u64()]
+        q.put(b[0], b[1], b[2])
+        q.s.cars[0].drive = 1
+        q.run(1.0, 0)
+        q.j.act(q.w, mut q.s)
+        q.run(most, 1)
+        return true
+    }
+    if kind == jobs.GOODS || kind == jobs.LOST {
+        let b = if kind == jobs.GOODS { q.j.bays[q.j.job.from.to_u64()] } else { [q.j.job.x, q.j.job.z, 0.0] }
+        q.put(b[0] + 40.0, b[1], 0.0)
+        q.run(1.2, 0)
+        if q.j.trailer < 0 { return false }
+        let t = q.j.trailer.to_u64()
+        let p = q.s.cars[t].point(0.0, 0.0, q.s.cars[t].tongue_z() + 1.2 - q.s.cars[0].s.z_back)
+        let yaw = q.s.cars[t].yaw() + 0.15
+        q.s.cars[0].place(mut q.w, p[0], p[2], yaw)
+        q.s.cars[0].drive = 2
+        q.run(0.5, 0)
+        q.j.act(q.w, mut q.s)
+        q.a.off(mut q.s)
+        q.run(most, if with_auto { 3 } else { 2 })
+        return true
+    }
+    let r = q.j.job.road.to_u64()
+    let n = q.w.land.roads[r].len() / 3
+    let k = std.num.min(n - 2, q.j.job.pt.to_u64())
+    let at = [q.w.land.roads[r][k * 3], q.w.land.roads[r][k * 3 + 1], land.atan2f(q.w.land.roads[r][k * 3 + 3] - q.w.land.roads[r][k * 3], q.w.land.roads[r][k * 3 + 4] - q.w.land.roads[r][k * 3 + 1])]
+    q.put(at[0], at[1], at[2])
+    q.run(0.05, 0)
+    if q.j.other < 0 { return false }
+    let c = q.j.other.to_u64()
+    let p = q.s.cars[c].p
+    let b: u64 = 0
+    let bd: f32 = 1.0e9
+    for i in 0..n - 1 { let d = land.hyp(q.w.land.roads[r][i * 3] - p[0], q.w.land.roads[r][i * 3 + 1] - p[2])
+        if d < bd { bd = d
+            b = i } }
+    let h = std.num.min(n - 2, b + 1)
+    if kind == jobs.TOW { let g = q.s.cars[c].point(0.0, 0.0, 9.5)
+        let y = q.s.cars[c].yaw()
+        q.s.cars[0].place(mut q.w, g[0], g[2], y) }
+    else { let x = q.w.land.roads[r][h * 3]
+        let z = q.w.land.roads[r][h * 3 + 1]
+        q.s.cars[0].place(mut q.w, x, z, land.atan2f(q.w.land.roads[r][h * 3 + 3] - x, q.w.land.roads[r][h * 3 + 4] - z)) }
+    q.s.cars[0].drive = 2
+    q.s.cars[0].lockers = true
+    q.run(1.0, 0)
+    q.j.act(q.w, mut q.s)
+    if q.s.cars[0].roped < 0 { return false }
+    q.pay_out = false
+    q.own = 0.0
+    if kind == jobs.RESCUE { q.run(180.0, 4) } else { q.run(most, 5) }
+    true
+}
+fn Test.told(mut q: Test, what: str, began: bool, dist: f32) {
+    let r = if !began { "NOT BEGUN" } else if q.j.paid { "done" } else if q.rolled > 4.0 { "ROLLED" } else { "NOT DONE" }
+    let v = q.s.cars[0].speed()
+    q.out.push("RESULT $what $r time ${q.t} dist $dist up ${q.lean} winches ${q.winches} falls ${q.falls} hands ${q.hands} straps ${q.worst} care ${q.j.care} damage ${q.s.cars[0].damage} x ${q.s.cars[0].p[0]} z ${q.s.cars[0].p[2]} left ${q.j.left} speed $v cash ${q.j.cash}\n")
+}
+fn Test.heavy(mut q: Test, i: u64, hard: bool) {
+    q.fresh(if missions.CAR[i].starts_with("Omoni") { 5 } else { 8 })
+    let o = missions.make(mut q.j, q.w.land, i, hard)
+    q.j.done = 0
+    q.j.cash = 0
+    q.round = 0.0
+    q.ahead = 0.0
+    q.tap_at = -9.0
+    q.hand = 0.0
+    q.hands = 0
+    q.worst = 1.0
+    q.falls = 0
+    q.was = false
+    let b = q.j.bays[o.from.to_u64()]
+    q.put(b[0], b[1], b[2])
+    q.limit = true
+    let d = o.dist
+    let ok = q.go(move o, true)
+    q.limit = false
+    q.told("heavy $i ${if hard { "1" } else { "0" }}", ok, d)
+}
+fn Test.one(mut q: Test, home: u64, done: i32, offer: u64, car: u64) {
+    q.fresh(car)
+    let b = q.j.bays[home]
+    q.put(b[0], b[1], b[2])
+    q.j.done = done
+    q.j.cash = 0
+    q.j.list(q.w.land, q.w.land.sites[home].x, q.w.land.sites[home].z)
+    if offer >= q.j.offers.len() { return }
+    q.worst = 1.0
+    q.falls = 0
+    q.hands = 0
+    let o = q.j.offers[offer].copy_of()
+    let d = o.dist
+    q.out.push("${o.title}\n")
+    let ok = q.go(move o, false)
+    q.told("job $home,$done,$offer,$car", ok, d)
+}
+
+// ------------------------------------------------------------------ plans, offers and numbers
+fn Test.plan(mut q: Test) {
+    let n = q.w.land.sites.len()
+    q.out.push("joined ${q.j.route.joined()}\n")
+    for a in 0..n { let s = q.w.land.sites[a].x
+        let t = q.w.land.sites[a].z
+        q.j.route.heavy = a % 2 == 1
+        q.j.route.target(s, t)
+        for b in 0..n { if b % 7 == a % 7 {
+            let p = q.j.route.path(q.w.land.sites[b].x + 30.0, q.w.land.sites[b].z)
+            let x: f64 = 0.0
+            let k: u64 = 0
+            while k < p.len() { x += p[k].to_f64() * ((k % 5) + 1).to_f64()
+                k += 1 }
+            let g = q.j.route.guide(q.w.land.sites[b].x + 30.0, q.w.land.sites[b].z, 38.0)
+            q.out.push("path $a $b ${p.len()} $x ${g[0]} ${g[1]} ${g[2]}\n")
+        } }
+    }
+    q.j.route.heavy = false
+    for a in 0..n { for d in 0i32..3i32 {
+        q.j.done = d
+        q.j.list(q.w.land, q.w.land.sites[a].x, q.w.land.sites[a].z)
+        for o in q.j.offers { q.out.push("offer $a $d ${o.kind} ${o.title} | ${o.text} | ${o.pay} ${o.dist} ${o.road} ${o.pt} ${o.from} ${o.to} ${o.mass} ${o.load}\n") }
+    } }
+    for i in 0..missions.COUNT { q.out.push("mission $i ${missions.way(mut q.j, q.w.land, i, false)} ${missions.way(mut q.j, q.w.land, i, true)} ${missions.two(mut q.j, q.w.land, i)} ${missions.pay(i, false)} ${missions.pay(i, true)}\n") }
+    let sp = spawns.Spawns.new(q.w.land)
+    for i in 0..n { q.out.push("may $i ${sp.may(q.w.land, i.to_i32(), 0)}\n") }
+    let p = shop.Shop.new()
+    q.j.free = true
+    for c in 0..p.base.len() { let _ = p.buy_car(c, mut q.j)
+        for u in 0..shop.N { for l in 0..3 {
+            q.out.push("part $c $u $l ${p.name(c, u)} | ${p.what(c, u)} | ${p.price(c, u)} ${p.full(c, u)} ${shop.number(p.fit(c), u)} | ${shop.number(p.next(c, u), u)} | ${p.fitted(c)} ${p.most(c)}\n")
+            let _ = p.buy(c, u, mut q.j) } } }
+}
+fn Test.time(mut q: Test) {
+    let n = q.w.land.sites.len()
+    for r in 0..8 {
+        let t = std.perf.now_ns()
+        for a in 0..n { q.j.route.target(q.w.land.sites[a].x, q.w.land.sites[a].z) }
+        let u = std.perf.now_ns()
+        let k: u64 = 0
+        for a in 0..n { k += q.j.route.path(q.w.land.sites[a].x, q.w.land.sites[a].z).len() }
+        let v = std.perf.now_ns()
+        let x: f32 = 0.0
+        for i in 0..100000 { let g = q.j.route.guide(q.w.land.sites[5].x + (i % 40).to_f32(), q.w.land.sites[5].z, 38.0)
+            x += g[2] }
+        let e = std.perf.now_ns()
+        q.out.push("TIME $r target_us ${(u - t).to_f64() / 1000.0 / n.to_f64()} path_us ${(v - u).to_f64() / 1000.0 / n.to_f64()} guide_ns ${(e - v).to_f64() / 100000.0} $k $x\n")
+    }
+    let r = 0u64
+    while r < 5 { let t = std.perf.now_ns()
+        let w2 = route.Route.new(q.w.land)
+        q.out.push("NEW ${(std.perf.now_ns() - t).to_f64() / 1000000.0} ms ${w2.on}\n")
+        r += 1 }
+    // the whole of auto drive's plan for a long way
+    q.fresh(0)
+    let a = q.w.land.sites[0]
+    q.to(a.x, a.z, 0.0)
+    for i in 0..6 { q.a.to.target(q.w.land.sites[13].x, q.w.land.sites[13].z)
+        q.a.off(mut q.s)
+        q.s.cars[0].v = [0.0; 3]
+        let t = std.perf.now_ns()
+        q.a.tap_auto(mut q.w, mut q.s, q.j.route, false, 0.0)
+        q.out.push("LINE $i ${(std.perf.now_ns() - t).to_f64() / 1000.0} us ${q.a.say}\n") }
+}
+fn nums(t: str) -> Vec<u64> { [std.num.parse_u64(p) ?? 0 for p in t.split(",")] }
+pub fn main() -> u8 {
+    provide { std.sys.Host } {
+        try {
+            let a = std.os.args()
+            if a.len() < 3 { std.sys.Stdio.eprintln("drives WORLD ROCKS plan|time|auto|heavy|job ...")
+                return 2 }
+            let l = land.Land.load(std.sys.Fs.read(a[0])?, std.sys.Fs.read(a[1])?)?
+            let w = world.World.new(move l)
+            w.drawn = false
+            let pl = places.Places.new(mut w)
+            let j = jobs.Jobs.new(w.land, pl)
+            let au = auto.Auto.new(j.route)
+            let q = Test { w, j, s: sim.Sim {}, pl, a: au }
+            if a[2] == "plan" { q.plan() }
+            else if a[2] == "time" { q.time() }
+            else if a[2] == "heavy" { for i in nums(a[3]) { q.heavy(i, a[4] == "1")
+                    std.sys.Stdio.write_out(q.out)?
+                    q.out = "" } }
+            else { for k in 3..a.len() { let n = nums(a[k])
+                    if a[2] == "auto" { q.auto(n[0], n[1], n[2]) } else { q.one(n[0], n[1].to_i32(), n[2], n[3]) }
+                    std.sys.Stdio.write_out(q.out)?
+                    q.out = "" } }
+            std.sys.Stdio.write_out(q.out)?
+        } catch {
+            sys.Stop { what } => { std.sys.Stdio.eprintln(what)
+                return 1 }
+            _ => { std.sys.Stdio.eprintln("failed")
+                return 1 }
+        }
+    }
+    0
+}
