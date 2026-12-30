@@ -305,14 +305,13 @@ pub fn Ground.fine_tex(g: Ground) -> u32 { g.fine }
 pub fn Ground.lug_tex(g: Ground) -> u32 { g.lug_tex }
 pub fn Ground.hgt_tex(g: Ground) -> (u32, u32, u32) { (g.hgt, g.hgt_far, g.wl) }
 
-/// Sends up to `most` pieces. Land that has no fine layer yet gets it here, at most `make` tiles in one go, so that no single picture takes long; the rest waits.
-pub fn Ground.flush_fine(mut g: Ground, mut w: world.World, most: i32, make: i32) needs { gl.Gl } {
+/// Sends up to `most` pieces. Land that has no fine layer yet gets it here with `wait`; otherwise another thread is asked for it and the piece stays on the list.
+pub fn Ground.flush_fine(mut g: Ground, mut w: world.World, most: i32, wait: bool) needs { gl.Gl } {
     if g.f_n == 0 { return }
     gl.Gl.active_texture(gl.TEXTURE0)
     gl.Gl.bind_texture(gl.TEXTURE_2D, g.fine)
     let h = FS / 2
     let left = most
-    let new = make
     for b in 0i32..1024 {
         if !g.f_dirty[b.to_u64()] { continue }
         if left <= 0 { break }
@@ -322,8 +321,8 @@ pub fn Ground.flush_fine(mut g: Ground, mut w: world.World, most: i32, make: i32
         let gz = g.fcz - h + wrap(tz - (g.fcz - h), FS)
         let have = false
         let inside = gx >= 0 && gz >= 0 && gx < land.TN * land.TS && gz < land.TN * land.TS
-        if inside && !w.has_tile(gx >> 7, gz >> 7) { if new <= 0 { continue }
-            new -= 1 }
+        if inside && !wait && !w.has_tile(gx >> 7, gz >> 7) { w.soon(gx >> 7, gz >> 7)
+            continue }
         left -= 1
         g.f_dirty[b.to_u64()] = false
         g.f_n -= 1

@@ -19,6 +19,11 @@ pub struct Soil {
 /// 16 x 16 m of the fine layer, TS x TS cells: bumps, how far pressed down (both in steps of land.Q), how churned.
 pub struct Tile { pub det: Vec<i16>, pub comp: Vec<i16>, pub churn: Vec<u8>, pub used: bool, pub stamp: i32 }
 
+/// A fine piece another thread shall make: its place in the island, which block of land it was asked over, the 1 m layer there (LAY planes, 17 x 17) and, once done, its bumps. The buffers go round.
+pub struct TileJob { pub k: i32, pub over: i32, pub soil: Vec<u8>, pub det: Vec<i16> }
+/// snow mud packed tar ice rock sand
+const LAY: u64 = 7
+
 /// Trees and rocks are found by 8 m squares, GC x GC of them, going round.
 pub const GC: i32 = 256
 const WM: i32 = 1023
@@ -49,6 +54,8 @@ pub struct World {
     pub rain_wet: f32
     /// Fine pieces: `tile_at` says where in `tiles` a place's piece is, -1 none; `tile_free` are places to use again.
     priv tile_at: Vec<i32>, priv tiles: Vec<Tile>, priv tile_free: Vec<i32>, priv clock: i32, priv seed: u32
+    /// Fine pieces to be made by another thread, places where one is on its way, and jobs to use again.
+    pub tile_jobs: Vec<TileJob>, priv t_asked: Vec<bool>, pub tile_spare: Vec<TileJob>, priv soil: Vec<u8>
 }
 
 fn bytes() -> Vec<u8> { Vec.filled(1048576, 0) }
@@ -57,7 +64,8 @@ pub fn World.new(move l: land.Land) -> World {
     World { land: l, side: beside, cx: -1000000.0, cz: -1000000.0, h: Vec.filled(1048576, 0.0), snow: bytes(), mud: bytes(), rock: bytes(), packed: bytes(), ice: bytes(), ao: bytes(), sun: bytes(), thaw: bytes(), sand: bytes(), grass: bytes(), tar: bytes(), have: Vec.filled(64, -1)
         trees: Vec.filled(1075200, 0.0), tree_n: Vec.filled(256, 0), t_have: Vec.filled(256, -1), t_lo: Vec.filled(256, 1.0e9), t_hi: Vec.filled(256, -1.0e9), rocks: Vec.filled(81920, 0.0), rock_n: Vec.filled(256, 0), rock_y: Vec.filled(16384, 0.0)
         tree_cell: Vec.filled(65536, []), rock_cell: Vec.filled(65536, []), solids: [], changed: [], fresh: [], scattered: [], drawn: true, no_side: false, rain_wet: 0.0
-        tile_at: Vec.filled(262144, -1), tiles: [], tile_free: [], clock: 0, seed: 7919 }
+        tile_at: Vec.filled(262144, -1), tiles: [], tile_free: [], clock: 0, seed: 7919
+        tile_jobs: [], t_asked: Vec.filled(262144, false), tile_spare: [], soil: Vec.filled(LAY * 289, 0) }
 }
 
 // ------------------------------------------------------------------ sliding along with the player
@@ -194,33 +202,72 @@ priv fn World.drop_tile(mut w: World, k: u64) {
     w.tile_free.push(w.tile_at[k])
     w.tile_at[k] = -1
 }
-@overflow(wrap) fn World.make_tile(w: World, tx: i32, tz: i32, mut det: Vec<i16>) {
+/// The 1 m layer under a fine piece, one metre more at the far sides.
+@overflow(wrap) fn World.under(w: World, tx: i32, tz: i32, mut o: Vec<u8>) {
+    let n: u64 = 0
+    let x0 = (tx * 16).to_u32() & 1023
+    for q in 0..LAY {
+        let p: [u8] = match q { 0 => w.snow, 1 => w.mud, 2 => w.packed, 3 => w.tar, 4 => w.ice, 5 => w.rock, _ => w.sand }
+        for z in 0u32..17 { let row = (((tz * 16).to_u32() + z & 1023) * 1024).to_u64()
+            for x in 0u32..17 { o[n] = p[row + (x0 + x & 1023).to_u64()]
+                n += 1 } }
+    }
+}
+/// The bumps of a fine piece, from the 1 m layer as `World.under` gives it. Any thread with the island can do it.
+@overflow(wrap) pub fn bumps(l: land.Land, soil: [u8], tx: i32, tz: i32, mut det: Vec<i16>) {
     let list: [u32; 64] = [0; 64]
-    let n = w.land.near_tile(tx, tz, mut list)
-    let noise: [f32] = w.land.det_noise
+    let n = l.near_tile(tx, tz, mut list)
+    let noise: [f32] = l.det_noise
     for z in 0..land.TS {
         let wz = tz.to_f32() * 16.0 + z.to_f32() / 8.0
         let gz = tz * land.TS + z
         for x in 0..land.TS {
             let wx = tx.to_f32() * 16.0 + x.to_f32() / 8.0
             let gx = tx * land.TS + x
-            let q = around(wx, wz)
-            let s = of(w.snow, q) * 0.75
-            let m = of(w.mud, q)
-            let p = land.mx(of(w.packed, q), of(w.tar, q) * 1.3)
-            let ic = of(w.ice, q)
-            let rk = of(w.rock, q)
-            let sa = of(w.sand, q)
+            let a0 = ((z >> 3) * 17 + (x >> 3)).to_u64()
+            let q = Four { a: a0, b: a0 + 1, c: a0 + 17, d: a0 + 18, fx: (x & 7).to_f32() / 8.0, fz: (z & 7).to_f32() / 8.0 }
+            let s = of(soil[0..289], q) * 0.75
+            let m = of(soil[289..578], q)
+            let p = land.mx(of(soil[578..867], q), of(soil[867..1156], q) * 1.3)
+            let ic = of(soil[1156..1445], q)
+            let rk = of(soil[1445..1734], q)
+            let sa = of(soil[1734..2023], q)
             let n1 = noise[((gz & 511) * 512 + (gx & 511)).to_u64()]
             let n2 = noise[((gz * 3 & 511) * 512 + (gx * 3 + 77 & 511)).to_u64()]
             let a = n1 * (0.022 + 0.07 * s + 0.02 * sa) * (1.0 - 0.75 * p) * (1.0 - ic) + n1 * 0.06 * m + n2 * 0.05 * rk + ic * (land.mx(0.0, n1) * s * 0.12)
             if n > 0 {
-                let e = w.land.worn(list[0..n], wx, wz, rk)
+                let e = l.worn(list[0..n], wx, wz, rk)
                 if e != 0.0 { a = a * 0.6 + e }
             }
             det[(z * land.TS + x).to_u64()] = (a / land.Q).to_i32().to_i16()
         }
     }
+}
+/// Asks for a fine piece without waiting for it: another thread makes it, `put_tile` puts it in place some pictures later. Drawing can wait, wheels can't: they make what they stand on.
+pub fn World.soon(mut w: World, tx: i32, tz: i32) {
+    if tx < 0 || tz < 0 || tx >= 512 || tz >= 512 { return }
+    let k = (tz * 512 + tx).to_u64()
+    if w.t_asked[k] || w.tile_at[k] >= 0 || w.have[slot(tx >> 3, tz >> 3)] != key(tx >> 3, tz >> 3) { return }
+    w.t_asked[k] = true
+    let j = w.tile_spare.pop() catch { _ => TileJob { k: 0, over: 0, soil: Vec.filled(LAY * 289, 0), det: Vec.filled(16384, 0) } }
+    j.k = k.to_i32()
+    j.over = key(tx >> 3, tz >> 3)
+    w.under(tx, tz, mut j.soil)
+    w.tile_jobs.push(j)
+}
+/// A fine piece made elsewhere goes in, unless a wheel was faster or the land under it is another by now.
+pub fn World.put_tile(mut w: World, move j: TileJob) {
+    let k = j.k.to_u64()
+    w.t_asked[k] = false
+    let (tx, tz) = (j.k & 511, j.k >> 9)
+    if w.tile_at[k] < 0 && w.have[slot(tx >> 3, tz >> 3)] == j.over {
+        let i = w.place_for()
+        std.mem.swap(mut w.tiles[i].det, mut j.det)
+        w.tile_at[k] = i.to_i32()
+        w.clock += 1
+        w.tiles[i].stamp = w.clock
+    }
+    w.tile_spare.push(j)
 }
 /// Where in `tiles` the fine piece is, made if missing; below 0 outside the island.
 @inline fn World.piece(mut w: World, tx: i32, tz: i32) -> i32 {
@@ -232,18 +279,29 @@ priv fn World.drop_tile(mut w: World, k: u64) {
     w.tiles[t.to_u64()].stamp = w.clock
     t
 }
-@inline(never) fn World.new_piece(mut w: World, tx: i32, tz: i32, k: u64) -> i32 {
+/// Room for one more fine piece, with nothing pressed into it.
+fn World.place_for(mut w: World) -> u64 {
     if w.tiles.len() - w.tile_free.len() > 1600 { w.evict() }
     let i: u64 = w.tiles.len()
     if w.tile_free.len() > 0 {
         i = w.tile_free[w.tile_free.len() - 1].to_u64()
         w.tile_free.truncate(w.tile_free.len() - 1)
+        // most were never driven on: nothing to wipe then
+        if w.tiles[i].used {
+            for v in mut w.tiles[i].comp { v = 0 }
+            for v in mut w.tiles[i].churn { v = 0 }
+        }
         w.tiles[i].used = false
-        for v in mut w.tiles[i].comp { v = 0 }
-        for v in mut w.tiles[i].churn { v = 0 }
     } else { w.tiles.push(Tile { det: Vec.filled(16384, 0), comp: Vec.filled(16384, 0), churn: Vec.filled(16384, 0), used: false, stamp: 0 }) }
+    i
+}
+@inline(never) fn World.new_piece(mut w: World, tx: i32, tz: i32, k: u64) -> i32 {
+    let i = w.place_for()
     let det = std.mem.take(mut w.tiles[i].det)
-    w.make_tile(tx, tz, mut det)
+    let soil = std.mem.take(mut w.soil)
+    w.under(tx, tz, mut soil)
+    bumps(w.land, soil, tx, tz, mut det)
+    w.soil = soil
     w.tiles[i].det = det
     w.tile_at[k] = i.to_i32()
     i.to_i32()

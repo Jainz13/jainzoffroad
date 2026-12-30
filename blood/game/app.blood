@@ -106,8 +106,9 @@ priv fn one(mut g: Game, w: i32, h: i32, dt: f32) -> i32 needs { gl.Gl, sys.C } 
     if g.step < 4 { begin(mut g, w, h)?
         return play.ANY }
     let many = g.play[0].state == play.TRAVEL
-    let left = work.trade(g.mail, mut g.play[0].w, if many { 12 } else { 2 })
+    let left = work.trade(g.mail, mut g.play[0].w, if many { 12 } else { 1 })
     if left >= 0 { g.left = left.to_u64() }
+    for v in mut g.view { v.parts[7] = (std.perf.now_ns() - t0).to_f32() / 1000000.0 }
     for p in mut g.play { for v in mut g.view { for u in mut g.ui {
         if p.changed { p.changed = false
             v.set_quality(p.quality()) }
