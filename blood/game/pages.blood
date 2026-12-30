@@ -142,7 +142,8 @@ fn travelling(mut p: play.Play, left: u64) {
     if then == HOME { spawn_garage(mut p)
         p.state = GARAGE
         p.off_yaw = 0.0
-        p.off_pitch = 0.0 }
+        p.off_pitch = 0.0
+        garage(mut p, 0.0) }
     else if then == RESUME { take_over(mut p, g[0], g[1], g[2])
         p.sim.cars[0].fuel = std.f32.min(p.sim.cars[0].s.fuel_l, p.set.lines.real("fuel", 99.0))
         p.sim.cars[0].damage = p.set.lines.real("dmg", 0.0)
