@@ -4,7 +4,7 @@
 set -e; cd "$(dirname "$0")"; B=$PWD; R=$(realpath ../..); O=$(realpath -m "${1:-/tmp/blood-bench}"); L=${LIBS:-$R/lib/desktop}; unset JAVA_TOOL_OPTIONS; mkdir -p "$O/cls"
 javac -nowarn -d "$O/cls" -cp "$L/*" $(find "$R/src" -name '*.java') Drive.java 2>&1 | grep -v ^Note || true
 (cd ../game; BLOOD_CC="$B/../ndk/clang" blood build bench.main -o "$O/bench")
-cd "$R"; java_() { java -Dnoside=${NOSIDE:-true} "$@"; }
+cd "$R"; java_() { java -Dnoside=${NOSIDE:-false} "$@"; }
 for k in 1 2 3; do
   java_ -cp "$O/cls:$L/*" com.jainz.offroad.Drive run "$B/drives.txt" 9 > "$O/java$k.txt"; "$O/bench" assets/world.bin assets/rocks.bin "$B/drives.txt" 9 > "$O/blood$k.txt"
   java_ -cp "$O/cls:$L/*" com.jainz.offroad.Drive run "$B/drives.txt" 9 keep > "$O/java_keep$k.txt"; "$O/bench" assets/world.bin assets/rocks.bin "$B/drives.txt" 9 keep > "$O/blood_keep$k.txt"
