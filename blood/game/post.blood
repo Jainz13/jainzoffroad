@@ -5,14 +5,15 @@ pub struct Post {
     vol: glx.Prog, vol_ok: bool, ao: glx.Prog, ao_ok: bool, mot: glx.Prog, mot_ok: bool
     down: glx.Prog, up: glx.Prog, fin: glx.Prog, fxaa: glx.Prog
     t_scene: glx.Target, t_fin: glx.Target, t_vol: glx.Target, t_ao: glx.Target, bloom: [glx.Target; 5]
-    eye: f32
+    eye: f32, least: bool
 }
 
 /// The kind of picture for light without see-through: half the memory where the phone can.
 pub fn light(hdr: bool, small: bool) -> (i32, u32, u32) {
     if small { (gl.R11F_G11F_B10F, gl.RGB, gl.UNSIGNED_INT_10F_11F_11F_REV) } else if hdr { (gl.RGBA16F, gl.RGBA, gl.HALF_FLOAT) } else { (gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE) }
 }
-pub fn Post.new(pack: sys.Pack) -> Post needs { gl.Gl, sys.C } fails { sys.Stop } {
+/// `least`: without light in the air, soft dark and streaks, for phones that can't.
+pub fn Post.new(pack: sys.Pack, least: bool) -> Post needs { gl.Gl, sys.C } fails { sys.Stop } {
     let none = glx.Target.none()
     Post {
         vol: glx.Prog.new(pack, "vol", "full.vert", "vol.frag", true, [])?, vol_ok: false
@@ -20,7 +21,7 @@ pub fn Post.new(pack: sys.Pack) -> Post needs { gl.Gl, sys.C } fails { sys.Stop 
         mot: glx.Prog.new(pack, "motion", "full.vert", "final.frag", false, ["MOTION"])?, mot_ok: false
         down: glx.Prog.new(pack, "down", "full.vert", "down.frag", false, [])?, up: glx.Prog.new(pack, "up", "full.vert", "up.frag", false, [])?
         fin: glx.Prog.new(pack, "final", "full.vert", "final.frag", false, [])?, fxaa: glx.Prog.new(pack, "fxaa", "full.vert", "fxaa.frag", false, [])?
-        t_scene: none, t_fin: none, t_vol: none, t_ao: none, bloom: [none; 5], eye: 1.0
+        t_scene: none, t_fin: none, t_vol: none, t_ao: none, bloom: [none; 5], eye: 1.0, least
     }
 }
 /// Three of these the game can do without: if the phone refuses one, it is left out.
@@ -29,9 +30,9 @@ pub fn Post.check(mut p: Post, log: i32) needs { gl.Gl, sys.C } fails { sys.Stop
     p.up.check()?
     p.fin.check()?
     p.fxaa.check()?
-    p.vol_ok = may(mut p.vol, log)
-    p.ao_ok = may(mut p.ao, log)
-    p.mot_ok = may(mut p.mot, log)
+    p.vol_ok = !p.least && may(mut p.vol, log)
+    p.ao_ok = !p.least && may(mut p.ao, log)
+    p.mot_ok = !p.least && may(mut p.mot, log)
 }
 pub fn may(mut p: glx.Prog, log: i32) -> bool needs { gl.Gl, sys.C } {
     match try p.check() { .Ok(_) => true, .Err(e) => { sys.log(log, "left out ${e.what}")
@@ -40,6 +41,8 @@ pub fn may(mut p: glx.Prog, log: i32) -> bool needs { gl.Gl, sys.C } {
 }
 pub fn Post.scene(p: Post) -> glx.Target { p.t_scene }
 
+/// Can the two that everything goes through be drawn into?
+pub fn Post.whole(p: Post) -> bool { p.t_scene.ok && p.t_fin.ok }
 pub fn Post.targets(mut p: Post, w: i32, h: i32, q: view.Quality, hdr: bool, small: bool) needs { gl.Gl } {
     for t in [p.t_scene, p.t_fin, p.t_vol, p.t_ao] { t.free() }
     for t in p.bloom { t.free() }

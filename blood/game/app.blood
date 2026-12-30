@@ -11,7 +11,7 @@ struct Game {
     /// pieces of memory asked for on this thread, for the test: a picture should ask for hardly any
     asked: u64, shown: u64
     /// the file of the save, -1 while there is none; the flag that is drawn now
-    fd: i32, flag: [f32; 2], lies: bool
+    fd: i32, flag: [f32; 2], lies: bool, safe: bool
 }
 
 @export("Java_com_jainz_blood_Native_open")
@@ -24,7 +24,7 @@ pub fn open(env: u64, cls: u64, fd: i32, base: i64, log: i32) -> u64 {
         sys.log(log, "data: ${pack.files.len()} files")
         if mail == 0 { sys.log(log, "STOP: no room for the second thread's mail")
             return 0 }
-        match std.hot.try_box_new(Game { log, pack, mail, edge: [0.0; 3], w: 1280, demo: false, ui: [], play: [], view: [], step: 0, left: 0, told: 0.0, asked: 0, shown: 0, fd: -1, flag: [0.0; 2], lies: false }) { .Ok(h) => h, .Err(_) => 0 }
+        match std.hot.try_box_new(Game { log, pack, mail, edge: [0.0; 3], w: 1280, demo: false, ui: [], play: [], view: [], step: 0, left: 0, told: 0.0, asked: 0, shown: 0, fd: -1, flag: [0.0; 2], lies: false, safe: false }) { .Ok(h) => h, .Err(_) => 0 }
     }
 }
 /// The box both threads share, for `crew`.
@@ -78,6 +78,7 @@ priv fn begin(mut g: Game, w: i32, h: i32) needs { gl.Gl, sys.C } fails { sys.St
         let p = play.Play.new(world.World.new(work.island(g.pack)?))
         p.pace.fresh()
         p.demo = g.demo
+        p.safe = g.safe
         if g.fd >= 0 { p.set = save.read(g.fd) }
         p.shell.wide = p.set.shape == 1
         p.sound.on = p.set.sound
@@ -125,6 +126,7 @@ priv fn one(mut g: Game, w: i32, h: i32, dt: f32) -> i32 needs { gl.Gl, sys.C } 
             p.draw(mut v, w, h) } else { gl.Gl.bind_framebuffer(gl.FRAMEBUFFER, 0)
             gl.Gl.clear_color(0.03, 0.045, 0.075, 1.0)
             gl.Gl.clear(gl.COLOR_BUFFER_BIT) }
+        if v.stuck { fail sys.Stop { what: "the phone refused the pictures to draw into, ${v.f.w}x${v.f.h}" } }
         u.begin(w, h)
         if p.state == play.DRIVE { p.hud(mut u, v.draws, v.tris, v.f.w, v.f.h) } else { pages.draw(mut p, mut u) }
         padplay.draw(mut p, mut u, p.state == pages.MAP, p.state == pages.GARAGE)
@@ -189,6 +191,13 @@ pub fn back(env: u64, cls: u64, game: u64) -> i32 { let _ = env ^ cls
 @export("Java_com_jainz_blood_Native_save_1file")
 pub fn save_file(env: u64, cls: u64, game: u64, fd: i32) { let _ = env ^ cls
     let _ = std.hot.try_with_box_mut<Game, bool>(game) { mut g => g.fd = fd
+        true } }
+/// The least that still shows the game, for a phone where it stopped before. Before the first picture.
+@export("Java_com_jainz_blood_Native_safe")
+pub fn safe(env: u64, cls: u64, game: u64) { let _ = env ^ cls
+    let _ = std.hot.try_with_box_mut<Game, bool>(game) { mut g => g.safe = true
+        for p in mut g.play { p.safe = true
+            p.changed = true }
         true } }
 /// 0 starting, 1 on the way to a place, 2 driving, 3 garage, 4 workshop, 5 jobs, 6 map, 7 menu, 8 heavy missions, 9 vibration, 20 controller.
 @export("Java_com_jainz_blood_Native_state")

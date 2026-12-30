@@ -304,6 +304,8 @@ pub struct Play {
     pub hands: padplay.Hands
     pub sound: sound.Sound
     pub shell: hands.Shell
+    /// draw as little as possible, for a phone that stopped before
+    pub safe: bool
 }
 
 /// Storm and mist now, how the sky was last made, and lightning.
@@ -343,7 +345,7 @@ pub fn Play.new(move w: world.World) -> Play {
         pad: pad.Pad {}
         hands: padplay.Hands {}
         sound: sound.Sound {}
-        shell: hands.Shell {} }
+        shell: hands.Shell {}, safe: false }
     p.sky(true)
     p.go()
     p
@@ -391,7 +393,8 @@ pub fn Play.say(mut p: Play, s: str, t: f32) { p.msg.clear()
     p.msg_t = t }
 
 /// The picture setting as it is drawn at the chosen frame rate.
-pub fn Play.quality(p: Play) -> view.Quality { view.at(match p.set.qual { 0 => view.low(), 1 => view.medium(), _ => view.high() }, p.set.rate()) }
+pub fn Play.quality(p: Play) -> view.Quality { if p.safe { return view.safe() }
+    view.at(match p.set.qual { 0 => view.low(), 1 => view.medium(), _ => view.high() }, p.set.rate()) }
 /// Pictures a second the player wants.
 pub fn Play.rate(p: Play) -> i32 { p.set.rate() }
 
