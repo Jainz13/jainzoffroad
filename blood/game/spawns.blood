@@ -1,0 +1,93 @@
+/// Where the player may start or come back to: garages and places already found, and one place in every region from the beginning.
+/// A page: `ask(garage)` when the map is opened to pick a place (then `asking`, `home`); a ring on every place where `may(l, i, found)`; a tap on
+/// place i sets `pick` when it may; "Start here" calls `go(...)`; leaving calls `close`. `found`: one bit for every place found (preference "places").
+namespace spawns
+
+pub const REGION: [str; 5] = ["Snow forest", "Mountains", "Marsh", "Farmland", "Dunes"]
+pub struct Spawns {
+    open: [i32; 5] = [-1; 5]
+    /// the last place chosen, kept with the save
+    pub last: i32 = -1
+    /// the map was opened to pick a place to come back to; and that was done from the garage; the place tapped on the map
+    pub asking: bool = false, pub home: bool = false, pub pick: i32 = -1
+}
+pub fn Spawns.new(l: land.Land) -> Spawns {
+    let p = Spawns {}
+    for r in 0..5 {
+        let b: f32 = -1.0e9
+        for i in 0..l.sites.len() { let v = fits(l, l.sites[i], r)
+            if v > b { b = v
+                p.open[r] = i.to_i32() } }
+    }
+    p
+}
+pub fn Spawns.load(mut p: Spawns, l: land.Land, t: Vec<str>) { p.last = pairs.int(t, "spawn", -1)
+    if p.last >= l.sites.len().to_i32() { p.last = -1 } }
+pub fn Spawns.save(p: Spawns, mut t: Vec<str>) { pairs.put(mut t, "spawn", "${p.last}") }
+/// how well a place stands for a region; a garage is a little better than any other place
+fn fits(l: land.Land, s: land.Site, r: u64) -> f32 {
+    let sn: f32 = 0.0
+    let sa: f32 = 0.0
+    let we: f32 = 0.0
+    let de: f32 = 0.0
+    let ro: f32 = 0.0
+    for k in 0..9 {
+        let x = s.x + ((k % 3).to_f32() - 1.0) * 130.0
+        let z = s.z + ((k / 3).to_f32() - 1.0) * 130.0
+        sn += l.plane(land.P_SNOW, x, z) / 9.0
+        sa += l.plane(land.P_SAND, x, z) / 9.0
+        we += l.plane(land.P_WET, x, z) / 9.0
+        de += l.plane(land.P_DENS, x, z) / 9.0
+        ro += l.plane(land.P_ROCK, x, z) / 9.0
+    }
+    let n = std.text.ascii_lower_str(s.name)
+    let v: f32 = if s.kind == 1 { 0.35 } else { 0.0 }
+    match r {
+        0 => v + sn * 2.0 + de - std.f32.max(0.0, s.y - 160.0) * 0.02
+        1 => v + s.y * 0.012 + ro
+        2 => v + we * 3.0 + (if n.contains("marsh") { 1.0 } else { 0.0 })
+        3 => v + (if n.contains("farm") { 2.0 } else { 0.0 }) - sn * 3.0 - sa * 2.0 - we
+        _ => v + sa * 3.0 + (if n.contains("dune") { 1.0 } else { 0.0 })
+    }
+}
+/// May the player start here?
+pub fn Spawns.may(p: Spawns, l: land.Land, i: i32, found: i64) -> bool {
+    if i < 0 || i >= l.sites.len().to_i32() { return false }
+    if l.sites[i.to_u64()].kind == 1 || (found >> i.to_i64()) & 1 != 0 { return true }
+    for o in p.open { if o == i { return true } }
+    false
+}
+pub fn Spawns.ask(mut p: Spawns, l: land.Land, garage: bool, found: i64) {
+    p.asking = true
+    p.home = garage
+    p.pick = if p.may(l, p.last, found) { p.last } else { -1 }
+}
+pub fn Spawns.close(mut p: Spawns) { p.asking = false
+    p.home = false
+    p.pick = -1 }
+/// Where to go: the place's number, its bay (x, z, heading), whether it was asked from the garage, and whether a job was given up for it.
+pub struct Trip { pub site: u64, pub x: f32, pub z: f32, pub yaw: f32, pub garage: bool, pub lost: bool }
+/// "Start here". A load, a trailer or a car on the rope stays behind, so such a job ends. The caller then travels to the bay (TRAVEL). There, when
+/// `garage` is true, it first calls `j.drop(mut s)` and `j.player(mut s, veh.Vehicle.new(shop.fit(car)))`; then always `arrive`, and shows `words`.
+pub fn Spawns.go(mut p: Spawns, l: land.Land, mut j: jobs.Jobs, mut s: sim.Sim, found: i64) -> Option<Trip> {
+    let to = p.pick
+    if !p.may(l, to, found) { return .None }
+    let garage = p.asking && p.home
+    p.close()
+    p.last = to
+    let b = j.bays[to.to_u64()]
+    if s.cars.len() > 0 && s.cars[0].winch_on { s.cars[0].unhook() }
+    let lost = j.has && j.stage > 0
+    if lost { j.drop(mut s) }
+    .Some(Trip { site: to.to_u64(), x: b[0], z: b[1], yaw: b[2], garage, lost })
+}
+/// Puts the car down at the end of the trip; the land has to be there.
+pub fn arrive(t: Trip, mut w: world.World, mut s: sim.Sim) {
+    s.cars[0].place(mut w, t.x, t.z, t.yaw)
+    s.cars[0].gear_mode = 1
+}
+/// What is said on arrival, for 5 seconds.
+pub fn words(t: Trip, l: land.Land, j: jobs.Jobs) -> str {
+    let n = l.sites[t.site].name.clone()
+    if t.lost { "You are at $n. The job was given up, its load stayed behind." } else if j.has { "You are at $n. Your job goes on." } else { "You are at $n" }
+}
