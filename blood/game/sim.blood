@@ -1,0 +1,138 @@
+/// Steps every vehicle near the player together, so ropes and trailers stay in time. Vehicles are places in the list; 0 is the player's.
+namespace sim
+
+pub struct Sim { pub cars: Vec<veh.Vehicle> = [] }
+
+/// One step of veh.DT for all of them.
+pub fn Sim.step(mut s: Sim, mut w: world.World) {
+    let n = s.cars.len()
+    for i in 0..n { for j in i + 1..n {
+        if s.cars[i].trailer != j.to_i32() && s.cars[j].trailer != i.to_i32() { s.bump(i, j) }
+    } }
+    for i in 0..n {
+        if i > 0 {
+            let k = i.to_i32()
+            let tied = s.cars[0].roped == k || s.cars[0].trailer == k
+            let near = std.f32.abs(s.cars[i].p[0] - s.cars[0].p[0]) + std.f32.abs(s.cars[i].p[2] - s.cars[0].p[2]) < 12.0
+            let v = s.cars[i].v
+            if tied || near || s.cars[i].throttle > 0.0 || std.f32.abs(v[0]) + std.f32.abs(v[1]) + std.f32.abs(v[2]) > 0.05 { s.cars[i].rest = 0 }
+            else {
+                s.cars[i].rest += 1
+                if s.cars[i].rest > 240 { s.cars[i].rest = 241
+                    s.cars[i].v = [0.0; 3]
+                    s.cars[i].om = [0.0; 3]
+                    continue }
+            }
+        }
+        s.one(mut w, i)
+    }
+}
+/// One vehicle with what it is joined to: shows it how they stand, steps it, and hands them their share.
+priv fn Sim.one(mut s: Sim, mut w: world.World, i: u64) {
+    let r = s.cars[i].roped
+    let t = s.cars[i].trailer
+    if r >= 0 { s.cars[i].rope_body = s.cars[r.to_u64()].body() }
+    if t >= 0 { s.cars[i].trail_body = s.cars[t.to_u64()].body() }
+    s.cars[i].step(mut w)
+    if r >= 0 {
+        let e = s.cars[i].rope_ext
+        let k = r.to_u64()
+        for q in 0..6 { s.cars[k].ext[q] += e[q] }
+        if s.cars[i].rope_tug { s.cars[k].tug = 0.3 }
+        s.cars[i].rope_ext = [0.0; 6]
+        s.cars[i].rope_tug = false
+    }
+    if t >= 0 {
+        let e = s.cars[i].trail_ext
+        let k = t.to_u64()
+        for q in 0..6 { s.cars[k].ext[q] += e[q] }
+        s.cars[k].tug = 0.3
+        s.cars[k].brake = s.cars[i].trail_brake
+        s.cars[i].trail_ext = [0.0; 6]
+    }
+}
+/// Two bodies can't share a place.
+priv fn Sim.bump(mut s: Sim, a: u64, b: u64) {
+    let dx = s.cars[a].p[0] - s.cars[b].p[0]
+    let dz = s.cars[a].p[2] - s.cars[b].p[2]
+    let r = (s.cars[a].s.length + s.cars[b].s.length) * 0.5 + 1.2
+    if dx * dx + dz * dz > r * r { return }
+    s.poke(a, b)
+    s.poke(b, a)
+}
+priv fn Sim.poke(mut s: Sim, a: u64, b: u64) {
+    let o = s.cars[b].body()
+    let mass = s.cars[a].s.mass
+    let zf = o.z_back + o.length - (if o.tr { 1.35 } else { 0.0 })
+    let hw = o.width / 2.0
+    let i: u64 = 24
+    while i + 2 < s.cars[a].s.pts.len() {
+        let at = s.cars[a].point(s.cars[a].s.pts[i], s.cars[a].s.pts[i + 1], s.cars[a].s.pts[i + 2])
+        i += 3
+        let e = v3.sub(at, o.p)
+        let lx = e[0] * o.m[0] + e[1] * o.m[1] + e[2] * o.m[2]
+        let ly = e[0] * o.m[3] + e[1] * o.m[4] + e[2] * o.m[5]
+        let lz = e[0] * o.m[6] + e[1] * o.m[7] + e[2] * o.m[8]
+        if std.f32.abs(lx) > hw || lz > zf || lz < o.z_back || ly < o.belly || ly > o.height - 0.7 { continue }
+        let da = hw - std.f32.abs(lx)
+        let db = std.f32.min(zf - lz, lz - o.z_back)
+        let nx: f32 = 0.0
+        let nz: f32 = 0.0
+        if da < db { nx = if lx > 0.0 { 1.0 } else { -1.0 } } else { nz = if zf - lz < lz - o.z_back { 1.0 } else { -1.0 } }
+        let pen = std.f32.min(da, db)
+        let n: [f32; 3] = [o.m[0] * nx + o.m[6] * nz, o.m[1] * nx + o.m[7] * nz, o.m[2] * nx + o.m[8] * nz]
+        let vn = v3.dot(v3.sub(s.cars[a].vel_at(at), o.vel_at(at)), n)
+        let mm = std.f32.min(mass, o.mass)
+        let f = mm * 130.0 * std.f32.min(pen, 0.35) - mm * 4.0 * std.f32.min(0.0, vn)
+        s.cars[a].shove(n[0] * f, n[1] * f, n[2] * f, at)
+        s.cars[b].shove(-n[0] * f, -n[1] * f, -n[2] * f, at)
+        if vn < -1.2 { s.cars[a].bang(-vn * 0.8, at)
+            s.cars[b].bang(-vn * 0.8, at) }
+    }
+}
+/// Puts trailer `t` on the ball of `a`.
+pub fn Sim.couple(mut s: Sim, a: u64, t: u64) {
+    let b = s.cars[t].body()
+    s.cars[a].trailer = t.to_i32()
+    s.cars[a].trail_body = b
+    s.cars[a].join = s.cars[a].gap(b)
+    s.cars[t].handbrake = false
+}
+/// Ties the rope of `a` to the nearer end of `o`, from whichever of our ends faces it.
+pub fn Sim.hook(mut s: Sim, a: u64, o: u64) {
+    let b = s.cars[o].body()
+    let best: f32 = 1000000000.0
+    let rear = false
+    let rz: f32 = 0.0
+    for e in 0..2 { for f in 0..2 {
+        let z = if e == 1 { s.cars[a].s.z_back } else { s.cars[a].tongue_z() }
+        let zo = if f == 1 { b.z_back } else { b.tongue_z() }
+        let c = v3.sub(s.cars[a].point(0.0, -0.1, z), b.point(0.0, -0.1, zo))
+        let d = c[0] * c[0] + c[2] * c[2] + (if f == 1 { 6.0 } else { 0.0 })
+        if d < best { best = d
+            rear = e == 1
+            rz = zo }
+    } }
+    let c = b.point(0.0, -0.1, rz)
+    s.cars[a].winch_rear = rear
+    s.cars[a].anchored = false
+    s.cars[a].roped = o.to_i32()
+    s.cars[a].rope_body = b
+    s.cars[a].rx = 0.0
+    s.cars[a].ry = -0.1
+    s.cars[a].rz = rz
+    s.cars[a].winch_on = true
+    s.cars[a].anchor = c
+    s.cars[a].rope_now = s.cars[a].rope_len()
+    s.cars[a].rope_l = std.f32.max(3.2, s.cars[a].rope_now + 0.2)
+    s.cars[a].rope_f = 0.0
+}
+/// Takes one away; ropes and couplings to it are let go, and the places of the others are kept right.
+pub fn Sim.remove(mut s: Sim, i: u64) {
+    if (try s.cars.remove(i)).is_err() { return }
+    let k = i.to_i32()
+    for c in mut s.cars {
+        if c.roped == k { c.unhook() } else if c.roped > k { c.roped -= 1 }
+        if c.trailer == k { c.trailer = -1 } else if c.trailer > k { c.trailer -= 1 }
+    }
+}

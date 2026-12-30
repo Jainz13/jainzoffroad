@@ -29,16 +29,1188 @@ pub struct Vehicle {
     pub cargo: f32 = 0.0, pub cargo_x: f32 = 0.0, pub cargo_y: f32 = 0.0, pub cargo_z: f32 = 0.0, pub passive: bool = false
     /// places in the list of vehicles, -1 none: what our rope is tied to, and our trailer
     pub roped: i32 = -1, pub trailer: i32 = -1
+    /// how those two stood when this step began, and where the rope is tied on the other one, in its own axes
+    pub rope_body: Body = Body {}, pub trail_body: Body = Body {}, pub rx: f32 = 0.0, pub ry: f32 = 0.0, pub rz: f32 = 0.0
+    /// what this step did to them, for sim to pass on
+    pub rope_ext: [f32; 6] = [0.0; 6], pub trail_ext: [f32; 6] = [0.0; 6], pub rope_tug: bool = false, pub trail_brake: f32 = 0.0
+    /// pushes from something else, felt in the next step: force and turning moment
+    pub ext: [f32; 6] = [0.0; 6]
+    pub back: [f32; 4] = [0.0; 4], pub thr_eff: f32 = 0.0, pub eng_w: f32 = 84.0, pub rope_now: f32 = 0.0, pub anchored: bool = false, pub time: f64 = 0.0
+    /// rubbing along a rail: metres a second, where, and true for wood or concrete, which give dust and no sparks
+    pub rub: f32 = 0.0, pub rub_x: f32 = 0.0, pub rub_y: f32 = 0.0, pub rub_z: f32 = 0.0, pub dusty: bool = false
+    pub tug: f32 = 0.0, pub chocks: bool = false, pub rest: i32 = 0, pub join: f32 = 0.0
+    /// Roadside things within reach, kept by whoever has the list (ask when `near_stale`): round posts x, z, radius; rails.
+    /// Rails struck hard go to `struck` as number and new kind, to be written back.
+    pub posts: Vec<[f32; 3]> = [], pub walls: Vec<Wall> = [], pub near_x: f32 = -1000000000.0, pub near_z: f32 = 0.0, pub struck: Vec<(i32, i32)> = []
+    f: [f32; 3] = [0.0; 3], mo: [f32; 3] = [0.0; 3], zx: [f32; 4] = [0.0; 4], zy: [f32; 4] = [0.0; 4]
+    shift_t: f32 = 0.0, shift_hold: f32 = 0.0, bog_t: f32 = 0.0, tumbled: bool = false
+    ease: f32 = 1.0, hold: [f32; 4] = [0.0; 4], side_f: [f32; 4] = [0.0; 4]
+    body_up_acc: f32 = 0.0, gear_i: f32 = 0.0, hit_cool: f32 = 0.0, last_bang: f32 = 0.0, hub_up: [f32; 4] = [0.0; 4], drv: [f32; 4] = [0.0; 4], brk: [f32; 4] = [0.0; 4]
+    rk: Vec<i32> = []
 }
+
+/// What another vehicle needs to know of one it is joined to or runs into.
+@derive(Copy)
+pub struct Body {
+    pub p: [f32; 3] = [0.0; 3], pub v: [f32; 3] = [0.0; 3], pub om: [f32; 3] = [0.0; 3], pub m: [f32; 9] = [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0]
+    pub mass: f32 = 0.0, pub cargo: f32 = 0.0, pub push: f32 = 0.0, pub z_back: f32 = 0.0, pub length: f32 = 0.0, pub width: f32 = 0.0, pub belly: f32 = 0.0, pub height: f32 = 0.0, pub tr: bool = false
+}
+/// A rail is a smooth wall between two points: x, z, direction, length, height, slope, number, half thickness, and its kind in the Java Roadside's numbers.
+@derive(Copy)
+pub struct Wall { pub x: f32, pub z: f32, pub dx: f32, pub dz: f32, pub l: f32, pub y: f32, pub slope: f32, pub half: f32, pub id: i32, pub kind: i32 }
+const RAIL: i32 = 8
+const WOOD: i32 = 20
+const BLOCK: i32 = 21
+const RAILB: i32 = 25
+const WOODB: i32 = 26
+const BLOCKB: i32 = 27
+const GONE: i32 = 28
+/// how high the ball and the coupling are
+pub const HY: f32 = -0.24
+const N: f32 = 8192.0
 
 pub fn Vehicle.new(move s: spec.Spec) -> Vehicle { let f = s.fuel_l
     Vehicle { s, fuel: f } }
-/// Puts it down on its wheels at a place, facing `yaw`.
-pub fn Vehicle.place(mut v: Vehicle, mut w: world.World, x: f32, z: f32, yaw: f32) { v.p = [x, w.ground(x, z) + 1.0, z]
-    v.q = [0.0, std.f32.sin(yaw / 2.0), 0.0, std.f32.cos(yaw / 2.0)] }
-/// One step of DT.
-pub fn Vehicle.step(mut v: Vehicle, mut w: world.World) { v.p[1] = w.ground(v.p[0], v.p[2]) + 1.0 }
+@inline(always)
+priv fn mn(a: f32, b: f32) -> f32 { if a < b { a } else { b } }
+@inline(always)
+priv fn mx(a: f32, b: f32) -> f32 { if a > b { a } else { b } }
+@inline(always)
+priv fn lim(v: f32, lo: f32, hi: f32) -> f32 { mx(lo, mn(hi, v)) }
+@inline(always)
+priv fn ab(a: f32) -> f32 { std.f32.abs(a) }
+@inline(always)
+priv fn sq(a: f32) -> f32 { std.f32.sqrt(a) }
+@inline(always)
+priv fn sgn(a: f32) -> f32 { if a > 0.0 { 1.0 } else if a < 0.0 { -1.0 } else { 0.0 } }
+/// speed of a point of a body
+@inline(always)
+priv fn vel(p: [f32; 3], v: [f32; 3], om: [f32; 3], a: [f32; 3]) -> [f32; 3] {
+    let x = a[0] - p[0]
+    let y = a[1] - p[1]
+    let z = a[2] - p[2]
+    [v[0] + om[1] * z - om[2] * y, v[1] + om[2] * x - om[0] * z, v[2] + om[0] * y - om[1] * x]
+}
+@inline(always)
+priv fn spot(p: [f32; 3], m: [f32; 9], lx: f32, ly: f32, lz: f32) -> [f32; 3] { [p[0] + m[0] * lx + m[3] * ly + m[6] * lz, p[1] + m[1] * lx + m[4] * ly + m[7] * lz, p[2] + m[2] * lx + m[5] * ly + m[8] * lz] }
+pub fn Body.point(b: Body, lx: f32, ly: f32, lz: f32) -> [f32; 3] { spot(b.p, b.m, lx, ly, lz) }
+pub fn Body.vel_at(b: Body, a: [f32; 3]) -> [f32; 3] { vel(b.p, b.v, b.om, a) }
+/// where the trailer's coupling is, seen from the trailer
+pub fn Body.tongue_z(b: Body) -> f32 { b.z_back + b.length }
+
+pub fn Vehicle.body(v: Vehicle) -> Body {
+    Body { p: v.p, v: v.v, om: v.om, m: v.m, mass: v.s.mass, cargo: v.cargo, push: v.s.push, z_back: v.s.z_back, length: v.s.length, width: v.s.width, belly: v.s.belly, height: v.s.height, tr: v.passive_trailer() }
+}
 pub fn Vehicle.speed(v: Vehicle) -> f32 { v.v[0] * v.m[6] + v.v[1] * v.m[7] + v.v[2] * v.m[8] }
 pub fn Vehicle.yaw(v: Vehicle) -> f32 { std.f32.atan2(v.m[6], v.m[8]) }
 /// A place on the body, in the world.
-pub fn Vehicle.point(v: Vehicle, lx: f32, ly: f32, lz: f32) -> [f32; 3] { [v.p[0] + v.m[0] * lx + v.m[3] * ly + v.m[6] * lz, v.p[1] + v.m[1] * lx + v.m[4] * ly + v.m[7] * lz, v.p[2] + v.m[2] * lx + v.m[5] * ly + v.m[8] * lz] }
+pub fn Vehicle.point(v: Vehicle, lx: f32, ly: f32, lz: f32) -> [f32; 3] { spot(v.p, v.m, lx, ly, lz) }
+pub fn Vehicle.vel_at(v: Vehicle, a: [f32; 3]) -> [f32; 3] { vel(v.p, v.v, v.om, a) }
+/// low tyre pressure: a longer footprint that floats on sand and snow, but rolls heavier and leans more
+pub fn Vehicle.air(mut v: Vehicle, low: bool) { v.soft = low }
+pub fn Vehicle.tongue_z(v: Vehicle) -> f32 { v.s.z_back + v.s.length }
+pub fn Vehicle.hitch_z(v: Vehicle) -> f32 { v.s.z_back - 0.14 }
+pub fn Vehicle.rope_z(v: Vehicle) -> f32 { if v.winch_rear { v.s.z_back } else { v.s.z_back + v.s.length } }
+pub fn Vehicle.passive_trailer(v: Vehicle) -> bool { v.passive && v.s.id.starts_with("tr") }
+/// The list of posts and rails was made for a place more than 4 m away.
+pub fn Vehicle.near_stale(v: Vehicle) -> bool { (v.p[0] - v.near_x) * (v.p[0] - v.near_x) + (v.p[2] - v.near_z) * (v.p[2] - v.near_z) >= 16.0 }
+
+/// ground, or the top of a rock that lies there
+priv fn solid(mut w: world.World, x: f32, z: f32) -> f32 {
+    let g = w.ground(x, z)
+    for r in w.rocks_near(x, z) { g = mx(g, w.rock_at(r, x, z)) }
+    g
+}
+
+/// Puts it down on its wheels at a place, facing `yaw`. Rails in the way must be taken out first by whoever keeps the roadside
+/// (Java: side.open(x, z, fragile && !passive ? 3 + length / 2 : 16)).
+pub fn Vehicle.place(mut v: Vehicle, mut w: world.World, x: f32, z: f32, yaw: f32) {
+    v.near_x = -1000000000.0
+    v.q = [0.0, std.f32.sin(yaw / 2.0), 0.0, std.f32.cos(yaw / 2.0)]
+    v.mat()
+    // rest on the highest of the wheels, tilted to the slope
+    let hf: f32 = 0.0
+    let hb: f32 = 0.0
+    let hl: f32 = 0.0
+    let hr: f32 = 0.0
+    for i in 0..4 {
+        let lx = if i & 1 == 0 { v.s.track / 2.0 } else { -v.s.track / 2.0 }
+        let lz = if i < 2 { v.s.z_front } else { v.s.z_rear() }
+        let g = solid(mut w, x + v.m[0] * lx + v.m[6] * lz, z + v.m[2] * lx + v.m[8] * lz)
+        if i < 2 { hf += g / 2.0 } else { hb += g / 2.0 }
+        if i & 1 == 0 { hl += g / 2.0 } else { hr += g / 2.0 }
+    }
+    let pitch = -std.f32.atan2(hf - hb, v.s.wheelbase)
+    let rl = std.f32.atan2(hl - hr, v.s.track)
+    v.mul_local(std.f32.sin(pitch / 2.0), 0.0, 0.0, std.f32.cos(pitch / 2.0))
+    v.mul_local(0.0, 0.0, std.f32.sin(rl / 2.0), std.f32.cos(rl / 2.0))
+    v.mat()
+    v.p = [x, (hf + hb) / 2.0 - v.s.hub_y + v.s.r + 0.06, z]
+    v.v = [0.0; 3]
+    v.om = [0.0; 3]
+    v.sus = [0.0; 4]
+    v.vs = [0.0; 4]
+    v.spin = [0.0; 4]
+    v.zx = [0.0; 4]
+    v.zy = [0.0; 4]
+    v.winch_on = false
+    v.roped = -1
+    v.trailer = -1
+    v.steer = 0.0
+    v.stall = 0.0
+    v.flood = 0.0
+    v.engine_on = true
+    v.gear = 1
+    v.bog = 0.0
+    v.bog_t = 0.0
+    v.brake_heat = 0.0
+    v.tumbled = false
+}
+
+@inline(always)
+priv fn Vehicle.mul_local(mut v: Vehicle, x: f32, y: f32, z: f32, c: f32) {
+    let q = v.q
+    v.q = [q[3] * x + q[0] * c + q[1] * z - q[2] * y, q[3] * y - q[0] * z + q[1] * c + q[2] * x, q[3] * z + q[0] * y - q[1] * x + q[2] * c, q[3] * c - q[0] * x - q[1] * y - q[2] * z]
+}
+pub fn Vehicle.mat(mut v: Vehicle) {
+    let x = v.q[0]
+    let y = v.q[1]
+    let z = v.q[2]
+    let c = v.q[3]
+    let l = sq(x * x + y * y + z * z + c * c)
+    x /= l
+    y /= l
+    z /= l
+    c /= l
+    v.q = [x, y, z, c]
+    v.m = [1.0 - 2.0 * (y * y + z * z), 2.0 * (x * y + z * c), 2.0 * (x * z - y * c), 2.0 * (x * y - z * c), 1.0 - 2.0 * (x * x + z * z), 2.0 * (y * z + x * c), 2.0 * (x * z + y * c), 2.0 * (y * z - x * c), 1.0 - 2.0 * (x * x + y * y)]
+}
+@inline(always)
+priv fn Vehicle.force(mut v: Vehicle, fx: f32, fy: f32, fz: f32, a: [f32; 3]) {
+    v.f[0] += fx
+    v.f[1] += fy
+    v.f[2] += fz
+    let x = a[0] - v.p[0]
+    let y = a[1] - v.p[1]
+    let z = a[2] - v.p[2]
+    v.mo[0] += y * fz - z * fy
+    v.mo[1] += z * fx - x * fz
+    v.mo[2] += x * fy - y * fx
+}
+priv fn moment(p: [f32; 3], fx: f32, fy: f32, fz: f32, a: [f32; 3]) -> [f32; 6] {
+    let x = a[0] - p[0]
+    let y = a[1] - p[1]
+    let z = a[2] - p[2]
+    [fx, fy, fz, y * fz - z * fy, z * fx - x * fz, x * fy - y * fx]
+}
+priv fn add6(mut a: [f32; 6], b: [f32; 6]) { for i in 0..6 { a[i] += b[i] } }
+/// a push from something else, felt in the next step
+pub fn Vehicle.shove(mut v: Vehicle, fx: f32, fy: f32, fz: f32, a: [f32; 3]) { add6(mut v.ext, moment(v.p, fx, fy, fz, a)) }
+
+// sample directions around the lower part of the tyre: -70 to 70 degrees
+const NA: u64 = 11
+const SA: [f32; 11] = [-0.9396926164627075, -0.8290375471115112, -0.6691306233406067, -0.4694715738296509, -0.24192190170288086, 0.0, 0.24192190170288086, 0.4694715738296509, 0.6691306233406067, 0.8290375471115112, 0.9396926164627075]
+const CA: [f32; 11] = [0.3420201539993286, 0.5591928958892822, 0.7431448101997375, 0.882947564125061, 0.9702957272529602, 1.0, 0.9702957272529602, 0.882947564125061, 0.7431448101997375, 0.5591928958892822, 0.3420201539993286]
+
+/// One step of DT. A rope to another vehicle or a trailer needs sim.Sim, which fills rope_body and trail_body and passes on what they get.
+pub fn Vehicle.step(mut v: Vehicle, mut w: world.World) {
+    let dt = DT
+    v.time += dt.to_f64()
+    v.f = [v.ext[0], v.ext[1] - 9.81 * v.s.mass, v.ext[2]]
+    v.mo = [v.ext[3], v.ext[4], v.ext[5]]
+    v.ext = [0.0; 6]
+    let mt = v.s.mass + v.cargo
+    if v.cargo > 0.0 { let at = v.point(v.cargo_x, v.cargo_y, v.cargo_z)
+        v.force(0.0, -9.81 * v.cargo, 0.0, at) }
+    v.hit *= 0.93
+    v.scrape *= 0.95
+    v.hit_cool -= dt
+    if v.hit_cool < 0.0 { v.last_bang = 0.0 }
+    let fwd = v.speed()
+    // steering: quick at walking pace, calmer when fast
+    let lm = v.s.lock / (1.0 + mx(0.0, ab(fwd) - 4.0) * 0.055)
+    let want = v.steer_in * lm
+    let rate = 1.9 * v.s.quick * dt
+    if v.help && !v.passive {
+        let most = v.turn_most(fwd)
+        let over = want / most
+        over *= over
+        want /= sq(sq(1.0 + over * over))
+    }
+    v.steer += mx(-rate, mn(rate, want - v.steer))
+
+    v.drivetrain(dt, fwd)
+    v.pedals(fwd)
+
+    v.chocks = v.winch_cmd > 0 && v.winch_on && (v.handbrake || v.brake > 0.5) && ab(fwd) < 0.8     // winching with the brake on: chocks under the wheels
+    for i in 0..4 { v.wheel(mut w, i, dt, fwd) }
+    v.steady(fwd)
+    // sway bars and springs work on pairs, done after both hubs moved
+    for i in 0..4 {
+        let f = i < 2
+        let o = i ^ 1
+        let k = if f { v.s.kf } else { v.s.kr }
+        let c = if f { v.s.cf } else { v.s.cr }
+        let rest = v.s.mass * 9.81 * (if f { -v.s.z_rear() } else { v.s.z_front }) / v.s.wheelbase / 2.0
+        if v.passive && v.cargo > 0.0 {     // a trailer's springs are set for its load
+            let up = v.cargo / v.s.mass
+            rest *= 1.0 + up
+            k *= 1.0 + 0.55 * up
+            c *= 1.0 + 0.75 * up
+        }
+        let d = v.sus[i]
+        let fs = rest + k * d + (if v.vs[i] > 0.0 { 0.75 } else { 1.25 }) * c * v.vs[i] + (if f { v.s.arb_f } else { v.s.arb_r }) * (d - v.sus[o])
+        if d > v.s.bump * 0.6 { fs += 220000.0 * (d - v.s.bump * 0.6) }
+        if d < -v.s.droop { fs += 90000.0 * (d + v.s.droop) }
+        let acc = (v.hub_up[i] - fs) / v.s.unsprung - 9.81 * v.m[4]
+        v.vs[i] += (acc - v.body_up_acc) * dt
+        v.vs[i] *= 1.0 - 1.5 * dt
+        v.sus[i] += v.vs[i] * dt
+        if v.sus[i] > v.s.bump + 0.05 { v.sus[i] = v.s.bump + 0.05
+            if v.vs[i] > 0.0 { v.vs[i] = 0.0 } }
+        if v.sus[i] < -v.s.droop - 0.03 { v.sus[i] = -v.s.droop - 0.03
+            if v.vs[i] < 0.0 { v.vs[i] = 0.0 } }
+        let lx = if i & 1 == 0 { v.s.track / 2.0 } else { -v.s.track / 2.0 }
+        let at = v.point(lx, 0.0, if f { v.s.z_front } else { v.s.z_rear() })
+        v.force(v.m[3] * fs, v.m[4] * fs, v.m[5] * fs, at)
+    }
+    v.tug -= dt
+    v.hull(mut w, dt)
+    v.trees(w, dt)
+    v.winch(dt)
+    v.hitch(dt)
+    v.water(w, dt)
+    // over on its side or roof: bent metal
+    if v.m[4] < 0.1 { if !v.tumbled { v.tumbled = true
+            if v.fragile && !v.passive { v.damage = mn(1.0, v.damage + 0.14 * v.s.tough) } } }
+    else if v.m[4] > 0.6 { v.tumbled = false }
+    // air
+    let sp = sq(v.v[0] * v.v[0] + v.v[1] * v.v[1] + v.v[2] * v.v[2])
+    let air = v.s.drag * 1.3 * 1.2 * sp
+    for k in 0..3 { v.f[k] -= air * v.v[k] }
+
+    let m = v.m
+    v.body_up_acc = (v.f[0] * m[3] + v.f[1] * m[4] + v.f[2] * m[5]) / mt
+    let cy2 = v.cargo_y * v.cargo_y
+    let cz2 = v.cargo_z * v.cargo_z
+    let ix = v.s.ix + v.cargo * (cy2 + cz2 + 0.3)
+    let iy = v.s.iy + v.cargo * (cz2 + 0.4)
+    let iz = v.s.iz + v.cargo * (cy2 + 0.3)
+    for k in 0..3 { v.v[k] += v.f[k] / mt * dt }
+    if (v.handbrake || v.brake > 0.5) && sp < 0.08 {     // parked: no trembling
+        let g = 1.0 - 6.0 * dt
+        for k in 0..3 { v.v[k] *= g
+            v.om[k] *= g }
+    }
+    // spin in body axes
+    let mo = v.mo
+    let om = v.om
+    let tx = mo[0] * m[0] + mo[1] * m[1] + mo[2] * m[2]
+    let ty = mo[0] * m[3] + mo[1] * m[4] + mo[2] * m[5]
+    let tz = mo[0] * m[6] + mo[1] * m[7] + mo[2] * m[8]
+    let ox = om[0] * m[0] + om[1] * m[1] + om[2] * m[2]
+    let oy = om[0] * m[3] + om[1] * m[4] + om[2] * m[5]
+    let oz = om[0] * m[6] + om[1] * m[7] + om[2] * m[8]
+    ox += (tx - (iz - iy) * oy * oz) / ix * dt
+    oy += (ty - (ix - iz) * oz * ox) / iy * dt
+    oz += (tz - (iy - ix) * ox * oy) / iz * dt
+    ox *= 1.0 - 0.05 * dt
+    oy *= 1.0 - 0.05 * dt
+    oz *= 1.0 - 0.05 * dt
+    ox = lim(ox, -9.0, 9.0)
+    oy = lim(oy, -9.0, 9.0)
+    oz = lim(oz, -9.0, 9.0)
+    for k in 0..3 { v.om[k] = m[k] * ox + m[3 + k] * oy + m[6 + k] * oz }
+    for k in 0..3 { v.p[k] += v.v[k] * dt }
+    v.mul_local(ox * dt / 2.0, oy * dt / 2.0, oz * dt / 2.0, 1.0)
+    v.mat()
+    let e: f32 = 12.0
+    if v.p[0] < e { v.p[0] = e
+        v.v[0] = 0.0 }
+    if v.p[2] < e { v.p[2] = e
+        v.v[2] = 0.0 }
+    if v.p[0] > N - e { v.p[0] = N - e
+        v.v[0] = 0.0 }
+    if v.p[2] > N - e { v.p[2] = N - e
+        v.v[2] = 0.0 }
+}
+
+// ------------------------------------------------------------------ driving help: what the electronics of a modern 4x4 do
+// brakes that don't lock, no needless wheelspin, no more steering than the front tyres can use, and a hand against spinning round
+/// the steering angle at which the front tyres give the most at this speed
+priv fn Vehicle.turn_most(v: Vehicle, fwd: f32) -> f32 {
+    let v2 = mx(4.0, fwd * fwd)
+    let n: f32 = 0.0
+    let h: f32 = 0.0
+    for i in 0..2 { if v.touch[i] { n += v.load[i]
+            h += v.hold[i] } }
+    let mu: f32 = if n > 400.0 { h / n } else { 0.6 }
+    if mu > 0.80 { mu = 0.80 }
+    mn(v.s.lock, std.f32.atan(v.s.wheelbase * mu * 9.81 / v2) + 0.055 + 0.05 * mn(1.0, 6.0 / mx(1.0, ab(fwd))))
+}
+/// what one tyre can still pass on along its rolling direction, Nm
+@inline(always)
+priv fn Vehicle.room(v: Vehicle, i: u64) -> f32 {
+    let a = v.hold[i] * v.hold[i] - v.side_f[i] * v.side_f[i]
+    v.s.r * mx(0.30 * v.hold[i], if a > 0.0 { sq(a) } else { 0.0 })
+}
+priv fn Vehicle.pedals(mut v: Vehicle, fwd: f32) {
+    if !v.help || v.passive { return }
+    let loose: f32 = 0.0
+    for i in 0..4 { loose += (v.wheel_mud[i] + v.wheel_sand[i] * (1.0 - v.wheel_tar[i]) + 0.6 * v.wheel_snow[i]) / 4.0 }
+    for i in 0..4 {
+        if !v.touch[i] { continue }
+        let most = v.room(i)
+        let free = 0.7 + ab(fwd) * 0.06
+        let lag = -v.slip[i] * sgn(fwd)
+        let late = lim((lag - free) / 1.5, 0.0, 1.0)
+        let fast = lim((v.slip[i] * v.gear_mode.to_f32() - free - 2.5 * loose) / 2.0, 0.0, 1.0)
+        if ab(fwd) > 1.2 && !(v.handbrake && i > 1) { v.brk[i] = mn(v.brk[i], most * (0.95 - 0.30 * mn(1.0, ab(v.steer) * 6.0)) * (1.0 - 0.75 * late)) }
+        if v.drive != L4 {
+            let t = most * (1.02 + 0.5 * mn(1.0, loose)) + 60.0
+            t *= (1.0 - 0.6 * fast) * v.ease
+            v.drv[i] = mx(-t, mn(t, v.drv[i]))
+        }
+    }
+}
+/// turns the car back when it swings further round than the wheels ask for, no harder than braking one wheel could
+priv fn Vehicle.steady(mut v: Vehicle, fwd: f32) {
+    if !v.help || v.passive || v.handbrake || ab(fwd) < 3.0 { v.ease = 1.0
+        return }
+    if v.m[4] < 0.7 { return }
+    let n: f32 = 0.0
+    let h: f32 = 0.0
+    let on: i32 = 0
+    for i in 0..4 { if v.touch[i] { on += 1
+            n += v.load[i]
+            h += v.hold[i] } }
+    if on < 3 { return }
+    let m = v.m
+    let turn = v.om[0] * m[3] + v.om[1] * m[4] + v.om[2] * m[5]
+    let most = h / n * 9.81 / ab(fwd)
+    let want = fwd * v.steer / (v.s.wheelbase * (1.0 + fwd * fwd / 700.0))
+    want = mx(-most, mn(most, want))
+    let e = turn - want
+    let side = v.v[0] * m[0] + v.v[1] * m[1] + v.v[2] * m[2]
+    let sl = side / ab(fwd)
+    e -= lim(if ab(sl) > 0.10 { (sl - sgn(sl) * 0.10) * 2.5 * sgn(fwd) } else { 0.0 }, -0.6, 0.6)
+    v.ease += (1.0 - mn(0.9, mx(0.0, ab(e) - 0.08) * 3.5) - v.ease) * 0.08
+    if ab(e) < 0.05 { return }
+    e -= sgn(e) * 0.05
+    let top = 0.60 * h * v.s.track * 0.5
+    let t = mx(-top, mn(top, -e * v.s.iy * 7.0))
+    for k in 0..3 { v.mo[k] += m[3 + k] * t }
+    let cost = ab(t) / (v.s.track * 0.5) * 0.5
+    for k in 0..3 { v.f[k] -= m[6 + k] * cost * sgn(fwd) }
+}
+
+// ------------------------------------------------------------------ engine to wheels
+priv fn Vehicle.curve(v: Vehicle, r: f32) -> f32 {
+    let a = r / 500.0
+    let i = a.to_i32_sat()
+    if i < 0 || a < 0.0 { return 0.0 }
+    let k = i.to_u64()
+    if k + 1 >= v.s.curve.len() { return 0.0 }
+    a -= i.to_f32()
+    v.s.curve[k] * (1.0 - a) + v.s.curve[k + 1] * a
+}
+priv fn Vehicle.drivetrain(mut v: Vehicle, dt: f32, fwd: f32) {
+    if v.passive {
+        v.engine_on = false
+        v.rpm = 0.0
+        v.eng_w = 0.0
+        v.gear_i = 0.02
+        let b = v.s.brake_n * v.s.r * mx(v.brake, if v.handbrake { 1.0 } else { 0.0 })
+        v.drv = [0.0; 4]
+        v.brk = [b, b, b, b]
+        return
+    }
+    let four = v.drive != H2
+    let low: f32 = if v.drive == L4 { v.s.low } else { 1.0 }
+    let health = 1.0 - 0.65 * v.damage
+    if v.fuel <= 0.0 { v.engine_on = false }
+    if v.flood > 1.0 { v.engine_on = false }
+    let front = (v.spin[0] + v.spin[1]) / 2.0
+    let rear = (v.spin[2] + v.spin[3]) / 2.0
+    let ws = if four { (front + rear) / 2.0 } else { rear }
+    let n_gears = v.s.gears.len().to_i32()
+    let ratio: f32 = if v.gear_mode == 0 { 0.0 } else { (if v.gear_mode > 0 { v.s.gears[(v.gear - 1).to_u64()] } else { -v.s.reverse }) * v.s.fin * low }
+    v.gear_i = 0.05 * ratio * ratio / (if four { 4.0 } else { 2.0 }) * v.s.mass / 2300.0
+    let turb = ws * ratio     // speed of the gearbox side
+    // gear changes
+    v.shift_t -= dt
+    v.shift_hold -= dt
+    if v.gear_mode > 0 && v.shift_hold <= 0.0 {
+        let up = 1900.0 + (v.s.redline - 2150.0) * v.throttle
+        let dn = 1050.0 + (v.s.redline * 0.34) * v.throttle
+        let tr = turb * 9.549
+        let grip = ab(fwd) > 0.55 * ab(ws * v.s.r)
+        if (tr > (if v.drive == L4 && v.throttle < 0.05 { v.s.redline * 1.05 } else { up }) && grip || v.drive == L4 && tr > v.s.redline * 0.9 && v.throttle > 0.5 && v.shift_hold < -1.2) && v.gear < n_gears {
+            v.gear += 1
+            v.shift_t = 0.22
+            v.shift_hold = 0.9
+        } else if tr < dn && v.gear > 1 && tr * v.s.gears[(v.gear - 2).to_u64()] / v.s.gears[(v.gear - 1).to_u64()] < v.s.redline * 0.82 {
+            v.gear -= 1
+            v.shift_t = 0.18
+            v.shift_hold = 0.6
+        }
+    } else if v.gear_mode <= 0 { v.gear = 1 }
+    v.thr_eff += ((if v.drive == L4 { sq(v.throttle) } else { v.throttle }) - v.thr_eff) * mn(1.0, dt * 9.0)
+    let te: f32 = 0.0
+    if v.engine_on {
+        let er = v.eng_w * 9.549
+        let cut: f32 = if er > v.s.redline { 0.0 } else { 1.0 }
+        let idle = lim((v.s.idle - er) / 120.0 + 0.22, 0.0, 1.0)
+        te = v.curve(mx(er, 500.0)) * mx(idle, v.thr_eff * cut) * (if v.shift_t > 0.0 { 0.25 } else { 1.0 }) * health - (6.0 + er * 0.009) * (v.s.mass / 2300.0) * (1.0 + (1.0 - v.thr_eff) * (if v.drive == L4 { 2.6 } else { 0.8 }))
+    } else { te = -40.0 }
+    // torque converter
+    let peak: f32 = 0.0
+    for c in v.s.curve { peak = mx(peak, c) }
+    v.labour(dt, fwd, peak)
+    te -= mx(0.0, te) * 0.45 * v.bog
+    let stall_w = v.s.redline * 0.52 / 9.549
+    let cc = peak / (stall_w * stall_w)
+    let tp: f32 = 0.0
+    let tt: f32 = 0.0
+    if v.gear_mode != 0 {
+        let sr: f32 = if v.eng_w > 5.0 { turb / v.eng_w } else { 0.0 }
+        if sr <= 1.0 {
+            let f = mn(1.0, (1.0 - sr) * 5.0)
+            tp = cc * v.eng_w * v.eng_w * f
+            tt = tp * (if sr < 0.85 { 1.9 - 0.9 * mx(0.0, sr) / 0.85 } else { 1.0 })
+            if v.throttle < 0.02 { tp *= 0.3
+                tt *= 0.3 }
+        } else {
+            let f = mn(1.0, (sr - 1.0) * 5.0)
+            tp = -cc * turb * turb * 0.22 * f
+            tt = tp
+        }
+    }
+    v.eng_w += (te - tp) / (0.22 * v.s.mass / 2300.0 + 0.05) * dt
+    let least: f32 = if v.engine_on { 45.0 } else { 0.0 }
+    if v.eng_w < least { v.eng_w = least }
+    v.rpm = v.eng_w * 9.549
+    if tt > 0.0 { tt *= 1.0 - 0.78 * v.bog }
+    let tout = tt * ratio * 0.9
+    v.out_torque = tout
+    // share torque: open differentials give both sides the same push
+    let share = if four { tout / 4.0 } else { tout / 2.0 }
+    let ahead: f32 = if four { share } else { 0.0 }
+    v.drv = [ahead, ahead, share, share]
+    // brakes
+    let hold: f32 = 0.0
+    if v.throttle < 0.02 && ab(fwd) < 1.1 && !v.winch_on && v.gear_mode != 0 { hold = mn(0.7, (1.1 - ab(fwd)) * 1.2) }
+    for i in 0..4 { v.brk[i] = v.s.brake_n * v.s.r * ((if i < 2 { 1.15 } else { 0.8 }) * mx(v.brake, hold)) + (if v.handbrake && i > 1 { v.s.brake_n * v.s.r * 1.3 } else { 0.0 }) }
+    // brakes warm up with the work they do and fade once hot; the wind cools them
+    let heat: f32 = 0.0
+    for i in 0..4 {
+        heat += mn(v.brk[i], v.load[i] * v.s.r) * ab(v.spin[i])
+        v.brk[i] *= 1.0 - 0.65 * lim(v.brake_heat - 1.0, 0.0, 1.0)
+    }
+    v.brake_heat = lim(v.brake_heat + (heat / (v.s.mass * 380.0) - v.brake_heat * (0.010 + 0.0012 * ab(fwd))) * dt, 0.0, 2.2)
+    // fuel: litres, sped up so a tank matters within one long drive
+    v.fuel = mx(0.0, v.fuel - (if v.engine_on { (0.00035 + mx(0.0, te) * v.eng_w * 0.0000000105 * 1.6) * dt * 2.2 } else { 0.0 }))
+    if !v.engine_on && v.fuel > 0.0 && v.flood <= 0.0 {
+        v.stall += dt
+        if v.stall > 1.2 { v.engine_on = true
+            v.eng_w = 60.0
+            v.stall = 0.0 }
+    } else { v.stall = 0.0 }
+}
+/// What the slope asks against what the engine can hold in high range. Speed helps for a while; too much for too long stalls it.
+priv fn Vehicle.labour(mut v: Vehicle, dt: f32, fwd: f32, peak: f32) {
+    let gm = v.gear_mode.to_f32()
+    let up = v.m[7] * gm
+    let want: f32 = 0.0
+    if v.drive != L4 && up > 0.06 && v.throttle > 0.05 {
+        let all = v.s.mass + v.cargo + (if v.trailer >= 0 { v.trail_body.mass + v.trail_body.cargo } else { 0.0 })
+        let can = peak * v.s.gears[0] * v.s.fin / v.s.r * 0.36
+        want = lim((all * 9.81 * up / can - 1.0 - mx(0.0, fwd * gm) * 0.05) * 2.2, 0.0, 1.0)
+    }
+    v.bog += mx(-2.5 * dt, mn(0.9 * dt, want - v.bog))
+    v.bog_t = if v.bog > 0.85 && fwd * gm < 0.7 && v.throttle > 0.3 && v.engine_on { v.bog_t + dt } else { mx(0.0, v.bog_t - dt) }
+    if v.bog_t > 2.2 { v.engine_on = false
+        v.stalls += 1
+        v.bog_t = 0.0
+        v.stall = -0.6 }
+}
+/// Wheels on one axle, or front and rear, are tied together when locked. Works on speeds, so it can't drift apart.
+priv fn Vehicle.ties(mut v: Vehicle) {
+    if v.lockers { v.tie(2, 3)
+        if v.drive != H2 { v.tie(0, 1) } }
+    else { v.limited(2, 3, 55.0)
+        v.limited(0, 1, 18.0) }
+    if v.passive { return }
+    if v.drive != H2 {
+        let a = (v.spin[0] + v.spin[1]) / 2.0
+        let b = (v.spin[2] + v.spin[3]) / 2.0
+        let d = (b - a) / 2.0
+        v.spin[0] += d
+        v.spin[1] += d
+        v.spin[2] -= d
+        v.spin[3] -= d
+    }
+}
+@inline(always)
+priv fn Vehicle.tie(mut v: Vehicle, a: u64, b: u64) { let x = (v.spin[a] + v.spin[b]) / 2.0
+    v.spin[a] = x
+    v.spin[b] = x }
+@inline(always)
+priv fn Vehicle.limited(mut v: Vehicle, a: u64, b: u64, nm: f32) {
+    let most = nm / v.s.wheel_i * DT * 2.0
+    let d = mx(-most, mn(most, v.spin[a] - v.spin[b])) / 2.0
+    v.spin[a] -= d
+    v.spin[b] += d
+}
+
+// ------------------------------------------------------------------ one tyre
+priv fn Vehicle.wheel(mut v: Vehicle, mut w: world.World, i: u64, dt: f32, fwd: f32) {
+    let front = i < 2
+    let left = i & 1 == 0
+    let m = v.m
+    let mass = v.s.mass
+    let r = v.s.r
+    let ww = v.s.w
+    let lx = if left { v.s.track / 2.0 } else { -v.s.track / 2.0 }
+    let hub = v.point(lx, v.s.hub_y + v.sus[i], if front { v.s.z_front } else { v.s.z_rear() })
+    let st: f32 = 0.0
+    if front && ab(v.steer) > 0.001 {
+        let rad = v.s.wheelbase / std.f32.tan(v.steer)
+        st = std.f32.atan(v.s.wheelbase / (rad - lx))
+    }
+    let (sn, c) = std.f32.sin_cos(st)
+    let fd: [f32; 3] = [m[6] * c + m[0] * sn, m[7] * c + m[1] * sn, m[8] * c + m[2] * sn]     // rolling direction
+    let ax: [f32; 3] = [m[0] * c - m[6] * sn, m[1] * c - m[7] * sn, m[2] * c - m[8] * sn]     // axle, pointing left
+    let u: [f32; 3] = [m[3], m[4], m[5]]
+    v.rk.clear()
+    for k in w.rocks_near(hub[0], hub[2]) { v.rk.push(k) }
+    let rocks = v.rk.len()
+    let soil = w.soil(hub[0], hub[2])
+    // speed of the hub
+    let hv = v.vel_at(hub)
+    for k in 0..3 { hv[k] += u[k] * v.vs[i] }
+    let kk_ = (if v.passive { (mass + v.cargo * 0.6) * 0.8 } else { mass }) * (if v.soft { 72.0 } else { 95.0 }) / 3.0
+    let sum: [f32; 3] = [0.0; 3]
+    let at: [f32; 3] = [0.0; 3]
+    let sw: f32 = 0.0
+    let rock_w: f32 = 0.0
+    let dig: f32 = 0.0
+    let area = r * 0.244 * ww / 3.0
+    let sink_sum: f32 = 0.0
+    let wsp = ab(v.spin[i] * r - (hv[0] * fd[0] + hv[1] * fd[1] + hv[2] * fd[2]))
+    let th = mx(0.004, soil.t)
+    let flo = (if v.soft { 1.35 } else { 1.0 }) * (1.0 + 0.5 * soil.sand * mn(1.0, ab(fwd) / 8.0)) * (if v.passive { 1.0 + 0.6 * soil.sand + 0.6 * soil.mud + 0.4 * soil.snow } else { 1.0 }) * v.s.wide
+    let damp = mass * (if v.passive { 0.11 } else { 0.055 })
+    let roll_loss = v.s.roll_loss
+    let tugged: f32 = if v.tug > 0.0 { 0.4 } else { 1.0 }
+    let bk = -sgn(v.spin[i] * r - fwd) * (r + 0.28)
+    for a in 0..NA {
+        let sa = SA[a]
+        let ca = CA[a]
+        let dx = fd[0] * sa - u[0] * ca
+        let dy = fd[1] * sa - u[1] * ca
+        let dz = fd[2] * sa - u[2] * ca
+        if dy > -0.15 { continue }
+        for kk in 0..3 {
+            let k: f32 = if kk == 0 { 0.0 } else if kk == 1 { 1.0 } else { -1.0 }
+            let wo = k * ww * 0.36
+            let px = hub[0] + dx * r + ax[0] * wo
+            let py = hub[1] + dy * r + ax[1] * wo
+            let pz = hub[2] + dz * r + ax[2] * wo
+            let g = w.ground(px, pz)
+            let on_rock = false
+            for j in 0..rocks { let t = w.rock_at(v.rk[j], px, pz)
+                if t > g { g = t
+                    on_rock = true } }
+            let pen = g - py
+            if pen <= 0.0 { if kk == 0 && pen < -0.14 && rocks == 0 { break }
+                continue }     // the middle is well clear: so are the edges
+            let pr = mn(0.16, pen * -dy)
+            let vn = (hv[0] * dx + hv[2] * dz) * roll_loss + hv[1] * dy     // closing speed
+            let f = kk_ * pr * (1.0 + pr * 9.0) + mx(-0.6 * kk_ * pr, mn(900.0, vn * damp))
+            if f <= 0.0 { continue }
+            if !on_rock && soil.t > 0.012 {
+                let rr = w.pressed(px, pz) / th
+                let r2 = rr * rr
+                let sup = soil.p0 + soil.p1 * (if rr > 0.0 { r2 } else { 0.0 }) + (if rr > 0.75 { 2200000.0 * (rr - 0.75) * (rr - 0.75) } else { 0.0 })
+                sup *= flo * (1.0 - 0.55 * sa * sa)     // a loose edge is easier to push over than a floor
+                if rr < 1.0 && (sa > 0.4 || sa < -0.4) { f = mn(f, sup * area * 1.35) }
+                let over = f / area - sup
+                let give: f32 = 0.0
+                if over > 0.0 && rr < 1.25 { give = mn(pen * 0.5, over / soil.eta * dt) }
+                // a spinning tyre throws soil out from under itself
+                if wsp > 0.5 && rr < 1.45 && ca > 0.75 { give += tugged * soil.slip_gain * mn(6.0, wsp) * 0.035 * dt * (1.45 - rr) * mn(1.0, f / 200.0) }
+                if give > 0.0 {
+                    w.press(px, pz, give, give * 14.0 + dt * 0.6)
+                    dig += give
+                    let spill = give * (0.16 * soil.mud + 0.08 * soil.snow)
+                    if kk != 0 && spill > 0.0 {
+                        let o = k * (ww * 0.5 + 0.11)
+                        w.press(hub[0] + dx * r + ax[0] * o, hub[2] + dz * r + ax[2] * o, -spill * 2.0, spill * 5.0)
+                    }
+                    if wsp > 1.5 && ca > 0.75 { w.press(hub[0] + fd[0] * bk + ax[0] * wo, hub[2] + fd[2] * bk + ax[2] * wo, -give * 0.30, give * 5.0) }
+                }
+                sink_sum += rr * th * f
+            } else if !on_rock { w.press(px, pz, 0.0, dt * 0.8) }
+            sum[0] -= dx * f
+            sum[1] -= dy * f
+            sum[2] -= dz * f
+            sw += f
+            at[0] += px * f
+            at[1] += py * f
+            at[2] += pz * f
+            if on_rock { rock_w += f }
+        }
+    }
+    let n = sq(sum[0] * sum[0] + sum[1] * sum[1] + sum[2] * sum[2])
+    v.back[i] = -(sum[0] * m[6] + sum[1] * m[7] + sum[2] * m[8])
+    // what is being pulled runs on wide soft tyres in the tracks of the car ahead: half the push of soft ground against it is gone
+    if v.tug > 0.0 && v.back[i] > 0.0 {
+        let ease = -0.65 * mn(1.0, soil.t * 14.0) * mn(0.0, sum[0] * fd[0] + sum[1] * fd[1] + sum[2] * fd[2])
+        for k in 0..3 { sum[k] += fd[k] * ease }
+    }
+    v.load[i] = n
+    v.dug[i] = dig
+    v.wheel_mud[i] = soil.mud
+    v.wheel_snow[i] = soil.snow
+    v.wheel_ice[i] = soil.ice
+    v.wheel_water[i] = mx(0.0, if soil.water > 0.0 { soil.water_y - (hub[1] - r) } else { 0.0 })
+    v.wheel_sand[i] = soil.sand
+    v.wheel_tar[i] = soil.packed
+    v.touch[i] = n > 40.0
+    v.tyre_f[i] = 0.0
+    let inertia = v.s.wheel_i + (if v.drive == H2 && front { 0.0 } else { v.gear_i })
+    let spin = v.spin[i]
+    if n > 40.0 {
+        for k in 0..3 { at[k] /= sw }
+        rock_w /= sw
+        v.sink[i] = sink_sum / sw
+        v.cx[i] = at[0]
+        v.cy[i] = at[1]
+        v.cz[i] = at[2]
+        let nx = sum[0] / n
+        let ny = sum[1] / n
+        let nz = sum[2] / n
+        let d = fd[0] * nx + fd[1] * ny + fd[2] * nz
+        let tx = fd[0] - nx * d
+        let ty = fd[1] - ny * d
+        let tz = fd[2] - nz * d
+        let tl = sq(tx * tx + ty * ty + tz * tz)
+        if tl > 0.05 {
+            tx /= tl
+            ty /= tl
+            tz /= tl
+            let bx = ny * tz - nz * ty
+            let by = nz * tx - nx * tz
+            let bz = nx * ty - ny * tx
+            let pv = v.vel_at(at)
+            if soil.sand > 0.3 && soil.steep > 0.45 && rock_w < 0.5 {     // a slip face runs down and takes the wheel along
+                let fl = mn(0.7, (soil.steep - 0.45) * 3.0) * soil.sand * (1.0 - soil.packed) / soil.steep
+                pv[0] += soil.gx * fl
+                pv[2] += soil.gz * fl
+            }
+            let vl = pv[0] * tx + pv[1] * ty + pv[2] * tz
+            let vb = pv[0] * bx + pv[1] * by + pv[2] * bz
+            let sl = vl - spin * r
+            v.slip[i] = -sl
+            v.lat_slip[i] = vb
+            let mu = soil.mu * (1.0 - rock_w) + 0.78 * rock_w
+            let bite = (1.0 - rock_w) * (1.0 - soil.ice) * (soil.mud * v.s.grip_mud + soil.snow * v.s.grip_snow + soil.sand * v.s.grip_sand)
+            let side = (1.0 + bite * 0.5) * (1.0 - (1.0 - rock_w) * 0.10 * (soil.packed * (1.0 - 0.7 * soil.tar) + 0.5 * soil.snow) - (if v.soft { 0.1 * soil.tar } else { 0.0 }))
+            mu *= 1.0 + bite
+            mu *= lim(1.06 - 0.06 * n / (mass * 2.45), 0.78, 1.04)     // the harder a tyre is pressed down, the less it holds per kilo
+            if v.soft { mu *= 1.0 + 0.08 * (soil.sand + soil.snow + 0.5 * soil.mud) - 0.05 * soil.tar }
+            let ss = sq(sl * sl + vb * vb)
+            // grip fades once the tread lets go; in mud and snow a fast tyre cleans itself and claws some back
+            let fade = 1.0 - (if soil.ice > 0.5 { 0.35 } else { 0.20 - 0.07 * soil.packed * (1.0 - soil.snow) + 0.06 * soil.snow }) * mn(1.0, ss / 2.5)
+            let paddle = (1.0 - rock_w) * (soil.mud * 0.16 + soil.snow * 0.10) * mn(1.0, mx(0.0, ab(spin) * r - 1.0) / 6.0)
+            // walls of the rut help sideways and a bit forwards
+            let cap = n * (mu * fade + paddle) + mn(0.3, v.sink[i]) * mass * 0.5
+            if v.chocks { cap *= 1.7 }
+            v.hold[i] = n * mu
+            let kt = mass * 52.0
+            let ct = mass * 0.24
+            let relax = mn(0.5, ab(spin) * r / 0.16 * dt)
+            v.zx[i] += sl * dt
+            v.zy[i] += vb * dt
+            let fl = -(kt * v.zx[i] + ct * sl)
+            let fb = -(kt * v.zy[i] + ct * vb)
+            let ff = sq(fl * fl + fb * fb / (side * side))
+            if ff > cap {
+                let g = cap / ff
+                fl *= g
+                fb *= g
+                v.zx[i] = -fl / kt
+                v.zy[i] = -fb / kt
+            }
+            v.zx[i] *= 1.0 - relax * 0.55
+            v.zy[i] *= 1.0 - relax * 0.24
+            v.tyre_f[i] = fl
+            v.side_f[i] = fb
+            sum[0] += tx * fl + bx * fb
+            sum[1] += ty * fl + by * fb
+            sum[2] += tz * fl + bz * fb
+            spin += (v.drv[i] - fl * r - sgn(spin) * n * r * (if v.soft { 0.024 } else { 0.014 }) * mn(1.0, ab(spin) * 2.0)) / inertia * dt
+        }
+    } else {
+        v.zx[i] = 0.0
+        v.zy[i] = 0.0
+        v.slip[i] = spin * r - fwd
+        v.lat_slip[i] = 0.0
+        v.sink[i] = 0.0
+        v.cx[i] = hub[0] - u[0] * r
+        v.cy[i] = hub[1] - u[1] * r
+        v.cz[i] = hub[2] - u[2] * r
+        spin += v.drv[i] / inertia * dt
+    }
+    // mud clings: the faster you push through it, the harder it holds
+    if n > 40.0 && soil.mud > 0.05 {
+        let k = mass * 0.30 * soil.mud * soil.t * mn(1.0, n / (mass * 2.4))
+        sum[0] -= hv[0] * k
+        sum[2] -= hv[2] * k
+    }
+    // water and mud stirred by the wheel
+    spin *= 1.0 - mn(0.5, (v.wheel_water[i] * 1.2 + (if v.touch[i] { soil.mud * v.sink[i] * 2.0 } else { 0.0 })) * dt)
+    // brakes can stop a wheel but never turn it backwards
+    let bm = v.brk[i] / inertia * dt
+    if ab(spin) <= bm { spin = 0.0 } else { spin -= sgn(spin) * bm }
+    v.spin[i] = spin
+    if i == 3 { v.ties() }
+    v.roll[i] += v.spin[i] * dt
+    if v.roll[i] > 6.2831853 * 64.0 { v.roll[i] -= 6.2831853 * 64.0 }
+    if v.roll[i] < 0.0 { v.roll[i] += 6.2831853 * 64.0 }
+    // the part along the spring moves the hub, the rest pushes the body directly
+    let up = sum[0] * u[0] + sum[1] * u[1] + sum[2] * u[2]
+    v.hub_up[i] = up
+    if n > 40.0 { v.force(sum[0] - u[0] * up, sum[1] - u[1] * up, sum[2] - u[2] * up, at) }
+}
+
+// ------------------------------------------------------------------ body against ground, trees, rope, water
+priv fn Vehicle.hull(mut v: Vehicle, mut w: world.World, dt: f32) {
+    let mass = v.s.mass
+    let n = v.s.pts.len()
+    let i: u64 = 0
+    while i + 2 < n {
+        let lx = v.s.pts[i]
+        let ly = v.s.pts[i + 1]
+        let lz = v.s.pts[i + 2]
+        i += 3
+        if ly < -0.45 && !v.handbrake && v.passive_trailer() { continue }     // the front leg is wound up while it is being pulled
+        let at = v.point(lx, ly, lz)
+        let x = at[0]
+        let z = at[2]
+        let g = w.ground(x, z)
+        let rock = false
+        for r in w.rocks_near(x, z) { let t = w.rock_at(r, x, z)
+            if t > g { g = t
+                rock = true } }
+        let pen = g - at[1]
+        if pen <= 0.0 { continue }
+        let pv = v.vel_at(at)
+        // slope of whatever it touches
+        let e: f32 = 0.12
+        let gx: f32 = 0.0
+        let gz: f32 = 0.0
+        if !rock {
+            gx = lim((w.ground(x + e, z) - w.ground(x - e, z)) / (2.0 * e), -1.0, 1.0)
+            gz = lim((w.ground(x, z + e) - w.ground(x, z - e)) / (2.0 * e), -1.0, 1.0)
+        }
+        let l = sq(gx * gx + gz * gz + 1.0)
+        let nx = -gx / l
+        let ny = 1.0 / l
+        let nz = -gz / l
+        let vn = pv[0] * nx + pv[1] * ny + pv[2] * nz
+        let f = mass * 62.0 * mn(pen, 0.5) * 2.0 - mass * 1.6 * vn
+        let mu: f32 = 0.36
+        let deep: f32 = 0.0
+        if !rock {
+            let soil = w.soil(x, z)
+            deep = soil.t
+            if soil.t > 0.03 {
+                let rr = w.pressed(x, z) / soil.t
+                let area: f32 = 0.13
+                let sup = (soil.p0 * 0.8 + soil.p1 * mx(0.0, rr) + (if rr > 0.7 { 900000.0 * (rr - 0.7) } else { 0.0 })) * area
+                if f > sup && rr < 1.1 {
+                    let give = mn(pen, (f - sup) / area / (soil.eta * 2.5) * dt)
+                    for k in 0..4 { w.press(x + (k & 1).to_f32() * 0.14 - 0.07, z + (k >> 1).to_f32() * 0.14 - 0.07, give, give * 3.0) }
+                }
+                if rr < 1.0 { f = mn(f, sup + mass * 3.0) }
+                mu = 0.30
+                let dr = soil.p0 * 0.012 * mn(1.0, pen * 5.0)
+                v.force(-pv[0] * dr, -pv[1] * dr * 0.5, -pv[2] * dr, at)
+            }
+            if soil.ice > 0.5 { mu = 0.08 }
+        }
+        if f <= 0.0 { continue }
+        let tx = pv[0] - vn * nx
+        let ty = pv[1] - vn * ny
+        let tz = pv[2] - vn * nz
+        let tv = sq(tx * tx + ty * ty + tz * tz)
+        let ff = mn(mu * f, tv * mass * 0.9)
+        let k: f32 = if tv > 0.001 { ff / tv } else { 0.0 }
+        v.force(nx * f - tx * k, ny * f - ty * k, nz * f - tz * k, at)
+        v.scrape = mx(v.scrape, mn(1.0, tv * 0.25) * (if rock { 1.0 } else { 0.35 }))
+        if vn < -1.6 && (rock || deep < 0.1) { v.bang(-vn - 1.2, at) }
+    }
+}
+/// one blow counts once
+pub fn Vehicle.bang(mut v: Vehicle, sp: f32, at: [f32; 3]) {
+    if sp > v.last_bang {
+        if v.fragile { v.damage = mn(1.0, v.damage + (hurt(sp) - hurt(v.last_bang)) * v.s.tough * (if at[1] < v.p[1] - 0.15 { v.s.guard } else { 1.0 })) }
+        v.last_bang = sp
+        v.hit_cool = 0.5
+    }
+    if sp > v.hit { v.hit = sp
+        v.hx = at[0]
+        v.hy = at[1]
+        v.hz = at[2] }
+}
+priv fn hurt(sp: f32) -> f32 { let s = mx(0.0, sp - 1.6)
+    s * s * 0.0036 }
+
+priv fn Vehicle.trees(mut v: Vehicle, w: world.World, dt: f32) {
+    let gx = (v.p[0] / 8.0).to_i32_sat()
+    let gz = (v.p[2] / 8.0).to_i32_sat()
+    let hw = v.s.width / 2.0
+    let zf = v.s.z_back + v.s.length
+    let zb = v.s.z_back
+    for az in gz - 1..gz + 2 { for ax in gx - 1..gx + 2 { for t0 in w.trees_in(ax, az) {
+        let t = t0.to_u64()
+        let tx = w.trees[t]
+        let tz = w.trees[t + 1]
+        let ddx = tx - v.p[0]
+        let ddz = tz - v.p[2]
+        if ddx * ddx + ddz * ddz > 12.0 { continue }
+        let r = w.tree_radius(t)
+        if r <= 0.0 {     // bushes and young trees bend out of the way and only slow the car a little
+            let lx = ddx * v.m[0] + ddz * v.m[2]
+            let lz = ddx * v.m[6] + ddz * v.m[8]
+            if ab(lx) < hw && lz > zb && lz < zf {
+                let k = v.s.mass * 0.16 * mn(1.2, w.trees[t + 2] * 1.6)
+                let p = v.p
+                v.force(-v.v[0] * k, 0.0, -v.v[2] * k, p)
+            }
+            continue
+        }
+        v.pillar(w, tx, tz, r, hw, zf, zb)
+    } } }
+    for c in w.solids { if v.close_to(c) { v.pillar(w, c[0], c[1], c[2], hw, zf, zb) } }
+    for i in 0..v.posts.len() { let c = v.posts[i]
+        if v.close_to(c) { v.pillar(w, c[0], c[1], c[2], hw, zf, zb) } }
+    v.rub *= 0.9
+    for i in 0..v.walls.len() { v.wall(i, hw, zf, zb, dt) }
+}
+@inline(always)
+priv fn Vehicle.close_to(v: Vehicle, c: [f32; 3]) -> bool {
+    let dx = c[0] - v.p[0]
+    let dz = c[1] - v.p[2]
+    let rr = c[2] + 4.0
+    dx * dx + dz * dz < rr * rr
+}
+/// A car struck rail `i` of our list at this many metres a second: it bends, and wood may give way. True when the rail no longer holds.
+priv fn Vehicle.strike(mut v: Vehicle, i: u64, sp: f32, mass: f32) -> bool {
+    let k = v.walls[i].kind
+    if k == WOOD && sp * sq(mass / 2200.0) > 10.0 { v.bend(i, WOODB)
+        return true }
+    if sp > 2.2 { v.bend(i, if k == RAIL { RAILB } else if k == BLOCK { BLOCKB } else { k }) }
+    k == WOODB || k == GONE
+}
+priv fn Vehicle.bend(mut v: Vehicle, i: u64, kind: i32) {
+    if v.walls[i].kind == kind { return }
+    let id = v.walls[i].id
+    v.walls[i].kind = kind
+    v.struck.push((id, kind))
+}
+/// The side the middle of the car is on is the side it is held on, so it slides along and never catches on a joint.
+priv fn Vehicle.wall(mut v: Vehicle, i: u64, hw: f32, zf: f32, zb: f32, dt: f32) {
+    let c = v.walls[i]
+    let dx = v.p[0] - c.x
+    let dz = v.p[2] - c.z
+    let along = dx * c.dx + dz * c.dz
+    let reach = 4.5 + v.s.length * 0.5
+    if along < -reach || along > c.l + reach { return }
+    let d0 = dx * c.dz - dz * c.dx
+    if d0 > reach || d0 < -reach { return }
+    let sd: f32 = if d0 > 0.0 { 1.0 } else { -1.0 }
+    let nx = c.dz * sd
+    let nz = -c.dx * sd
+    let bent = false
+    let steps: [f32; 4] = [0.0, 0.33, 0.67, 1.0]
+    let mass = v.s.mass
+    for n in 0..8 {
+        let lx = if n & 1 == 0 { hw } else { -hw }
+        let lz = zb + (zf - zb) * steps[n >> 1]
+        let x = v.p[0] + lx * v.m[0] + lz * v.m[6]
+        let z = v.p[2] + lx * v.m[2] + lz * v.m[8]
+        let t = (x - c.x) * c.dx + (z - c.z) * c.dz
+        if t < -0.02 || t > c.l + 0.02 { continue }
+        let d = ((x - c.x) * c.dz - (z - c.z) * c.dx) * sd
+        let pen = c.half - d
+        if pen <= 0.0 || pen > 1.1 { continue }
+        let ry = c.y + c.slope * t + 0.55
+        let yb = v.p[1] + lx * v.m[1] + lz * v.m[7]
+        if yb + v.s.belly > ry + 0.3 || yb + v.s.height < ry - 0.4 { continue }
+        if v.strike(i, 0.0, 1.0) { return }
+        let at: [f32; 3] = [x, mx(yb - 0.35, mn(yb, ry)), z]
+        let pv = v.vel_at(at)
+        let vn = pv[0] * nx + pv[2] * nz
+        if vn < -2.2 && !bent {
+            bent = true
+            if v.strike(i, -vn, mass) {
+                let k = mass * 1.6 / dt
+                v.force(nx * k, 0.0, nz * k, at)
+                v.bang(-vn * 0.7, at)
+                return
+            }
+        }
+        let f = mx(0.0, mass * 170.0 * mn(pen, 0.25) - mass * 7.0 * mn(0.0, vn) - mass * 1.5 * mx(0.0, vn))
+        let tx = pv[0] - vn * nx
+        let tz = pv[2] - vn * nz
+        let tv = sq(tx * tx + tz * tz + pv[1] * pv[1])
+        let k: f32 = if tv > 0.001 { mn((if c.half > 0.2 { 0.26 } else { 0.17 }) * f, tv * mass) / tv } else { 0.0 }
+        v.force(nx * f - tx * k, -pv[1] * k, nz * f - tz * k, at)
+        if tv > 1.5 {
+            if tv > v.rub { v.rub = tv
+                v.rub_x = at[0]
+                v.rub_y = at[1]
+                v.rub_z = at[2]
+                v.dusty = c.half > 0.2 || v.walls[i].kind == WOOD }
+            v.scrape = mx(v.scrape, mn(1.0, tv * 0.09))
+            if v.fragile { v.damage = mn(1.0, v.damage + tv * v.s.tough * 0.00035 * dt) }
+        }
+        if vn < -1.0 { v.bang(-vn, at) }
+    }
+}
+priv fn Vehicle.pillar(mut v: Vehicle, w: world.World, tx: f32, tz: f32, r: f32, hw: f32, zf: f32, zb: f32) {
+    // work in the plan view of the body at a height the trunk really has
+    let m = v.m
+    let rel = w.base(tx, tz) + 0.9 - v.p[1]
+    let dx = tx - v.p[0]
+    let dz = tz - v.p[2]
+    let lx = dx * m[0] + rel * m[1] + dz * m[2]
+    let lz = dx * m[6] + rel * m[7] + dz * m[8]
+    let nx = lim(lx, -hw, hw)
+    let nz = lim(lz, zb, zf)
+    let ex = lx - nx
+    let ez = lz - nz
+    let d2 = ex * ex + ez * ez
+    if d2 > r * r { return }
+    let px: f32 = 0.0
+    let pz: f32 = 0.0
+    let pen: f32 = 0.0
+    if d2 > 0.000001 {
+        let d = sq(d2)
+        pen = r - d
+        px = -ex / d
+        pz = -ez / d
+    } else {
+        let a = hw - ab(lx)
+        let b = mn(zf - lz, lz - zb)
+        if a < b { px = if lx > 0.0 { -1.0 } else { 1.0 }
+            pen = r + a }
+        else { pz = if zf - lz < lz - zb { -1.0 } else { 1.0 }
+            pen = r + b }
+    }
+    let at = v.point(nx, -0.05, nz)
+    let n: [f32; 3] = [m[0] * px + m[6] * pz, m[1] * px + m[7] * pz, m[2] * px + m[8] * pz]
+    let pv = v.vel_at(at)
+    let mass = v.s.mass
+    let vn = pv[0] * n[0] + pv[1] * n[1] + pv[2] * n[2]
+    let f = mass * 220.0 * mn(pen, 0.4) - mass * 7.0 * mn(0.0, vn)
+    let ax = pv[0] - vn * n[0]
+    let ay = pv[1] - vn * n[1]
+    let az = pv[2] - vn * n[2]
+    let tv = sq(ax * ax + ay * ay + az * az)
+    let k: f32 = if tv > 0.001 { mn(0.35 * f, tv * mass) / tv } else { 0.0 }
+    v.force(n[0] * f - ax * k, n[1] * f - ay * k, n[2] * f - az * k, at)
+    if vn < -1.0 { v.bang(-vn, at) }
+}
+
+/// strong enough for the winch rope?
+pub fn holds(w: world.World, t: u64) -> bool { let k = w.trees[t + 4].to_i32()
+    k != 4 && k != 7 && k != 10 && k < 21 && w.trees[t + 2] >= 0.61 }
+/// Hook the rope to the best tree or rock within reach. Returns false when there is nothing to pull on.
+pub fn Vehicle.hook(mut v: Vehicle, w: world.World, want_rear: bool) -> bool {
+    let best: f32 = 1000000000.0
+    let bx: f32 = 0.0
+    let by: f32 = 0.0
+    let bz: f32 = 0.0
+    let br = false
+    let m = v.m
+    let rope = v.s.rope
+    for end in 0..2 {
+        let rear = end == 1
+        if want_rear && !rear { continue }
+        let o = v.point(0.0, -0.05, if rear { v.s.z_back } else { v.s.z_back + v.s.length })
+        let dir: f32 = if rear { -1.0 } else { 1.0 }
+        let gx = (o[0] / 8.0).to_i32_sat()
+        let gz = (o[2] / 8.0).to_i32_sat()
+        let n = (rope / 8.0).to_i32() + 1
+        for c in gz - n..gz + n + 1 { for a in gx - n..gx + n + 1 { for t0 in w.trees_in(a, c) {
+            let t = t0.to_u64()
+            if !holds(w, t) { continue }
+            let dx = w.trees[t] - o[0]
+            let dz = w.trees[t + 1] - o[2]
+            let d = sq(dx * dx + dz * dz)
+            if d > rope || d < 3.0 { continue }
+            let cs = (dx * m[6] + dz * m[8]) * dir / d
+            if cs < 0.5 { continue }
+            let score = d * 0.6 + (1.0 - cs) * 45.0 + (if rear { 25.0 } else { 0.0 })
+            if score < best { best = score
+                bx = w.trees[t]
+                bz = w.trees[t + 1]
+                by = w.base(bx, bz) + 1.0
+                br = rear }
+        } } }
+        for c in gz - n..gz + n + 1 { for a in gx - n..gx + n + 1 { for t0 in w.rocks_near((a * 8 + 1).to_f32(), (c * 8 + 1).to_f32()) {
+            let t = t0.to_u64()
+            let dx = w.rocks[t] - o[0]
+            let dz = w.rocks[t + 1] - o[2]
+            let d = sq(dx * dx + dz * dz)
+            if d > rope || d < 3.0 || w.rocks[t + 2] < 1.1 { continue }
+            let cs = (dx * m[6] + dz * m[8]) * dir / d
+            if cs < 0.5 { continue }
+            let score = d * 0.6 + (1.0 - cs) * 45.0 + 6.0 + (if rear { 25.0 } else { 0.0 })
+            if score < best { best = score
+                bx = w.rocks[t]
+                bz = w.rocks[t + 1]
+                by = w.base(bx, bz) + 0.4 * w.rocks[t + 2]
+                br = rear }
+        } } }
+    }
+    // no good tree: a ground anchor is dug in up to 24 m ahead, on the road if there is one. It holds less than a tree
+    v.anchored = false
+    for j in 0..7 {
+        let k = j.to_f32() - 3.0
+        let end = v.point(0.0, 0.0, v.s.z_back + (if want_rear { 0.0 } else { v.s.length }))
+        let a = v.yaw() + (if want_rear { std.f32.PI } else { 0.0 }) + k * 0.16
+        let x = end[0] + std.f32.sin(a) * 24.0
+        let z = end[2] + std.f32.cos(a) * 24.0
+        if x < 20.0 || z < 20.0 || x > N - 20.0 || z > N - 20.0 { continue }
+        let score = 25.0 + ab(k) * 1.5 + mx(0.0, w.land.water_at(x, z) - w.base(x, z)) * 30.0
+        if w.land.road(x, z) is .Some(r) { score += mn(6.0, r.d) } else { score += 6.0 }
+        if score < best { best = score
+            bx = x
+            bz = z
+            by = w.base(x, z) + 0.15
+            br = want_rear
+            v.anchored = true }
+    }
+    if best > 100000000.0 { return false }
+    v.roped = -1
+    v.anchor = [bx, by, bz]
+    v.winch_rear = br
+    v.winch_on = true
+    v.rope_now = v.rope_len()
+    v.rope_l = v.rope_now + 0.15
+    v.rope_f = 0.0
+    true
+}
+pub fn Vehicle.rope_len(v: Vehicle) -> f32 { v3.len(v3.sub(v.point(0.0, -0.05, v.rope_z()), v.anchor)) }
+pub fn Vehicle.unhook(mut v: Vehicle) {
+    v.winch_on = false
+    v.roped = -1
+    v.rope_f = 0.0
+}
+/// distance from our ball to the coupling of a trailer
+pub fn Vehicle.gap(v: Vehicle, t: Body) -> f32 {
+    let a = v.point(0.0, HY, v.hitch_z())
+    let b = t.point(0.0, HY + 0.16, t.tongue_z())
+    sq((a[0] - b[0]) * (a[0] - b[0]) + (a[2] - b[2]) * (a[2] - b[2]))
+}
+priv fn Vehicle.hitch(mut v: Vehicle, dt: f32) {
+    if v.trailer < 0 { return }
+    let t = v.trail_body
+    let a = v.point(0.0, HY, v.hitch_z())
+    let b = t.point(0.0, HY + 0.16, t.tongue_z())
+    let va = v.vel_at(a)
+    let vb = t.vel_at(b)
+    v.join = mx(0.0, v.join - 1.2 * dt)
+    let dx = b[0] - a[0]
+    let dy = b[1] - a[1]
+    let dz = b[2] - a[2]
+    let d = sq(dx * dx + dy * dy + dz * dz) + 0.000001
+    let e = mx(0.0, d - v.join) / d
+    let so = mn(1.0, v.s.mass / 2000.0)
+    let k = 420000.0 * so
+    let c = 9500.0 * so
+    let fx = dx * e * k + (vb[0] - va[0]) * c
+    let fy = dy * e * k + (vb[1] - va[1]) * c * 0.5
+    let fz = dz * e * k + (vb[2] - va[2]) * c
+    let f = sq(fx * fx + fy * fy + fz * fz)
+    let most: f32 = if v.join > 0.02 { 22000.0 } else { 90000.0 }
+    if f > most { let g = most / f
+        fx *= g
+        fy *= g
+        fz *= g }
+    v.trail_brake = if v.handbrake { 1.0 } else { v.brake * 0.8 }     // the trailer brakes along, so it doesn't push the car round
+    let sp = ab(v.speed())
+    if t.push > 0.0 && v.drive == L4 && v.throttle > 0.1 && v.gear_mode != 0 && sp < 6.0 {     // helper motors in the hubs of the heavy trailers, in low range
+        let gm = v.gear_mode.to_f32()
+        let g = v.throttle * gm * (t.mass + t.cargo) * 9.81 * (t.push * mx(0.0, t.m[7] * gm) + 0.06 * (1.0 - sp / 6.0))
+        for i in 0..3 { v.trail_ext[i] += t.m[6 + i] * g }
+    }
+    v.force(fx, fy, fz, a)
+    add6(mut v.trail_ext, moment(t.p, -fx, -fy, -fz, b))
+}
+priv fn Vehicle.winch(mut v: Vehicle, dt: f32) {
+    if !v.winch_on { v.rope_f = 0.0
+        return }
+    if v.roped >= 0 { v.anchor = v.rope_body.point(v.rx, v.ry, v.rz) }
+    let mass = v.s.mass
+    let at = v.point(0.0, -0.05, v.rope_z())
+    let dx = v.anchor[0] - at[0]
+    let dy = v.anchor[1] - at[1]
+    let dz = v.anchor[2] - at[2]
+    let d = sq(dx * dx + dy * dy + dz * dz)
+    v.rope_now = d
+    dx /= d
+    dy /= d
+    dz /= d
+    let pv = v.vel_at(at)
+    let vr = pv[0] * dx + pv[1] * dy + pv[2] * dz
+    if v.roped >= 0 { let vb = v.rope_body.vel_at(v.anchor)
+        vr -= vb[0] * dx + vb[1] * dy + vb[2] * dz }
+    let ext = d - v.rope_l
+    let f: f32 = 0.0
+    let most = v.s.winch_n * (if v.anchored { 0.7 } else { 1.0 })
+    if ext > 0.0 { f = mx(0.0, mass * 38.0 * ext - mass * 2.2 * vr) }
+    if v.winch_cmd > 0 && v.rope_l > 1.6 {
+        if f < most { v.rope_l -= v.s.winch_v * (1.0 - 0.55 * f / most) * dt }
+        if v.rope_l > d + 0.1 { v.rope_l -= 2.5 * dt }
+    }
+    if v.winch_cmd < 0 { v.rope_l = mn(v.s.rope + 2.0, v.rope_l + 1.5 * dt) }
+    if f > most * 1.25 { v.rope_l += (f - most * 1.25) / (mass * 38.0) * 0.2     // the drum slips before it breaks
+        f = most * 1.25 }
+    v.rope_f = f
+    if f > 0.0 {
+        v.force(dx * f, dy * f, dz * f, at)
+        if v.roped >= 0 {
+            if f > 300.0 { v.rope_tug = true }
+            add6(mut v.rope_ext, moment(v.rope_body.p, -dx * f, -dy * f, -dz * f, v.anchor))
+        }
+    }
+}
+priv fn Vehicle.water(mut v: Vehicle, w: world.World, dt: f32) {
+    v.hull_water = 0.0
+    let wy0 = w.land.water_at(v.p[0], v.p[2])
+    if wy0 < v.p[1] + v.s.belly - 1.5 || world.at(w.ice, v.p[0], v.p[2]) > 0.3 { v.flood = mx(0.0, v.flood - dt * 0.3)
+        return }
+    let hw = v.s.width * 0.4
+    let zs = v.s.length / 4.0
+    for a in 0..4 { for b in 0..2 {
+        let side = if b == 0 { -hw } else { hw }
+        let at = v.point(side, v.s.belly, v.s.z_back + zs * (a.to_f32() + 0.5))
+        let d = w.land.water_at(at[0], at[2]) - at[1]
+        if d <= 0.0 { continue }
+        let up = 9810.0 * v.s.length * v.s.width / 8.0 * mn(d, 0.9) * 0.42
+        let pv = v.vel_at(at)
+        let sp = sq(pv[0] * pv[0] + pv[2] * pv[2])
+        let k = 130.0 * mn(d, 0.8) * (1.0 + sp)
+        v.force(-pv[0] * k, up - pv[1] * 900.0 * mn(1.0, d * 3.0), -pv[2] * k, at)
+        v.hull_water = mx(v.hull_water, d)
+    } }
+    let air = v.point(0.0, v.s.intake_y, v.s.z_front)
+    let low = v.point(0.0, 0.0, v.s.z_front)
+    if air[1] < w.land.water_at(low[0], low[2]) { v.flood += dt * 0.7 } else { v.flood = mx(0.0, v.flood - dt * 0.3) }
+}

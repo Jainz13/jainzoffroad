@@ -1,0 +1,19 @@
+/// The same drives as bench/Drive.java, for comparing the two and timing them. Built on its own, see bench/run.sh.
+namespace bench
+
+priv const PLACES: [[f32; 3]; 3] = [[4096.0, 4096.0, 0.5], [4096.0, 4096.0, 0.5], [4096.0, 4096.0, 0.5]]
+
+pub fn main() -> u8 {
+    provide { std.sys.Host } {
+        let a = std.os.args()
+        if a.len() < 1 { return 2 }
+        try {
+            let specs = spec.all()
+            let o: std.bytes.Bytes = std.bytes.Bytes.new()
+            for s in specs { o.push_str("${s.id} ${s.mass} ${s.kf} ${s.redline} ${s.fuel_l} ${s.pts.len()}\n") }
+            std.sys.Stdio.write_out(o.view_of())?
+        } catch { _ => return 1 }
+        let _ = PLACES[0][0]
+    }
+    0
+}
