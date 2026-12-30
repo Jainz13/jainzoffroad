@@ -3,6 +3,7 @@
 import os, struct, sys
 src, out = sys.argv[1], sys.argv[2]
 files = sorted(os.path.relpath(os.path.join(d, f), src) for d, _, fs in os.walk(src) for f in fs)
+if os.environ.get('ONLY'): files = [f for f in files if f.startswith(tuple(os.environ['ONLY'].split(',')))]  # a small test app needs only some
 at = 8 + 56 * len(files); at += -at % 16; head = [struct.pack('<4sI', b'JPK1', len(files))]; body = []
 for f in files:
     b = open(os.path.join(src, f), 'rb').read(); name = f.encode()
