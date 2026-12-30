@@ -106,6 +106,9 @@ pub fn after(mut p: play.Play, dt: f32) {
         if p.state == 9 { p.feel.page(dt) }
         p.sound.idle()
     }
+    p.sound.now.rain = p.sc.rain * (1.0 - p.sc.snow_here)
+    if p.storm.thunder > 0.0 { p.sound.now.thunder = p.storm.thunder
+        p.storm.thunder = 0.0 }
     p.sound.send()
 }
 /// The game lost the screen.
