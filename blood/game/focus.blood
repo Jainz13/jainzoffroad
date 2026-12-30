@@ -1,0 +1,74 @@
+/// Moves a highlight between the buttons of a page. The boxes are the same ones a finger can hit: the page's
+/// touch code asks `hit` for every box; while `asking` is set the finger is nowhere and every box is noted here.
+namespace focus
+
+const MOST: u64 = 160
+pub struct Focus { b: Vec<[f32; 4]> = [], pub asking: bool = false, pub x: f32 = 0.0, pub y: f32 = 0.0, pub w: f32 = 0.0, pub h: f32 = 0.0, pub on: bool = false }
+
+/// What a page's touch code asks for each of its boxes. True when the finger is in it.
+pub fn Focus.hit(mut f: Focus, px: f32, py: f32, bx: f32, by: f32, bw: f32, bh: f32) -> bool {
+    if f.asking { f.add(bx, by, bw, bh)
+        return false }
+    px >= bx && py >= by && px <= bx + bw && py <= by + bh
+}
+pub fn Focus.clear(mut f: Focus) { f.b.clear() }
+pub fn Focus.count(f: Focus) -> u64 { f.b.len() }
+pub fn Focus.add(mut f: Focus, bx: f32, by: f32, bw: f32, bh: f32) {
+    if f.b.len() >= MOST || bw < 8.0 || bh < 8.0 { return }
+    for o in f.b { if (o[0] - bx).abs() + (o[1] - by).abs() + (o[2] - bw).abs() + (o[3] - bh).abs() < 4.0 { return } }
+    f.b.push([bx, by, bw, bh])
+}
+priv fn Focus.set(mut f: Focus, i: u64) { let o = f.b[i]
+    f.x = o[0]
+    f.y = o[1]
+    f.w = o[2]
+    f.h = o[3] }
+pub fn Focus.mid_x(f: Focus) -> f32 { f.x + f.w / 2.0 }
+pub fn Focus.mid_y(f: Focus) -> f32 { f.y + f.h / 2.0 }
+/// The box nearest to a point becomes the one.
+pub fn Focus.near(mut f: Focus, px: f32, py: f32) {
+    let k: u64 = MOST
+    let bd: f32 = 1.0e9
+    for i in 0..f.b.len() { let o = f.b[i]
+        let (ax, ay) = (px - o[0] - o[2] / 2.0, py - o[1] - o[3] / 2.0)
+        let d = std.f32.hypot(std.f32.max(0.0, ax.abs() - o[2] / 2.0), std.f32.max(0.0, ay.abs() - o[3] / 2.0)) * 100.0 + std.f32.hypot(ax, ay)
+        if d < bd { bd = d
+            k = i } }
+    f.on = k < MOST
+    if f.on { f.set(k) }
+}
+/// The page may have changed since the last picture: stay on the box that is still there.
+pub fn Focus.keep(mut f: Focus) { let (x, y) = (f.mid_x(), f.mid_y())
+    f.near(x, y) }
+/// The box under a point, or -1.
+pub fn Focus.at(mut f: Focus, px: f32, py: f32, most: f32) -> i32 {
+    for i in 0..f.b.len() { let o = f.b[i]
+        if o[2] < most && px >= o[0] && px <= o[0] + o[2] && py >= o[1] && py <= o[1] + o[3] { f.set(i)
+            return i.to_i32() } }
+    -1
+}
+/// One step in a direction: the closest box on that side, preferring one straight ahead. False when there is none.
+pub fn Focus.move_on(mut f: Focus, dx: i32, dy: i32, most: f32) -> bool {
+    let k: u64 = MOST
+    let bd: f32 = 1.0e9
+    let (cx, cy) = (f.mid_x(), f.mid_y())
+    let (x, y, w, h) = (f.x, f.y, f.w, f.h)
+    let side = dx != 0
+    for i in 0..f.b.len() {
+        let o = f.b[i]
+        let (bx, by, bw, bh) = (o[0], o[1], o[2], o[3])
+        if bw >= most { continue }
+        let (mx, my) = (bx + bw / 2.0, by + bh / 2.0)
+        let along = (mx - cx) * dx.to_f32() + (my - cy) * dy.to_f32()
+        let gap = if side { if dx > 0 { bx - x - w } else { x - bx - bw } } else if dy > 0 { by - y - h } else { y - by - bh }
+        if along < 6.0 || gap < -0.5 * std.f32.min(if side { w } else { h }, if side { bw } else { bh }) { continue }
+        let apart = if side { std.f32.max(0.0, std.f32.max(by - y - h, y - by - bh)) } else { std.f32.max(0.0, std.f32.max(bx - x - w, x - bx - bw)) }
+        let aside = if side { (my - cy).abs() } else { (mx - cx).abs() }
+        let d = std.f32.max(0.0, gap) + apart * 3.0 + aside * 0.25 + (if apart > 0.0 { 60.0 } else { 0.0 })
+        if d < bd { bd = d
+            k = i }
+    }
+    if k == MOST { return false }
+    f.set(k)
+    true
+}

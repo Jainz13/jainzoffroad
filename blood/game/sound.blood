@@ -1,0 +1,219 @@
+/// All sound is computed live: engine, tyres, wind, winch and knocks. No recordings.
+/// The drawing thread says once a picture what there is to hear (`Sound`), over a box both threads look into;
+/// the sound thread keeps the `Mixer` and writes what it made into a pipe the shell reads. Nobody ever waits
+/// for the other: whoever finds the box in use goes on with what was known before.
+namespace sound
+
+/// samples a second that are reckoned, as in the Java version
+const SR: f32 = 32000.0
+
+/// What there is to hear now. `hit` and `thunder` are single events: they stay until the sound thread has them.
+@derive(Copy)
+pub struct Heard {
+    pub rpm: f32 = 800.0, pub load: f32 = 0.0, pub speed: f32 = 0.0, pub slip: f32 = 0.0, pub snow: f32 = 0.0, pub mud: f32 = 0.0, pub ice: f32 = 0.0, pub winch: f32 = 0.0, pub whine: f32 = 0.0
+    pub hit: f32 = 0.0, pub scrape: f32 = 0.0, pub water: f32 = 0.0, pub rain: f32 = 0.0, pub thunder: f32 = 0.0, pub vol: f32 = 1.0, pub cyl: i32 = 6, pub on: bool = true
+}
+/// The game's side.
+pub struct Sound { pub now: Heard = Heard {}, pub box: u64 = 0 }
+
+/// Everything of the car that makes a noise. The Java OffroadGame, line 143.
+pub fn Sound.car(mut s: Sound, v: veh.Vehicle, on: bool) {
+    let sl: f32 = 0.0
+    for i in 0..4 { if v.touch[i] { sl += v.slip[i].abs() + v.lat_slip[i].abs() } }
+    let sp = v.speed().abs()
+    s.now.on = on
+    s.now.cyl = if v.s.id == "pickup" || v.s.id == "mini" { 4 } else { 6 }
+    s.now.rpm = if v.engine_on { v.rpm } else { 0.0 }
+    s.now.load = v.thr_eff
+    s.now.speed = sp
+    s.now.slip = sl / 4.0
+    s.now.snow = (v.wheel_snow[0] + v.wheel_snow[3]) / 2.0
+    s.now.mud = (v.wheel_mud[0] + v.wheel_mud[3]) / 2.0
+    s.now.ice = v.wheel_ice[0]
+    s.now.winch = if v.winch_on && v.winch_cmd != 0 { 0.4 + v.rope_f / v.s.winch_n * 0.6 } else { 0.0 }
+    s.now.whine = sp * (if v.drive == veh.L4 { 95.0 } else { 24.0 })
+    s.now.scrape = v.scrape
+    s.now.water = std.f32.min(1.0, v.hull_water * std.f32.min(1.0, sp))
+}
+/// Garage and other pages: the engine idles.
+pub fn Sound.idle(mut s: Sound, on: bool) { s.now = Heard { on, rpm: 760.0, load: 0.0, cyl: s.now.cyl, rain: s.now.rain, snow: s.now.snow, mud: s.now.mud, ice: s.now.ice, scrape: s.now.scrape, hit: s.now.hit, thunder: s.now.thunder } }
+/// A blow, 0 to 1.
+pub fn Sound.hit(mut s: Sound, h: f32) { s.now.hit = std.f32.max(s.now.hit, std.f32.min(1.0, h)) }
+/// Once a picture, after everything was said: hands it to the sound thread.
+pub fn Sound.send(mut s: Sound) {
+    if s.box == 0 { return }
+    let n = s.now
+    let ok = std.hot.try_with_box_mut<Heard, bool>(s.box) { mut b =>
+        let (h, t) = (b.hit, b.thunder)
+        b = n
+        b.hit = std.f32.max(h, n.hit)
+        b.thunder = std.f32.max(t, n.thunder)
+        true } ?? false
+    if ok { s.now.hit = 0.0
+        s.now.thunder = 0.0 }
+}
+/// The box both threads look into; 0 when there is no memory. The game keeps its number in Sound.box.
+pub fn shared() -> u64 { match std.hot.try_box_new_shared(Heard { on: false }) { .Ok(h) => h, .Err(_) => 0 } }
+
+// ---------------------------------------------------------------- the sound thread
+
+pub struct Mixer {
+    box: u64, step: f32, at: f32, last: [f32; 4], bytes: Vec<u8>, h: Heard, pub hold: bool
+    ph: f64 = 0.0, wp: f64 = 0.0, wh: f64 = 0.0
+    en: f32 = 0.0, lp1: f32 = 0.0, lp2: f32 = 0.0, lp3: f32 = 0.0, lp4: f32 = 0.0, hp: f32 = 0.0, n1: f32 = 0.0, n2: f32 = 0.0, n3: f32 = 0.0, n4: f32 = 0.0, thud: f32 = 0.0, thud_p: f32 = 0.0, r1: f32 = 0.0, r2: f32 = 0.0, r3: f32 = 0.0, r4: f32 = 0.0
+    s_r: f32 = 800.0, s_l: f32 = 0.0, s_sp: f32 = 0.0, s_sl: f32 = 0.0, s_w: f32 = 0.0, s_v: f32 = 0.0, rn1: f32 = 0.0, rn2: f32 = 0.0, s_rn: f32 = 0.0, th_e: f32 = 0.0, tl1: f32 = 0.0, tl2: f32 = 0.0
+    seed: u32 = 12345, fire: [f32; 8] = [0.0; 8]
+}
+/// rate: samples a second the phone plays by itself, mostly 48000.
+pub fn Mixer.new(rate: i32, box: u64) -> Mixer {
+    let m = Mixer { box, step: SR / std.num.max(8000, rate).to_f32(), at: 0.0, last: [0.0; 4], bytes: [], h: Heard { on: false }, hold: false }
+    for i in 0..8 { m.fire[i] = 0.82 + 0.36 * ((i * 37 % 11).to_f32() / 11.0) }
+    m
+}
+priv fn sine(a: f32) -> f32 { std.f32.sin(a) }
+
+/// One sample, -32000 to 32000. Step for step the Java Sound.fill.
+@inline(always)
+priv fn Mixer.one(mut m: Mixer) -> f32 {
+    let h = m.h
+    m.s_r += (h.rpm - m.s_r) * 0.0016
+    m.s_l += (h.load - m.s_l) * 0.002
+    m.s_sp += (h.speed - m.s_sp) * 0.001
+    m.s_sl += (h.slip - m.s_sl) * 0.002
+    m.s_w += (h.winch - m.s_w) * 0.002
+    m.s_v += ((if h.on && !m.hold { h.vol } else { 0.0 }) - m.s_v) * 0.0008
+    let s: f32 = 0.0
+    m.seed ^= m.seed << 13
+    m.seed ^= m.seed >> 17
+    m.seed ^= m.seed << 5
+    let w = m.seed.to_i32().to_f32() * 4.6566e-10
+    // engine: a push of gas for each cylinder, rung through two exhaust resonances
+    if m.s_r > 120.0 {
+        m.ph += (m.s_r.to_f64() / 60.0 * h.cyl.to_f64() / 2.0 / 32000.0)
+        let k = m.ph.to_i32()
+        let x = (m.ph - k.to_f64()).to_f32()
+        if m.ph > 1000000.0 { m.ph -= 1000000.0 }
+        let amp = m.fire[(k & (7 % std.num.max(1, h.cyl))).to_u64()]
+        let pulse = std.f32.exp(-x * (7.0 - 3.2 * m.s_l)) * (1.0 - std.f32.exp(-x * 60.0))
+        m.en += (w - m.en) * (0.10 + 0.25 * m.s_l)
+        let src = pulse * amp - 0.16 + m.en * pulse * (0.35 + 0.55 * m.s_l)
+        // clatter of a diesel at light load
+        let cl = std.f32.exp(-x * 46.0) * w * (0.30 - 0.16 * m.s_l) * (if h.cyl == 6 { 1.0 } else { 0.8 })
+        let f1 = 88.0 + m.s_r * 0.012
+        let f2 = 240.0 + m.s_r * 0.05
+        m.r1 += m.r2 * 2.0 * 3.14159 * f1 / SR
+        m.r2 += (src - m.r1 - m.r2 * 0.55) * 2.0 * 3.14159 * f1 / SR
+        m.r3 += m.r4 * 2.0 * 3.14159 * f2 / SR
+        m.r4 += (src - m.r3 - m.r4 * 0.7) * 2.0 * 3.14159 * f2 / SR
+        let e = m.r1 * 0.95 + m.r3 * (0.30 + 0.5 * m.s_l) + cl * 0.5
+        let cut = 0.10 + 0.32 * m.s_l + m.s_r * 1.6e-5
+        m.lp1 += (e - m.lp1) * cut
+        m.lp2 += (m.lp1 - m.lp2) * (cut * 1.4)
+        s += m.lp2 * (0.50 + 0.75 * m.s_l) * std.f32.min(1.0, m.s_r / 500.0)
+    }
+    m.s_rn += (h.rain - m.s_rn) * 0.0004
+    if m.s_rn > 0.01 {
+        m.rn1 += (w - m.rn1) * 0.42
+        m.rn2 += (m.rn1 - m.rn2) * 0.06
+        s += (m.rn1 - m.rn2) * 0.075 * m.s_rn
+        if (m.seed & 0x3fff).to_f32() < 6.0 * m.s_rn * 4.0 { s += w * 0.10 }
+    }
+    if m.h.thunder > 0.0 { m.th_e = m.h.thunder
+        m.h.thunder = 0.0 }
+    if m.th_e > 0.002 {
+        m.th_e *= 0.99996
+        m.tl1 += (w - m.tl1) * 0.012
+        m.tl2 += (m.tl1 - m.tl2) * 0.02
+        s += m.tl2 * 7.0 * m.th_e * (0.6 + 0.4 * sine(m.th_e * 40.0))
+    }
+    // gears sing in low range and at speed
+    m.wh += (h.whine / SR).to_f64()
+    m.wh -= std.f64.floor(m.wh)
+    s += sine(m.wh.to_f32() * 6.28318) * 0.020 * std.f32.min(1.0, h.whine / 300.0)
+    // ground
+    m.n1 += (w - m.n1) * 0.20
+    m.n2 += (m.n1 - m.n2) * 0.20
+    let roll = std.f32.min(1.0, m.s_sp / 16.0)
+    m.lp3 += (w - m.lp3) * 0.5
+    let crunch = (w - m.lp3) * (if m.n2 > 0.10 { 1.0 } else { 0.25 })
+    s += m.n2 * roll * (0.35 + h.mud * 0.5) + crunch * h.snow * std.f32.min(1.0, m.s_sp / 5.0) * 0.10
+    s += (m.n1 - m.n2) * std.f32.min(1.0, m.s_sl * 0.16) * (0.16 + 0.28 * h.mud) + (w - m.n1) * std.f32.min(1.0, m.s_sl * 0.10) * h.snow * 0.10
+    if h.ice > 0.3 { m.lp4 += (w - m.lp4) * 0.35
+        s += (w - m.lp4) * 0.02 * h.ice * roll }
+    m.n3 += (w - m.n3) * 0.035
+    m.n4 += (m.n3 - m.n4) * 0.035
+    s += m.n4 * std.f32.min(1.0, m.s_sp * m.s_sp / 420.0) * 1.5
+    s += m.n1 * h.water * 0.22
+    // winch motor
+    if m.s_w > 0.01 {
+        m.wp += ((150.0 + 40.0 * m.s_w) / SR).to_f64()
+        m.wp -= std.f64.floor(m.wp)
+        let q = m.wp.to_f32()
+        s += ((q * 2.0 - 1.0) * 0.055 + sine(q * 12.566) * 0.05) * std.f32.min(1.0, m.s_w * 2.0)
+    }
+    if m.thud > 0.002 {
+        m.thud_p += (48.0 + 60.0 * m.thud) / SR
+        if m.thud_p > 1.0 { m.thud_p -= 1.0 }
+        s += sine(m.thud_p * 6.28318) * m.thud * 0.8 + m.n1 * m.thud * m.thud * 1.1
+        m.thud *= 1.0 - 7.5 / SR * (if m.thud > 0.3 { 1.6 } else { 1.0 })
+    }
+    s += (m.n1 - m.n2) * h.scrape * 0.55
+    s *= 0.62 * m.s_v
+    s = s / (1.0 + s.abs() * 0.75)
+    m.hp += (s - m.hp) * 0.0045
+    std.f32.clamp((s - m.hp) * 29000.0, -32000.0, 32000.0)
+}
+/// Looks what there is to hear now.
+priv fn Mixer.listen(mut m: Mixer) {
+    if m.box == 0 { return }
+    let was = m.h
+    m.h = std.hot.try_with_box_mut<Heard, Heard>(m.box) { mut b => let n = b
+        b.hit = 0.0
+        b.thunder = 0.0
+        n } ?? was
+    m.hit()
+}
+priv fn Mixer.hit(mut m: Mixer) { if m.h.hit > 0.0 { m.thud = std.f32.max(m.thud, std.f32.min(1.0, m.h.hit))
+    m.h.hit = 0.0 } }
+/// n samples for both ears, 16 bits each, low byte first. Between two reckoned samples a curve through four of them.
+pub fn Mixer.fill(mut m: Mixer, n: u64) -> [u8] {
+    while m.bytes.len() < n * 4 { m.bytes.push(0) }
+    for i in 0..n {
+        let v: f32 = 0.0
+        if m.step == 1.0 { v = m.one() } else {
+            m.at += m.step
+            while m.at >= 1.0 { m.at -= 1.0
+                let y = m.one()
+                m.last = [m.last[1], m.last[2], m.last[3], y] }
+            let (a, b, c, d) = (m.last[0], m.last[1], m.last[2], m.last[3])
+            let t = m.at
+            v = b + 0.5 * t * (c - a + t * (2.0 * a - 5.0 * b + 4.0 * c - d + t * (3.0 * (b - c) + d - a)))
+        }
+        let q = (std.f32.clamp(v, -32000.0, 32000.0).to_i32() + 65536).to_u32()
+        let (lo, hi) = ((q & 255).to_u8(), (q >> 8 & 255).to_u8())
+        m.bytes[i * 4] = lo
+        m.bytes[i * 4 + 1] = hi
+        m.bytes[i * 4 + 2] = lo
+        m.bytes[i * 4 + 3] = hi
+    }
+    m.bytes[0..n * 4]
+}
+/// For the test against the Java version, which has no box.
+pub fn Mixer.set(mut m: Mixer, h: Heard) { m.h = h
+    m.hit() }
+
+@export("Java_com_jainz_blood_Native_mixer")
+pub fn mixer(env: u64, cls: u64, rate: i32, box: u64) -> u64 { let _ = env ^ cls
+    match std.hot.try_box_new(Mixer.new(rate, box)) { .Ok(h) => h, .Err(_) => 0 } }
+/// Reckons n samples and writes them into the pipe fd, 4 bytes each. Gives how many bytes went in, 0 or less when it broke.
+/// hush: the game is away, fade out. n is at most 4096, less than a pipe holds.
+@export("Java_com_jainz_blood_Native_mix")
+pub fn mix(env: u64, cls: u64, mixer: u64, fd: i32, n: i32, hush: i32) -> i32 { let _ = env ^ cls
+    provide { sys.C } { std.hot.try_with_box_mut<Mixer, i32>(mixer) { mut m =>
+            m.listen()
+            m.hold = hush != 0
+            let k = std.num.clamp(n, 1, 4096).to_u64()
+            sys.C.write(fd, m.fill(k), k * 4).to_i32() } ?? -1 } }
+@export("Java_com_jainz_blood_Native_mute")
+pub fn mute(env: u64, cls: u64, mixer: u64) { let _ = env ^ cls
+    let _ = std.hot.try_box_drop<Mixer>(mixer) }
