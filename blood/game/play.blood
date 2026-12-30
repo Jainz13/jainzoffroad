@@ -932,7 +932,7 @@ pub fn splash(mut u: ui.Ui, part: f32, t: str) needs { gl.Gl } {
     gl.Gl.clear_color(0.035, 0.05, 0.085, 1.0)
     gl.Gl.clear(gl.COLOR_BUFFER_BIT)
     let m = u.w / 2.0
-    u.text("OFFROAD BLOOD", m, 286.0, 76.0, 0, ui.WHITE, 1.0)
+    u.text("JAINZ OFFROAD", m, 286.0, 76.0, 0, ui.WHITE, 1.0)
     u.rect(m - 180.0, 402.0, 360.0, 4.0, ui.WHITE, 0.16)
     u.rect(m - 180.0, 402.0, 360.0 * std.f32.clamp(part, 0.0, 1.0), 4.0, ui.AMBER, 1.0)
     u.text(t, m, 424.0, 24.0, 0, ui.ICE, 0.8)
