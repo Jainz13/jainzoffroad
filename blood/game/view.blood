@@ -8,6 +8,14 @@ pub fn low() -> Quality { Quality { scale: 720.0, shadow: 1024, taps: 4, grid: 4
 pub fn medium() -> Quality { Quality { scale: 900.0, shadow: 1536, taps: 6, grid: 64, reflect: 3, vol: 9, motion: 5, grass: 1400, flakes: 700, ao: 0, trees: 48.0, lush: 26.0, meadow: 110.0, dense: 0.75 } }
 pub fn high() -> Quality { Quality { scale: 1080.0, shadow: 2048, taps: 8, grid: 80, reflect: 2, vol: 14, motion: 8, grass: 2600, flakes: 1200, ao: 1, trees: 64.0, lush: 33.0, meadow: 158.0, dense: 1.0 } }
 
+/// The same setting at another frame rate: a picture drawn twice as often gets half the time, so the costly extras go first. Motion blur isn't missed at 120.
+pub fn at(q: Quality, fps: i32) -> Quality {
+    if fps == 60 { return q }
+    if fps < 60 { return Quality { scale: q.scale * 1.08, ..q } }
+    Quality { scale: q.scale * 0.9, taps: std.num.max(4, q.taps - 2), vol: std.num.max(4, q.vol * 6 / 10), motion: 0, grass: q.grass * 6 / 10, flakes: q.flakes * 7 / 10, ao: 0, lush: q.lush * 0.85, meadow: q.meadow * 0.9, dense: q.dense * 0.8, ..q }
+}
+
+/// `fov` is the whole height in degrees, as in the Java version.
 @derive(Copy)
 pub struct Camera { pub at: [f32; 3], pub dir: [f32; 3], pub up: [f32; 3], pub fov: f32 }
 
@@ -15,23 +23,516 @@ pub struct Camera { pub at: [f32; 3], pub dir: [f32; 3], pub up: [f32; 3], pub f
 @derive(Copy)
 pub struct Look { pub car: i32, pub m: m4.Mat, pub paint: [f32; 4], pub mud: f32 = 0.0, pub snow: f32 = 0.0, pub wet: f32 = 0.0, pub lamps: bool = false, pub bar: bool = false, pub brake: bool = false, pub rev: bool = false }
 
-/// What the game tells the picture for one frame.
-pub struct Scene { pub cam: Camera, pub env: env.Env, pub time: f32, pub dt: f32, pub speed: f32, pub looks: Vec<Look>, pub own: i32, pub rain: f32 = 0.0, pub wet: f32 = 0.0, pub mist: f32 = 0.0, pub flash: f32 = 0.0, pub snow_here: f32 = 0.0 }
+/// What the game tells the picture for one frame. `own` is the player's vehicle in the list of vehicles, -1 none.
+pub struct Scene {
+    pub cam: Camera, pub env: env.Env, pub time: f32, pub dt: f32, pub speed: f32, pub looks: Vec<Look>, pub own: i32
+    pub rain: f32 = 0.0, pub wet: f32 = 0.0, pub mist: f32 = 0.0, pub flash: f32 = 0.0, pub snow_here: f32 = 0.0
+    /// colour of the dust on the player's vehicle and how much
+    pub dust: [f32; 4] = [0.36, 0.29, 0.20, 0.0]
+    /// x, z, strength and speed of the ripples each wheel makes
+    pub wake: [f32; 16] = [0.0; 16]
+    /// how fast the camera moves, for flakes and drops
+    pub cam_vel: [f32; 3] = [0.0, 0.0, 0.0]
+    /// the player wants no streaks
+    pub no_motion: bool = false
+    /// the soft dark where things meet (High only)
+    pub contact: bool = true
+}
 
-pub struct View { pub q: Quality, pub draws: i32, pub tris: i32 }
+
+
+
+pub struct View {
+    pub q: Quality, pub draws: i32, pub tris: i32
+    /// less than 1 when the graphics can't keep up
+    pub dyn_scale: f32
+    hdr: bool, small: bool
+    sky: glx.Prog, cube: glx.Prog, dep: glx.Prog, flake: glx.Prog, flake_ok: bool
+    ground: terrain.Ground, cars: cars.Cars, flora: flora.Flora, post: post.Post
+    noise: u32, branch: u32, cube_tex: u32, vao: u32, quad: u32, flake_vao: u32
+    env: Vec<env.Env>, sh: [f32; 27]
+    sh0: glx.Target, sh1: glx.Target, spare: glx.Target, refl: glx.Target
+    f: frame.Frame, made: i32, out: [i32; 2]
+    pvp: m4.Mat, has_pvp: bool
+    /// the wide shadow picture is renewed bit by bit into a spare one while the old one stays in use, so no single frame is long
+    far_step: i32, far_now: bool, far_x: f32, far_z: f32, s1x: f32, s1z: f32, s1age: i32, svp_b: m4.Mat
+}
+
+priv fn may(mut p: glx.Prog, log: i32) -> bool needs { gl.Gl, sys.C } {
+    match try p.check() { .Ok(_) => true, .Err(e) => { sys.log(log, "left out ${e.what}")
+        glx.calm()
+        false } }
+}
+priv fn trouble(log: i32, at: str) needs { gl.Gl, sys.C } { let e = gl.Gl.get_error()
+    if e != 0 { sys.log(log, "GL ERROR $e at $at") }
+    glx.calm() }
+/// 16 bits of depth are plenty for shadows and halve what is moved
+priv fn shade(n: i32) -> glx.Target needs { gl.Gl } { glx.Target.new(n, n, .{ depth: gl.DEPTH_COMPONENT16 }) }
+priv fn empty(q: Quality) -> frame.Frame {
+    frame.Frame { q, env: env.dusk(), cam: Camera { at: [0.0, 0.0, 0.0], dir: [0.0, 0.0, 1.0], up: [0.0, 1.0, 0.0], fov: 60.0 }, tex: frame.Tex {}, w: 0, h: 0, n: 0, time: 0.0, dt: 0.016, vp: m4.id(), ivp: m4.id(), planes: [0.0; 24], sm0: m4.id(), sm1: m4.id(), sh: [0.0; 27], clip: [0.0; 4], mirror: false, wcx: 0.0, wcz: 0.0, win_r: terrain.WINR, fog_y: 20.0, mist_y: 20.0, rain: 0.0, wet: 0.0, flash: 0.0, mist: 0.0, snow_here: 0.0, own: false, body: m4.id(), own_len: 0.0, lamp_pos: [0.0; 6], lamp_dir: [0.0, 0.0, 1.0], lamp: 0.0, tail: [0.0; 4], lit_on: 0.0, lit: [0.0; 24], half_fov: 0.6, fine_x: 0.0, fine_z: 0.0, own_wide: 0.0 }
+}
 
 /// Everything that is made once per graphics context. `log` says what a phone refused.
-pub fn View.new(pack: sys.Pack, w: world.World, q: Quality, log: i32) -> View needs { gl.Gl, sys.C } fails { sys.Stop } { let _ = pack.fd + log
-    let _ = w.cx
-    View { q, draws: 0, tris: 0 } }
-pub fn View.set_quality(mut v: View, q: Quality) needs { gl.Gl } { v.q = q
-    glx.calm() }
+pub fn View.new(pack: sys.Pack, w: world.World, q: Quality, log: i32) -> View needs { gl.Gl, sys.C } fails { sys.Stop } {
+    glx.calm()
+    let t = glx.Target.new(8, 8, .{ color: gl.RGBA16F, fmt: gl.RGBA, kind: gl.HALF_FLOAT, depth: gl.DEPTH_COMPONENT24 })
+    let hdr = t.ok
+    t.free()
+    let small = false
+    if hdr { let s = glx.Target.new(8, 8, .{ color: gl.R11F_G11F_B10F, fmt: gl.RGB, kind: gl.UNSIGNED_INT_10F_11F_11F_REV, mips: true })
+        small = s.ok && gl.Gl.get_error() == 0
+        s.free() }
+    glx.calm()
+    let sky = glx.Prog.new(pack, "sky", "full.vert", "skydraw.frag", true, ["+sky.glsl"])?
+    let cube = glx.Prog.new(pack, "cube", "skycube.vert", "skycube.frag", true, ["+sky.glsl"])?
+    let dep = glx.Prog.new(pack, "depth", "model.vert", "depth.frag", false, [])?
+    let flake = glx.Prog.new(pack, "flakes", "flakes.vert", "flakes.frag", true, [])?
+    let post = post.Post.new(pack)?
+    let noise = glx.image_tex(pack, "tex/noise.png", gl.LINEAR_MIPMAP_LINEAR, gl.REPEAT)?
+    let branch = branches(pack)?
+    let half = q.scale < 800.0
+    let ground = terrain.Ground.new(pack, w, q.grid, half)?
+    trouble(log, "ground")
+    let cars = cars.Cars.new(pack)?
+    trouble(log, "models")
+    let flora = flora.Flora.new(pack, w, branch, log)?
+    trouble(log, "plants")
+    sky.check()?
+    cube.check()?
+    dep.check()?
+    let flake_ok = may(mut flake, log)
+    ground.check()?
+    cars.check()?
+    post.check(log)?
+    let quad = glx.gen_buffer()
+    let flake_vao = glx.gen_vao()
+    gl.Gl.bind_vertex_array(flake_vao)
+    gl.Gl.bind_buffer(gl.ARRAY_BUFFER, quad)
+    let corners: [f32; 8] = [-1.0, 0.0, 1.0, 0.0, -1.0, 1.0, 1.0, 1.0]
+    gl.Gl.buffer_data_f32(gl.ARRAY_BUFFER, 32, corners, gl.STATIC_DRAW)
+    gl.Gl.enable_vertex_attrib_array(0)
+    gl.Gl.vertex_attrib_pointer(0, 2, gl.FLOAT, false, 8, 0)
+    gl.Gl.bind_vertex_array(0)
+    let v = View { q, draws: 0, tris: 0, dyn_scale: 1.0, hdr, small, sky, cube, dep, flake, flake_ok, ground, cars, flora, post, noise, branch, cube_tex: 0, vao: glx.gen_vao(), quad, flake_vao, env: [], sh: [0.0; 27]
+        sh0: shade(q.shadow), sh1: shade(q.shadow), spare: shade(q.shadow), refl: glx.Target.none(), f: empty(q), made: 0, out: [0, 0], pvp: m4.id(), has_pvp: false
+        far_step: 0, far_now: true, far_x: 0.0, far_z: 0.0, s1x: 1000000000.0, s1z: 0.0, s1age: 0, svp_b: m4.id() }
+    trouble(log, "set-up")
+    v
+}
+priv fn branches(pack: sys.Pack) -> u32 needs { gl.Gl, sys.C } fails { sys.Stop } {
+    let a = glx.picture(pack, "tex/branch.jpg")?
+    let b = glx.picture(pack, "tex/brancha.png")?
+    glx.tex2(gl.RGBA8, a.w.to_i32(), a.h.to_i32(), gl.RGBA, gl.UNSIGNED_BYTE, .Some(terrain.join(a, b, [0, 0, 0, 1], [0, 1, 2, 0], false)), gl.LINEAR_MIPMAP_LINEAR, gl.LINEAR, gl.CLAMP_TO_EDGE)
+}
+pub fn View.set_quality(mut v: View, q: Quality) needs { gl.Gl } {
+    if q.shadow != v.q.shadow {
+        v.sh0.free()
+        v.sh1.free()
+        v.spare.free()
+        v.sh0 = shade(q.shadow)
+        v.sh1 = shade(q.shadow)
+        v.spare = shade(q.shadow)
+        v.far_now = true
+        v.far_step = 0
+    }
+    v.q = q
+    v.ground.grid(q.grid)
+    v.out = [0, 0]
+    glx.calm()
+}
+
+// ---------------------------------------------------------------- the sky's light
+
+priv fn sky_inputs(p: glx.Prog, e: env.Env, time: f32) needs { gl.Gl } {
+    p.v3("uZen", e.zen)
+    p.v3("uHor", e.hor)
+    p.v3("uGlow", e.glow)
+    p.f4("uSkyP", e.cloud, e.stars, e.disc, e.storm)
+    p.f("uTimeS", time)
+    p.v3("uSunDir", e.sun)
+    p.v3("uSunCol", e.sun_col)
+}
+priv fn same(a: env.Env, b: env.Env) -> bool { (v3.len(v3.sub(a.sun, b.sun)) == 0.0) && (a.storm - b.storm).abs() < 0.004 && (a.exposure - b.exposure).abs() < 0.004 && v3.len(v3.sub(a.hor, b.hor)) < 0.004 && v3.len(v3.sub(a.glow, b.glow)) < 0.012 && (a.disc - b.disc).abs() < 0.02 }
+priv const FACES: [[f32; 9]; 6] = [[1.0, 0.0, 0.0, 0.0, 0.0, -1.0, 0.0, -1.0, 0.0], [-1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, -1.0, 0.0], [0.0, 1.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0], [0.0, -1.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, -1.0], [0.0, 0.0, 1.0, 1.0, 0.0, 0.0, 0.0, -1.0, 0.0], [0.0, 0.0, -1.0, -1.0, 0.0, 0.0, 0.0, -1.0, 0.0]]
+
+/// The sky seen from inside a cube, for reflections, and its light from every side in nine numbers a colour.
+/// `draw` calls it whenever the light it is given differs from the last.
+pub fn View.light(mut v: View, e: env.Env, time: f32) needs { gl.Gl } {
+    if v.env.is_empty() || v3.len(v3.sub(v.env[0].sun, e.sun)) != 0.0 { v.far_now = true }
+    v.env.clear()
+    v.env.push(e)
+    if v.cube_tex == 0 {
+        v.cube_tex = glx.gen_texture()
+        gl.Gl.active_texture(gl.TEXTURE0)
+        gl.Gl.bind_texture(gl.TEXTURE_CUBE_MAP, v.cube_tex)
+        for i in 0u32..6 { gl.Gl.tex_image_2d(gl.TEXTURE_CUBE_MAP_POSITIVE_X + i, 0, if v.hdr { gl.RGBA16F } else { gl.RGBA8 }, 128, 128, 0, gl.RGBA, if v.hdr { gl.HALF_FLOAT } else { gl.UNSIGNED_BYTE }, .None) }
+        glx.params(gl.TEXTURE_CUBE_MAP, gl.LINEAR_MIPMAP_LINEAR, gl.LINEAR, gl.CLAMP_TO_EDGE)
+    }
+    let fbo = glx.gen_framebuffer()
+    gl.Gl.disable(gl.DEPTH_TEST)
+    gl.Gl.disable(gl.BLEND)
+    gl.Gl.disable(gl.CULL_FACE)
+    gl.Gl.bind_framebuffer(gl.FRAMEBUFFER, fbo)
+    gl.Gl.viewport(0, 0, 128, 128)
+    v.cube.use()
+    sky_inputs(v.cube, e, time)
+    v.cube.tex("uNoise", 3, v.noise)
+    gl.Gl.bind_vertex_array(v.vao)
+    let px: Vec<u8> = Vec.filled(128 * 128 * 16, 0)
+    let sh: [f32; 27] = [0.0; 27]
+    let sum: f32 = 0.0
+    let read = v.hdr
+    glx.calm()
+    for i in 0..6 {
+        gl.Gl.framebuffer_texture_2d(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_CUBE_MAP_POSITIVE_X + i.to_u32(), v.cube_tex, 0)
+        let a = FACES[i]
+        v.cube.f3("uF", a[0], a[1], a[2])
+        v.cube.f3("uR", a[3], a[4], a[5])
+        v.cube.f3("uU", a[6], a[7], a[8])
+        gl.Gl.draw_arrays(gl.TRIANGLES, 0, 3)
+        if read {
+            gl.Gl.read_pixels(0, 0, 128, 128, gl.RGBA, gl.FLOAT, mut px)
+            if gl.Gl.get_error() != 0 { read = false
+                continue }
+            for y in 0..32 { for x in 0..32 {
+                let u = (x * 4 + 2).to_f32() / 64.0 - 1.0 + 0.5 / 64.0
+                let t = (y * 4 + 2).to_f32() / 64.0 - 1.0 + 0.5 / 64.0
+                let d: [f32; 3] = [a[0] + a[3] * u + a[6] * t, a[1] + a[4] * u + a[7] * t, a[2] + a[5] * u + a[8] * t]
+                let l = v3.len(d)
+                let k = ((y * 4 + 2) * 128 + x * 4 + 2) * 16
+                let wt = 1.0 / (l * l * l)
+                add_sh(mut sh, v3.mul(d, 1.0 / l), [sys.f32_at(px, k), sys.f32_at(px, k + 4), sys.f32_at(px, k + 8)], wt)
+                sum += wt
+            } }
+        }
+    }
+    if !read {
+        sh = [0.0; 27]
+        sum = 600.0
+        // evenly spread directions, as good as the Java version's dice
+        for i in 0..600 { let y = 1.0 - (i.to_f32() + 0.5) / 300.0
+            let (s, c) = std.f32.sin_cos(i.to_f32() * 2.3999632)
+            let r = std.f32.sqrt(1.0 - y * y)
+            let t = std.f32.exp(-y.abs() * 4.2)
+            let k: f32 = if y < 0.0 { 0.5 } else { 1.0 }
+            add_sh(mut sh, [r * c, y, r * s], v3.mul(v3.add(v3.mul(e.zen, 1.0 - t), v3.mul(e.hor, t)), k), 1.0) }
+    }
+    let n = 4.0 * std.f32.PI / sum
+    for i in 0..9 { let band: f32 = if i == 0 { 1.0 } else if i < 4 { 0.6667 } else { 0.25 }
+        for c in 0..3 { sh[i * 3 + c] = sh[i * 3 + c] * n * band } }
+    v.sh = sh
+    gl.Gl.delete_framebuffers(1, [fbo])
+    gl.Gl.active_texture(gl.TEXTURE0)
+    gl.Gl.bind_texture(gl.TEXTURE_CUBE_MAP, v.cube_tex)
+    gl.Gl.generate_mipmap(gl.TEXTURE_CUBE_MAP)
+    glx.calm()
+}
+priv fn add_sh(mut sh: [f32; 27], d: [f32; 3], col: [f32; 3], wt: f32) {
+    let x = d[0]
+    let y = d[1]
+    let z = d[2]
+    let b: [f32; 9] = [0.282095, 0.488603 * y, 0.488603 * z, 0.488603 * x, 1.092548 * x * y, 1.092548 * y * z, 0.315392 * (3.0 * z * z - 1.0), 1.092548 * x * z, 0.546274 * (x * x - y * y)]
+    for i in 0..9 { for c in 0..3 { sh[i * 3 + c] = sh[i * 3 + c] + col[c] * b[i] * wt } }
+}
+
+// ---------------------------------------------------------------- one frame
+
+/// never more pixels than a 22:9 phone has, however wide the screen
+priv fn View.targets(mut v: View, ow: i32, oh: i32) needs { gl.Gl } {
+    let a = ow.to_f32()
+    let b = oh.to_f32()
+    let s = std.f32.min(1.0, std.f32.min(v.q.scale / std.f32.min(a, b), v.q.scale * 1.56 / std.f32.sqrt(a * b))) * v.dyn_scale
+    let w = std.f32.floor(a * s / 2.0 + 0.5).to_i32() * 2
+    let h = std.f32.floor(b * s / 2.0 + 0.5).to_i32() * 2
+    if w == v.out[0] && h == v.out[1] { return }
+    v.out = [w, h]
+    glx.calm()
+    v.refl.free()
+    let light = post.light(v.hdr, v.small)
+    v.refl = if v.q.reflect > 0 { glx.Target.new(w / v.q.reflect, h / v.q.reflect, .{ color: light.0, fmt: light.1, kind: light.2, depth: gl.DEPTH_COMPONENT16, mips: true }) } else { glx.Target.none() }
+    v.post.targets(w, h, v.q, v.hdr, v.small)
+    v.has_pvp = false
+}
+
 /// One picture of `out_w` x `out_h` into the screen. Takes over what the world says has changed.
 pub fn View.draw(mut v: View, mut w: world.World, cars: [veh.Vehicle], sc: Scene, out_w: i32, out_h: i32) needs { gl.Gl } {
-    v.draws = cars.len().to_i32() * 0
+    v.made += 1
+    v.ground.n = [0, 0]
+    v.cars.n = [0, 0]
+    v.flora.draws = 0
+    v.flora.tris = 0
+    if v.env.is_empty() || !same(v.env[0], sc.env) { v.light(sc.env, sc.time) }
+    v.targets(out_w, out_h)
+    gl.Gl.disable(gl.SCISSOR_TEST)
+    v.look(w, cars, sc)
+    // land and ruts that are new
+    for b in w.fresh { v.ground.block(b)
+        v.s1age = 1000 }
+    w.fresh.clear()
+    for c in w.changed { v.ground.changed((c & 0xffff).to_i32(), (c >> 16).to_i32()) }
     w.changed.clear()
-    gl.Gl.bind_framebuffer(gl.FRAMEBUFFER, 0)
-    gl.Gl.viewport(0, 0, out_w, out_h)
-    gl.Gl.clear_color(sc.env.hor[0], sc.env.hor[1], sc.env.hor[2], 1.0)
-    gl.Gl.clear(gl.COLOR_BUFFER_BIT)
+    let fx = if v.f.own { v.f.body.m[12] } else { sc.cam.at[0] }
+    let fz = if v.f.own { v.f.body.m[14] } else { sc.cam.at[2] }
+    v.ground.fine_centre(fx, fz)
+    v.ground.flush_fine(mut w, if v.made < 3 { 1024 } else { 64 })
+    v.ground.lug_centre(fx, fz)
+    if sc.own >= 0 { v.ground.tread(cars[sc.own.to_u64()]) }
+    v.ground.flush_lug()
+    v.f.fine_x = v.ground.fine_x()
+    v.f.fine_z = v.ground.fine_z()
+    v.flora.gather(mut w, v.f)
+    v.shadows(w, cars, sc)
+    gl.Gl.disable(gl.BLEND)
+    gl.Gl.enable(gl.DEPTH_TEST)
+    let refl: u32 = if v.mirror(w, cars, sc) { v.refl.color } else { 0 }
+    // the scene
+    v.post.scene().bind()
+    gl.Gl.depth_mask(true)
+    gl.Gl.clear(gl.DEPTH_BUFFER_BIT | gl.COLOR_BUFFER_BIT)
+    v.cars.draw(v.f, w, cars, sc)
+    v.flora.draw(w, v.f, sc.looks)
+    v.ground.draw(v.f, w, 0, 10, false, refl)
+    v.sky_draw(v.f)
+    v.ground.draw_water(v.f, w, sc.wake)
+    v.cars.glass(v.f, w, cars, sc)
+    v.flakes(sc)
+    v.rainfall(sc)
+    gl.Gl.disable(gl.DEPTH_TEST)
+    gl.Gl.depth_mask(false)
+    gl.Gl.disable(gl.BLEND)
+    gl.Gl.disable(gl.CULL_FACE)
+    gl.Gl.bind_vertex_array(v.vao)
+    v.post.finish(v.f, w, sc, if v.has_pvp { .Some(v.pvp) } else { .None }, out_w, out_h)
+    v.pvp = v.f.vp
+    v.has_pvp = true
+    gl.Gl.depth_mask(true)
+    gl.Gl.bind_vertex_array(0)
+    gl.Gl.active_texture(gl.TEXTURE0)
+    v.draws = v.ground.n[0] + v.cars.n[0] + v.flora.draws
+    v.tris = v.ground.n[1] + v.cars.n[1] + v.flora.tris
+}
+
+/// Where the camera is and what it sees, lamps, fog: fills the frame.
+priv fn View.look(mut v: View, w: world.World, cars: [veh.Vehicle], sc: Scene) {
+    let f = v.f
+    let e = sc.env
+    f.q = v.q
+    f.env = e
+    f.cam = sc.cam
+    f.w = v.out[0]
+    f.h = v.out[1]
+    f.n = v.made
+    f.time = sc.time
+    f.dt = sc.dt
+    f.sh = v.sh
+    f.half_fov = std.f32.tan(sc.cam.fov * std.f32.PI / 360.0)
+    f.vp = m4.mul(m4.persp(sc.cam.fov * std.f32.PI / 180.0, f.w.to_f32() / f.h.to_f32(), 0.28, 7000.0), m4.look(sc.cam.at, sc.cam.dir, sc.cam.up))
+    f.ivp = m4.inv(f.vp)
+    f.planes = m4.planes(f.vp)
+    f.clip = [0.0; 4]
+    f.mirror = false
+    f.rain = sc.rain
+    f.wet = sc.wet
+    f.flash = sc.flash
+    f.mist = sc.mist
+    f.snow_here = sc.snow_here
+    let lights = v.ground.hgt_tex()
+    f.tex = frame.Tex { noise: v.noise, branch: v.branch, sky: v.cube_tex, hgt: lights.0, hgt_far: lights.1, win: v.ground.win, far: v.ground.far, wl: lights.2, fine: v.ground.fine_tex(), lug: v.ground.lug_tex(), ga: v.ground.ga, gn: v.ground.gn, bd: v.ground.bd, imp: v.flora.imp(), shadow0: v.sh0.depth, shadow1: v.sh1.depth }
+    f.own = false
+    f.lamp = 0.0
+    f.tail = [0.0; 4]
+    for k in sc.looks { if k.car != sc.own { continue }
+        let s = cars[k.car.to_u64()].s
+        let b = k.m.m
+        f.own = true
+        f.body = k.m
+        f.own_len = s.length
+        f.own_wide = s.width
+        let hz = s.z_back + s.length + 0.02
+        let hx = s.width * 0.33
+        for c in 0..3 {
+            f.lamp_pos[c] = b[12 + c] + b[c] * hx + b[4 + c] * 0.16 + b[8 + c] * hz
+            f.lamp_pos[3 + c] = b[12 + c] - b[c] * hx + b[4 + c] * 0.16 + b[8 + c] * hz
+            f.lamp_dir[c] = b[8 + c] - b[4 + c] * 0.035
+            f.tail[c] = b[12 + c] + b[4 + c] * 0.18 + b[8 + c] * (s.z_back - 0.12)
+        }
+        f.lamp_dir = v3.norm(f.lamp_dir)
+        f.lamp = if k.lamps { e.lamp_mul * (if k.bar { 85.0 } else { 42.0 }) } else { 0.0 }
+        f.tail[3] = if k.lamps { (if k.brake { 1.6 } else { 0.35 }) * e.lamp_mul } else if k.brake { 1.4 } else { 0.0 }
+    }
+    // the detailed land slides along with the car, so pieces that are still coming lie outside it
+    f.wcx = w.cx
+    f.wcz = w.cz
+    if f.own && (f.body.m[12] - w.cx).abs() + (f.body.m[14] - w.cz).abs() < 40.0 { f.wcx = f.body.m[12]
+        f.wcz = f.body.m[14] }
+    let x = sc.cam.at[0]
+    let z = sc.cam.at[2]
+    let here = w.land.coarse(x, z)
+    let lo = here
+    for k in 0..8 { let (s, c) = std.f32.sin_cos(k.to_f32() * 0.785)
+        for j in 1..3 { let r = 130.0 * j.to_f32()
+            lo = std.f32.min(lo, w.land.coarse(x + c * r, z + s * r)) } }
+    lo = std.f32.max(lo, here - 26.0)
+    let first = v.made < 3
+    f.mist_y += (lo + 3.0 - f.mist_y) * (if first { 1.0 } else { 0.015 })
+    f.fog_y += (here - f.fog_y) * (if first { 1.0 } else { 0.02 })
+    v.f = f
+}
+
+priv fn View.sky_draw(mut v: View, f: frame.Frame) needs { gl.Gl } {
+    gl.Gl.depth_func(gl.LEQUAL)
+    gl.Gl.depth_mask(false)
+    f.common(v.sky)
+    sky_inputs(v.sky, f.env, f.time)
+    v.sky.m("uIVP", f.ivp)
+    gl.Gl.disable(gl.CULL_FACE)
+    gl.Gl.bind_vertex_array(v.vao)
+    gl.Gl.draw_arrays(gl.TRIANGLES, 0, 3)
+    gl.Gl.depth_mask(true)
+    gl.Gl.depth_func(gl.LESS)
+}
+
+// ---------------------------------------------------------------- shadows
+
+const BIAS: m4.Mat = m4.Mat { m: [0.5, 0.0, 0.0, 0.0, 0.0, 0.5, 0.0, 0.0, 0.0, 0.0, 0.5, 0.0, 0.5, 0.5, 0.5, 1.0] }
+priv fn light_view(sun: [f32; 3], size: i32, at: [f32; 3], r: f32, depth: f32) -> m4.Mat {
+    let l = m4.look([0.0, 0.0, 0.0], [-sun[0], -sun[1], -sun[2]], [0.0, 1.0, 0.0])
+    let m = l.m
+    let px = 2.0 * r / size.to_f32()
+    let x = std.f32.floor((m[0] * at[0] + m[4] * at[1] + m[8] * at[2]) / px + 0.5) * px
+    let y = std.f32.floor((m[1] * at[0] + m[5] * at[1] + m[9] * at[2]) / px + 0.5) * px
+    let z = m[2] * at[0] + m[6] * at[1] + m[10] * at[2]
+    m4.mul(m4.ortho(x - r, x + r, y - r, y + r, -z - depth, -z + depth), l)
+}
+priv fn View.shadows(mut v: View, w: world.World, cars: [veh.Vehicle], sc: Scene) needs { gl.Gl } {
+    gl.Gl.enable(gl.DEPTH_TEST)
+    gl.Gl.depth_mask(true)
+    gl.Gl.disable(gl.BLEND)
+    gl.Gl.disable(gl.CULL_FACE)
+    gl.Gl.enable(gl.POLYGON_OFFSET_FILL)
+    gl.Gl.polygon_offset(1.6, 2.5)
+    let d = sc.cam.dir
+    let c: [f32; 3] = if v.f.own { [v.f.body.m[12], v.f.body.m[13], v.f.body.m[14]] } else { [sc.cam.at[0] + d[0] * 8.0, sc.cam.at[1], sc.cam.at[2] + d[2] * 8.0] }
+    c[0] = c[0] + d[0] * 5.0
+    c[2] = c[2] + d[2] * 5.0
+    let vp = light_view(sc.env.sun, v.q.shadow, c, 17.0, 90.0)
+    v.f.sm0 = m4.mul(BIAS, vp)
+    v.sh0.bind()
+    gl.Gl.clear(gl.DEPTH_BUFFER_BIT)
+    v.dep.use()
+    v.dep.m("uVP", vp)
+    v.cars.shadow(v.dep, v.f, cars, sc)
+    v.flora.shadow(w, v.f, vp, c, 21.0, [0, 1, 1])
+    v.far_shadow(w, sc)
+    gl.Gl.disable(gl.POLYGON_OFFSET_FILL)
+}
+priv fn View.far_shadow(mut v: View, w: world.World, sc: Scene) needs { gl.Gl } {
+    let dx = sc.cam.at[0] + sc.cam.dir[0] * 48.0
+    let dz = sc.cam.at[2] + sc.cam.dir[2] * 48.0
+    let d = std.f32.hypot(dx - v.s1x, dz - v.s1z)
+    let all = v.far_now || d > 45.0
+    if all { v.far_step = 0 }
+    v.spare.bind()
+    if v.far_step == 0 {
+        let old = v.s1age
+        if !all && d <= 9.0 { v.s1age += 1
+            if old <= 90 { return } }
+        v.s1age = 0
+        v.far_x = dx
+        v.far_z = dz
+        v.svp_b = light_view(sc.env.sun, v.q.shadow, [dx, w.land.coarse(dx, dz) + 4.0, dz], 78.0, 190.0)
+        gl.Gl.clear(gl.DEPTH_BUFFER_BIT)
+        v.far_step = 1
+        if !all { return }
+    }
+    let at: [f32; 3] = [v.far_x, w.land.coarse(v.far_x, v.far_z) + 4.0, v.far_z]
+    while v.far_step <= 4 {
+        v.flora.shadow(w, v.f, v.svp_b, at, 82.0, [v.far_step - 1, v.far_step, 4])
+        v.far_step += 1
+        if !all { break }
+    }
+    if v.far_step > 4 {
+        v.far_step = 0
+        let o = v.sh1
+        v.sh1 = v.spare
+        v.spare = o
+        v.f.sm1 = m4.mul(BIAS, v.svp_b)
+        v.f.tex.shadow1 = v.sh1.depth
+        v.s1x = v.far_x
+        v.s1z = v.far_z
+        v.far_now = false
+    }
+}
+
+// ---------------------------------------------------------------- the lake (or the pond) as a mirror
+
+priv fn View.mirror(mut v: View, w: world.World, cars: [veh.Vehicle], sc: Scene) -> bool needs { gl.Gl } {
+    if !v.refl.ok { return false }
+    let l = w.land
+    let y = l.lake_y
+    let c = sc.cam.at
+    let lx = l.lake_x - c[0]
+    let lz = l.lake_z - c[2]
+    if lx * lx / 1000000.0 + lz * lz / 640000.0 > 1.0 || !m4.sees(v.f.planes, [l.lake_x - 620.0, y - 1.0, l.lake_z - 420.0], [l.lake_x + 620.0, y + 1.0, l.lake_z + 420.0]) { return false }
+    if c[1] < y + 0.05 { return false }
+    let f = v.f
+    let flip = m4.id()
+    flip.m[5] = -1.0
+    flip.m[13] = 2.0 * y
+    f.vp = m4.mul(f.vp, flip)
+    f.ivp = m4.inv(f.vp)
+    f.planes = m4.planes(f.vp)
+    f.cam.at = [c[0], 2.0 * y - c[1], c[2]]
+    f.clip = [y - 0.03, 1.0, 1.0, 0.0]
+    f.mirror = true
+    v.refl.bind()
+    gl.Gl.depth_mask(true)
+    gl.Gl.clear(gl.DEPTH_BUFFER_BIT | gl.COLOR_BUFFER_BIT)
+    v.cars.draw(f, w, cars, sc)
+    v.flora.draw(w, f, sc.looks)
+    v.ground.draw(f, w, 3, 10, true, 0)
+    v.sky_draw(f)
+    gl.Gl.invalidate_framebuffer(gl.FRAMEBUFFER, 1, [gl.DEPTH_ATTACHMENT])
+    gl.Gl.active_texture(gl.TEXTURE0)
+    gl.Gl.bind_texture(gl.TEXTURE_2D, v.refl.color)
+    gl.Gl.generate_mipmap(gl.TEXTURE_2D)
+    true
+}
+
+// ---------------------------------------------------------------- snow and rain in the air
+
+priv fn axes(p: glx.Prog, d: [f32; 3]) needs { gl.Gl } {
+    let l = std.f32.sqrt(d[0] * d[0] + d[2] * d[2]) + 0.00001
+    let rx = -d[2] / l
+    let rz = d[0] / l
+    p.f3("uRt", rx, 0.0, rz)
+    p.f3("uUp", -rz * d[1], rz * d[0] - rx * d[2], rx * d[1])
+}
+priv fn View.air(mut v: View, sc: Scene, n: i32, rain: f32, amount: f32, vel: [f32; 3]) needs { gl.Gl } {
+    gl.Gl.enable(gl.BLEND)
+    gl.Gl.blend_func(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA)
+    gl.Gl.depth_mask(false)
+    gl.Gl.color_mask(true, true, true, false)
+    v.f.common(v.flake)
+    axes(v.flake, sc.cam.dir)
+    v.flake.v3("uVel", vel)
+    v.flake.f("uRain", rain)
+    v.flake.f("uAmt", amount)
+    gl.Gl.bind_vertex_array(v.flake_vao)
+    gl.Gl.draw_arrays_instanced(gl.TRIANGLE_STRIP, 0, 4, n)
+    gl.Gl.depth_mask(true)
+    gl.Gl.disable(gl.BLEND)
+    gl.Gl.color_mask(true, true, true, true)
+}
+priv fn View.flakes(mut v: View, sc: Scene) needs { gl.Gl } {
+    let e = sc.env
+    if !v.flake_ok || e.flakes * sc.snow_here <= 0.05 { return }
+    let n = (v.q.flakes.to_f32() * std.f32.min(1.0, 0.55 * e.flakes) * (1.0 + 2.2 * e.storm)).to_i32()
+    v.air(sc, n, -1.1 * e.storm, (0.75 + 1.1 * e.storm) * e.flakes * sc.snow_here, if sc.no_motion { [0.0, 0.0, 0.0] } else { sc.cam_vel })
+}
+priv fn View.rainfall(mut v: View, sc: Scene) needs { gl.Gl } {
+    let a = sc.rain * (1.0 - sc.snow_here)
+    if !v.flake_ok || a < 0.03 { return }
+    let n = ((if v.q.flakes < 100 { 500.0 } else { v.q.flakes.to_f32() * 2.2 }) * std.f32.min(1.0, a * 1.1)).to_i32()
+    v.air(sc, n, 1.0, 0.34 + 0.16 * a, sc.cam_vel)
 }

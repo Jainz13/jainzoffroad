@@ -1,0 +1,20 @@
+/// Calls for tests on a computer only.
+namespace probe
+
+priv fn dec(b: Vec<u8>) -> Vec<u8> { let p = image.decode(b, image.Caps.default()) catch { _ => return [] }
+    p.pixels }
+@export("Java_com_jainz_blood_Native_testDecode")
+pub fn test_decode(env: u64, cls: u64, fd: i32, tasks: i32) -> i32 {
+    let _ = env ^ cls
+    provide { sys.C, std.tasks.PoolTasks } {
+        let pack = sys.Pack.open(fd, 0) catch { _ => return -1 }
+        let raw: Vec<Vec<u8>> = []
+        for i in 0..12 { let b = pack.read("tex/g${i}a.jpg") catch { _ => return -2 }
+            raw.push(move b) }
+        let n: u64 = 0
+        if tasks == 1 { let o = std.tasks.par_map_dynamic(raw, 1, { b => dec(b) })
+            for v in o { n += v.len() } }
+        else { for b in raw { n += dec(b).len() } }
+        (n / 1000).to_i32()
+    }
+}

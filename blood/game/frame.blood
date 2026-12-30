@@ -19,6 +19,12 @@ pub struct Frame {
     pub own: bool, pub body: m4.Mat, pub own_len: f32
     pub lamp_pos: [f32; 6], pub lamp_dir: [f32; 3], pub lamp: f32, pub tail: [f32; 4]
     pub lit_on: f32, pub lit: [f32; 24]
+    /// half the picture's height at one metre away
+    pub half_fov: f32
+    /// middle of the fine layer's picture (`tex.fine`, 1024 steps of 12.5 cm), m: what "uFineP" starts with
+    pub fine_x: f32, pub fine_z: f32
+    /// width and length of the player's vehicle
+    pub own_wide: f32
 }
 
 /// Starts a program with everything it may want from the frame. The Java Renderer's common().

@@ -1,0 +1,570 @@
+/// The ground and the water: whole-island pictures, the detailed window around the player, ruts and tread, and the grid that is bent into the land.
+namespace terrain
+
+const FS: i32 = 1024
+const LS: i32 = 1024
+const GROUNDS: i32 = 12
+const WALLS: i32 = 12
+/// the land is asked for up to 448 m ahead
+pub const WINR: f32 = 400.0
+const WQ: i32 = 64
+
+/// One piece of the grid: where its triangles are, and which cells it covers.
+@derive(Copy)
+priv struct Piece { off: i32, cnt: i32, x0: i32, z0: i32, x1: i32, z1: i32 }
+
+pub struct Ground {
+    ter: glx.Prog, water: glx.Prog, water_ok: bool
+    hgt: u32, hgt_far: u32, pub win: u32, pub far: u32, wl: u32, fine: u32, lug_tex: u32, pub ga: u32, pub gn: u32, pub bd: u32
+    h_min: f32, h_range: f32, wet: Vec<bool>
+    m: i32, vao: u32, vbo: u32, ibo: u32, pieces: Vec<Piece>
+    /// ruts: middle, what still has to be sent
+    fcx: i32, fcz: i32, f_dirty: Vec<bool>, f_n: i32, f_up: Vec<f32>
+    /// tread
+    lcx: i32, lcz: i32, l_dirty: Vec<bool>, l_n: i32, lug: Vec<u8>, l_up: Vec<u8>
+    lx: [f32; 4], lz: [f32; 4], lr: [f32; 4], lug_init: bool
+    b_up: Vec<u8>
+    pub n: [i32; 2]
+}
+
+priv fn wrap(a: i32, n: i32) -> i32 { ((a % n) + n) % n }
+priv fn round(x: f32) -> i32 { std.f32.floor(x + 0.5).to_i32() }
+priv fn plain(ifmt: i32, n: i32, fmt: u32, kind: u32, px: Option<[u8]>, how: i32, wrap: i32) -> u32 needs { gl.Gl } { glx.tex2(ifmt, n, n, fmt, kind, px, how, how, wrap) }
+priv fn stack(n: i32, layers: i32, wrap: i32) -> u32 needs { gl.Gl } {
+    let t = glx.gen_texture()
+    gl.Gl.active_texture(gl.TEXTURE0)
+    gl.Gl.bind_texture(gl.TEXTURE_2D_ARRAY, t)
+    gl.Gl.pixel_storei(gl.UNPACK_ALIGNMENT, 1)
+    gl.Gl.tex_image_3d(gl.TEXTURE_2D_ARRAY, 0, gl.RGBA8, n, n, layers, 0, gl.RGBA, gl.UNSIGNED_BYTE, .None)
+    glx.params(gl.TEXTURE_2D_ARRAY, gl.LINEAR, gl.LINEAR, wrap)
+    t
+}
+priv fn stack_done(t: u32, sharp: bool) needs { gl.Gl } {
+    gl.Gl.bind_texture(gl.TEXTURE_2D_ARRAY, t)
+    gl.Gl.generate_mipmap(gl.TEXTURE_2D_ARRAY)
+    gl.Gl.tex_parameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR)
+    if sharp { glx.calm()
+        // a phone without this extension refuses it, which costs nothing
+        gl.Gl.tex_parameterf(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MAX_ANISOTROPY, 4.0)
+        glx.calm() }
+}
+priv fn bytes(a: [u16]) -> Vec<u8> { let o: Vec<u8> = Vec.with_capacity(a.len() * 2)
+    for v in a { o.push((v & 255).to_u8())
+        o.push((v >> 8).to_u8()) }
+    o }
+
+/// Puts channels of a few pictures side by side into one with four; half makes it half as wide and high.
+pub fn join(a: image.Image, b: image.Image, pic: [i32; 4], ch: [u64; 4], half: bool) -> Vec<u8> {
+    let w = a.w.to_u64()
+    let h = a.h.to_u64()
+    if !half {
+        let out: Vec<u8> = Vec.filled(w * h * 4, 0)
+        for c in 0..4 { let src = if pic[c] == 0 { a.pixels.view_of() } else { b.pixels.view_of() }
+            let k = ch[c]
+            for i in 0..w * h { out[i * 4 + c] = src[i * 4 + k] } }
+        return out
+    }
+    let w2 = w / 2
+    let h2 = h / 2
+    let out: Vec<u8> = Vec.filled(w2 * h2 * 4, 0)
+    for c in 0..4 { let src = if pic[c] == 0 { a.pixels.view_of() } else { b.pixels.view_of() }
+        for y in 0..h2 { for x in 0..w2 { let i = (y * 2 * w + x * 2) * 4 + ch[c]
+            let s = src[i].to_u32() + src[i + 4].to_u32() + src[i + w * 4].to_u32() + src[i + w * 4 + 4].to_u32()
+            out[(y * w2 + x) * 4 + c] = (s >> 2).to_u8() } } }
+    out
+}
+
+pub fn Ground.new(pack: sys.Pack, w: world.World, grid: i32, half: bool) -> Ground needs { gl.Gl, sys.C } fails { sys.Stop } {
+    let l = w.land
+    let ter = glx.Prog.new(pack, "terrain", "terrain.vert", "terrain.frag", true, [])?
+    let water = glx.Prog.new(pack, "water", "terrain.vert", "water.frag", true, ["WATER"])?
+    let far = stack(land.NC, 4, gl.CLAMP_TO_EDGE)
+    let road = road_map(l)
+    for layer in 0i32..4 { let p = far_layer(l, layer, road)
+        gl.Gl.tex_sub_image_3d(gl.TEXTURE_2D_ARRAY, 0, 0, 0, layer, land.NC, land.NC, 1, gl.RGBA, gl.UNSIGNED_BYTE, p) }
+    stack_done(far, false)
+    // the pictures of the ground: colour and height, and slope, roughness and hollows
+    let n: i32 = if half { 512 } else { 1024 }
+    let ga = stack(n, GROUNDS, gl.REPEAT)
+    let gn = stack(n, GROUNDS, gl.REPEAT)
+    for i in 0..GROUNDS {
+        let a = glx.picture(pack, "tex/g${i}a.jpg")?
+        let s = glx.picture(pack, "tex/g${i}n.jpg")?
+        let m = glx.picture(pack, "tex/g${i}m.jpg")?
+        gl.Gl.bind_texture(gl.TEXTURE_2D_ARRAY, ga)
+        gl.Gl.tex_sub_image_3d(gl.TEXTURE_2D_ARRAY, 0, 0, 0, i, n, n, 1, gl.RGBA, gl.UNSIGNED_BYTE, join(a, s, [0, 0, 0, 1], [0, 1, 2, 2], half))
+        gl.Gl.bind_texture(gl.TEXTURE_2D_ARRAY, gn)
+        gl.Gl.tex_sub_image_3d(gl.TEXTURE_2D_ARRAY, 0, 0, 0, i, n, n, 1, gl.RGBA, gl.UNSIGNED_BYTE, join(s, m, [0, 0, 1, 1], [0, 1, 0, 1], half))
+    }
+    stack_done(ga, true)
+    stack_done(gn, true)
+    // the pictures of walls, roofs and paving, material kinds 20 to 31: how light, slope, and joints
+    let k: i32 = if half { 384 } else { 768 }
+    let bd = stack(k, WALLS, gl.REPEAT)
+    for i in 0..WALLS {
+        let a = glx.picture(pack, "tex/b${i}c.jpg")?
+        let m = glx.picture(pack, "tex/b${i}m.jpg")?
+        gl.Gl.tex_sub_image_3d(gl.TEXTURE_2D_ARRAY, 0, 0, 0, i, k, k, 1, gl.RGBA, gl.UNSIGNED_BYTE, join(a, m, [0, 0, 0, 1], [0, 1, 2, 0], half))
+    }
+    stack_done(bd, true)
+    let all: Vec<bool> = Vec.filled(1024, false)
+    let g = Ground {
+        ter, water, water_ok: false
+        hgt: plain(gl.RG8, land.WN, gl.RG, gl.UNSIGNED_BYTE, .None, gl.NEAREST, gl.REPEAT), hgt_far: plain(gl.RG8, land.NC, gl.RG, gl.UNSIGNED_BYTE, .Some(bytes(l.hc)), gl.NEAREST, gl.CLAMP_TO_EDGE)
+        win: stack(land.WN, 4, gl.REPEAT), far, wl: plain(gl.RG8, land.NP, gl.RG, gl.UNSIGNED_BYTE, .Some(bytes(l.wc)), gl.NEAREST, gl.CLAMP_TO_EDGE)
+        fine: plain(gl.RG16F, FS, gl.RG, gl.FLOAT, .None, gl.LINEAR, gl.REPEAT), lug_tex: plain(gl.R8, LS, gl.RED, gl.UNSIGNED_BYTE, .None, gl.LINEAR, gl.REPEAT), ga, gn, bd
+        h_min: l.h_min, h_range: l.h_range, wet: wet_squares(l), m: 0, vao: 0, vbo: 0, ibo: 0, pieces: []
+        fcx: 1 << 28, fcz: 0, f_dirty: all.clone(), f_n: 0, f_up: Vec.filled(32 * 32 * 2, 0.0), lcx: 1 << 28, lcz: 0, l_dirty: move all, l_n: 0, lug: Vec.filled(1024 * 1024, 0), l_up: Vec.filled(1024, 0)
+        lx: [0.0; 4], lz: [0.0; 4], lr: [0.0; 4], lug_init: false, b_up: Vec.filled(128 * 128 * 4, 0), n: [0, 0]
+    }
+    g.grid(grid)
+    g
+}
+pub fn Ground.check(mut g: Ground) needs { gl.Gl } fails { sys.Stop } { g.ter.check()?
+    g.water.check()?
+    g.water_ok = true }
+
+/// roads as seen from far away: sealed and unsealed, two bytes for every 4 m
+priv fn road_map(l: land.Land) -> Vec<u8> {
+    let n = land.NC
+    let road: Vec<u8> = Vec.filled((n * n * 2).to_u64(), 0)
+    for i in 0..l.roads.len() {
+        let kd = l.road_kind[i]
+        let wide: f32 = match kd { 3 => 3.2, 4 => 0.8, 2 => 1.1, _ => 1.9 }
+        let k: u64 = 0
+        while k + 5 < l.roads[i].len() {
+            for t in 0..4 {
+                let u = t.to_f32() / 4.0
+                let x = (l.roads[i][k] + (l.roads[i][k + 3] - l.roads[i][k]) * u) / land.C
+                let z = (l.roads[i][k + 1] + (l.roads[i][k + 4] - l.roads[i][k + 1]) * u) / land.C
+                let ix = x.to_i32()
+                let iz = z.to_i32()
+                for dz in 0i32..2 { for dx in 0i32..2 {
+                    let q = (if dx == 0 { 1.0 - (x - ix.to_f32()) } else { x - ix.to_f32() }) * (if dz == 0 { 1.0 - (z - iz.to_f32()) } else { z - iz.to_f32() }) * wide
+                    let o = ((iz + dz) * n + ix + dx) * 2 + (if land.paved(kd) { 0 } else { 1 })
+                    if o < 0 || o.to_u64() >= road.len() { continue }
+                    let v = std.num.clamp((q * 255.0).to_i32(), 0, 255).to_u8()
+                    if v > road[o.to_u64()] { road[o.to_u64()] = v }
+                } }
+            }
+            k += 3
+        }
+    }
+    road
+}
+priv fn nrm(v: f32) -> u8 { std.num.clamp(round((v / 1.5 * 0.5 + 0.5) * 255.0), 0, 255).to_u8() }
+priv fn mul(a: u8, k: i32) -> u8 { (a.to_i32() * std.num.max(0, k) / 255).to_u8() }
+/// one row of an 8 m ground map at 4 m, smoothed
+priv fn row(a: [u8], z: i32, mut t: [i32], mut o: [u8]) {
+    let p = land.NP
+    let iz = std.num.max(0, z - 1) >> 1
+    let jz = std.num.min(p - 1, iz + 1)
+    let fz: i32 = if z & 1 == 1 { 1 } else { 3 }
+    let u = (iz * p).to_u64()
+    let v = (jz * p).to_u64()
+    for i in 0..p.to_u64() { t[i] = a[u + i].to_i32() * (4 - fz) + a[v + i].to_i32() * fz }
+    for x in 0..land.NC { let ix = std.num.max(0, x - 1) >> 1
+        let jx = std.num.min(p - 1, ix + 1)
+        let fx: i32 = if x & 1 == 1 { 1 } else { 3 }
+        o[x.to_u64()] = ((t[ix.to_u64()] * (4 - fx) + t[jx.to_u64()] * fx) >> 4).to_u8() }
+}
+/// one layer of the whole-island picture
+priv fn far_layer(l: land.Land, layer: i32, road: [u8]) -> Vec<u8> {
+    let nn = land.NC
+    let n = nn.to_u64()
+    let out: Vec<u8> = Vec.filled(n * n * 4, 0)
+    let planes: [u64; 4] = match layer { 0 => [land.P_AO, land.P_SUN, 99, 99], 1 => [land.P_SNOW, land.P_MUD, land.P_ROCK, 99], 2 => [land.P_ICE, land.P_WET, land.P_SAND, land.P_GRASS], _ => [land.P_DENS, 99, 99, 99] }
+    let t: Vec<i32> = Vec.filled(land.NP.to_u64(), 0)
+    let a: Vec<u8> = Vec.filled(n, 0)
+    let b: Vec<u8> = Vec.filled(n, 0)
+    let c: Vec<u8> = Vec.filled(n, 0)
+    let d: Vec<u8> = Vec.filled(n, 0)
+    let k = l.h_range / 65535.0 / (2.0 * land.C)
+    for z in 0..n {
+        let zi = z.to_i32()
+        row(l.cp[planes[0]], zi, mut t, mut a)
+        if planes[1] < 99 { row(l.cp[planes[1]], zi, mut t, mut b) }
+        if planes[2] < 99 { row(l.cp[planes[2]], zi, mut t, mut c) }
+        if planes[3] < 99 { row(l.cp[planes[3]], zi, mut t, mut d) }
+        for x in 0..n {
+            let i = z * n + x
+            let o = i * 4
+            let ta = road[i * 2]
+            let gv = road[i * 2 + 1]
+            let on = std.num.max(ta, gv).to_i32()
+            if layer == 0 {
+                let x0 = if x > 0 { x - 1 } else { 0 }
+                let x1 = if x + 1 < n { x + 1 } else { n - 1 }
+                let z0 = if z > 0 { z - 1 } else { 0 }
+                let z1 = if z + 1 < n { z + 1 } else { n - 1 }
+                out[o] = nrm((l.hc[z * n + x0].to_f32() - l.hc[z * n + x1].to_f32()) * k)
+                out[o + 1] = nrm((l.hc[z0 * n + x].to_f32() - l.hc[z1 * n + x].to_f32()) * k)
+                out[o + 2] = a[x]
+                out[o + 3] = b[x]
+            } else if layer == 1 {
+                out[o] = mul(a[x], 255 - on * 7 / 10)
+                out[o + 1] = mul(b[x], 255 - ta.to_i32())
+                out[o + 2] = mul(c[x], 255 - on)
+                out[o + 3] = gv
+            } else if layer == 2 {
+                out[o] = a[x]
+                out[o + 1] = b[x]
+                out[o + 2] = mul(c[x], 255 - ta.to_i32())
+                out[o + 3] = mul(d[x], 255 - on)
+            } else {
+                out[o] = ta
+                out[o + 1] = 255
+                out[o + 2] = a[x]
+                out[o + 3] = 255
+            }
+        }
+    }
+    out
+}
+
+/// 128 m squares that hold any water, with room for small bumps in the land
+priv fn wet_squares(l: land.Land) -> Vec<bool> {
+    let o: Vec<bool> = Vec.filled((WQ * WQ).to_u64(), false)
+    let n = land.NC
+    let p = land.NP
+    let k = p / WQ
+    for z in 0..WQ { for x in 0..WQ {
+        let on = false
+        for j in z * k..std.num.min(p - 1, z * k + k) + 1 { if on { break }
+            for i in x * k..std.num.min(p - 1, x * k + k) + 1 {
+                let at = (j * p + i).to_u64()
+                let wl = l.wc[at].to_f32() * l.water_max / 65535.0
+                let a = std.num.min(n - 1, j * 2)
+                let b = std.num.min(n - 1, i * 2)
+                let a1 = std.num.min(n - 1, a + 1)
+                let b1 = std.num.min(n - 1, b + 1)
+                let h = std.num.min(std.num.min(l.hc[(a * n + b).to_u64()], l.hc[(a1 * n + b).to_u64()]), std.num.min(l.hc[(a * n + b1).to_u64()], l.hc[(a1 * n + b1).to_u64()]))
+                let lo = l.h_min + h.to_f32() * l.h_range / 65535.0
+                if l.cp[land.P_ICE][at] != 0 { lo = std.f32.max(lo, l.lake_y) }
+                if wl > lo - 2.2 { on = true
+                    break }
+            } }
+        o[(z * WQ + x).to_u64()] = on
+    } }
+    o
+}
+priv fn Ground.wet_in(g: Ground, x0: f32, z0: f32, x1: f32, z1: f32) -> bool {
+    let a = std.num.clamp((x0 / 128.0).to_i32(), 0, WQ - 1)
+    let b = std.num.clamp((x1 / 128.0).to_i32(), 0, WQ - 1)
+    for z in std.num.clamp((z0 / 128.0).to_i32(), 0, WQ - 1)..std.num.clamp((z1 / 128.0).to_i32(), 0, WQ - 1) + 1 { for x in a..b + 1 { if g.wet[(z * WQ + x).to_u64()] { return true } } }
+    false
+}
+
+/// a finished piece of land goes to the graphics memory
+pub fn Ground.block(mut g: Ground, k: land.Block) needs { gl.Gl } {
+    let ox = wrap(k.bx * land.BL, land.WN)
+    let oz = wrap(k.bz * land.BL, land.WN)
+    gl.Gl.active_texture(gl.TEXTURE0)
+    gl.Gl.pixel_storei(gl.UNPACK_ALIGNMENT, 1)
+    let n = (land.BL * land.BL).to_u64()
+    let low = k.low.len() == n
+    for i in 0..n { let v = if low { k.low[i] } else { k.h[i] }
+        let q = std.num.clamp(round((v - g.h_min) / g.h_range * 65535.0), 0, 65535)
+        g.b_up[i * 2] = (q & 255).to_u8()
+        g.b_up[i * 2 + 1] = (q >> 8).to_u8() }
+    gl.Gl.bind_texture(gl.TEXTURE_2D, g.hgt)
+    gl.Gl.tex_sub_image_2d(gl.TEXTURE_2D, 0, ox, oz, land.BL, land.BL, gl.RG, gl.UNSIGNED_BYTE, g.b_up)
+    gl.Gl.bind_texture(gl.TEXTURE_2D_ARRAY, g.win)
+    for l in 0..4 {
+        for i in 0..n { for c in 0..4 { g.b_up[i * 4 + c] = k.g[i * 16 + l * 4 + c] } }
+        gl.Gl.tex_sub_image_3d(gl.TEXTURE_2D_ARRAY, 0, ox, oz, l.to_i32(), land.BL, land.BL, 1, gl.RGBA, gl.UNSIGNED_BYTE, g.b_up)
+    }
+    for z in 0i32..32 { for x in 0i32..32 { g.changed(k.bx * 32 + x, k.bz * 32 + z) } }
+}
+
+// ---------------------------------------------------------------- ruts and tread, copied to the graphics side
+
+priv fn mark(mut d: [bool], mut n: i32, ix: i32, iz: i32) { let b = (wrap(iz, 1024) / 32 * 32 + wrap(ix, 1024) / 32).to_u64()
+    if !d[b] { d[b] = true
+        n += 1 } }
+/// a piece of 32 x 32 fine cells is different now
+pub fn Ground.changed(mut g: Ground, px: i32, pz: i32) {
+    let ix = px * 32
+    let iz = pz * 32
+    if (ix - g.fcx).abs() < FS / 2 && (iz - g.fcz).abs() < FS / 2 { mark(mut g.f_dirty, mut g.f_n, ix, iz) }
+}
+pub fn Ground.fine_centre(mut g: Ground, x: f32, z: f32) {
+    let cx = std.f32.floor(x * 8.0 / 32.0).to_i32() * 32
+    let cz = std.f32.floor(z * 8.0 / 32.0).to_i32() * 32
+    if cx == g.fcx && cz == g.fcz { return }
+    let h = FS / 2
+    for j in 0i32..32 { for i in 0i32..32 { let bx = cx - h + i * 32
+        let bz = cz - h + j * 32
+        if !(bx >= g.fcx - h && bx < g.fcx + h && bz >= g.fcz - h && bz < g.fcz + h) { mark(mut g.f_dirty, mut g.f_n, bx, bz) } } }
+    g.fcx = cx
+    g.fcz = cz
+}
+pub fn Ground.fine_x(g: Ground) -> f32 { g.fcx.to_f32() / 8.0 }
+pub fn Ground.fine_z(g: Ground) -> f32 { g.fcz.to_f32() / 8.0 }
+pub fn Ground.fine_tex(g: Ground) -> u32 { g.fine }
+pub fn Ground.lug_tex(g: Ground) -> u32 { g.lug_tex }
+pub fn Ground.hgt_tex(g: Ground) -> (u32, u32, u32) { (g.hgt, g.hgt_far, g.wl) }
+
+pub fn Ground.flush_fine(mut g: Ground, mut w: world.World, most: i32) needs { gl.Gl } {
+    if g.f_n == 0 { return }
+    gl.Gl.active_texture(gl.TEXTURE0)
+    gl.Gl.bind_texture(gl.TEXTURE_2D, g.fine)
+    let h = FS / 2
+    let left = most
+    for b in 0i32..1024 {
+        if !g.f_dirty[b.to_u64()] { continue }
+        if left <= 0 { break }
+        left -= 1
+        let tx = (b & 31) * 32
+        let tz = (b >> 5) * 32
+        let gx = g.fcx - h + wrap(tx - (g.fcx - h), FS)
+        let gz = g.fcz - h + wrap(tz - (g.fcz - h), FS)
+        g.f_dirty[b.to_u64()] = false
+        g.f_n -= 1
+        let have = false
+        if gx >= 0 && gz >= 0 && gx < land.TN * land.TS && gz < land.TN * land.TS {
+            match w.tile(gx >> 7, gz >> 7) {
+                .Some(t) => { have = true
+                    let x0 = (gx & 127).to_u64()
+                    let z0 = (gz & 127).to_u64()
+                    for z in 0..32 { let o = (z0 + z) * 128 + x0
+                        for x in 0..32 { let i = (z * 32 + x) * 2
+                            g.f_up[i] = (t.det[o + x].to_i32() - t.comp[o + x].to_i32()).to_f32() * land.Q
+                            g.f_up[i + 1] = t.churn[o + x].to_f32() / 255.0 } } }
+                .None => {}
+            }
+        }
+        if !have { for i in 0..g.f_up.len() { g.f_up[i] = 0.0 } }
+        gl.Gl.tex_sub_image_2d_f32(gl.TEXTURE_2D, 0, tx, tz, 32, 32, gl.RG, gl.FLOAT, g.f_up)
+    }
+}
+pub fn Ground.lug_centre(mut g: Ground, x: f32, z: f32) {
+    let cx = std.f32.floor(x).to_i32() * 32
+    let cz = std.f32.floor(z).to_i32() * 32
+    if cx == g.lcx && cz == g.lcz { return }
+    let h = LS / 2
+    for j in 0i32..32 { for i in 0i32..32 { let bx = cx - h + i * 32
+        let bz = cz - h + j * 32
+        if bx >= g.lcx - h && bx < g.lcx + h && bz >= g.lcz - h && bz < g.lcz + h { continue }
+        let tx = wrap(bx, LS).to_u64()
+        let tz = wrap(bz, LS).to_u64()
+        for r in 0..32 { for q in 0..32 { g.lug[(tz + r) * 1024 + tx + q] = 0 } }
+        mark(mut g.l_dirty, mut g.l_n, bx, bz) } }
+    g.lcx = cx
+    g.lcz = cz
+}
+/// press the tyre blocks into the ground along the path each wheel has taken
+pub fn Ground.tread(mut g: Ground, v: veh.Vehicle) {
+    for i in 0..4 {
+        let x = v.cx[i]
+        let z = v.cz[i]
+        let d = std.f32.hypot(x - g.lx[i], z - g.lz[i])
+        if !v.touch[i] || d > 3.0 || !g.lug_init { g.lx[i] = x
+            g.lz[i] = z
+            g.lr[i] = v.roll[i]
+            continue }
+        if d < 0.012 { continue }
+        let (s, c) = std.f32.sin_cos(if i < 2 { v.steer } else { 0.0 })
+        let fx = v.m[6] * c + v.m[0] * s
+        let fz = v.m[8] * c + v.m[2] * s
+        let l = std.f32.sqrt(fx * fx + fz * fz)
+        let ax = fz / l
+        let az = -fx / l
+        let w2 = v.s.w * 0.5
+        let n = (d / 0.020).to_i32() + 1
+        let clean = std.f32.max(0.25, 1.0 - v.slip[i].abs() * 0.22 - v.lat_slip[i].abs() * 0.5) * (if v.wheel_ice[i] > 0.5 && v.wheel_snow[i] < 0.3 { 0.15 } else { 1.0 })
+        let r1 = v.roll[i]
+        let r0 = if (r1 - g.lr[i]).abs() > 3.0 { r1 } else { g.lr[i] }
+        for k in 0..n {
+            let t = (k + 1).to_f32() / n.to_f32()
+            let px = g.lx[i] + (x - g.lx[i]) * t
+            let pz = g.lz[i] + (z - g.lz[i]) * t
+            let a = (r0 + (r1 - r0) * t) * 26.0 / 6.2831853
+            let o = -w2
+            while o <= w2 {
+                let e = o.abs() / w2
+                let u = std.f32.rem_euclid(a + (if o > 0.0 { 0.5 } else { 0.0 }) + e * 0.85, 1.0)
+                let h: f32 = if e < 0.1 { 0.25 } else if e > 0.72 { if u < 0.55 { 1.0 } else { 0.15 } } else { if u < 0.60 { 1.0 } else { 0.2 } }
+                let gx = round((px + ax * o) * 32.0)
+                let gz = round((pz + az * o) * 32.0)
+                o += 0.022
+                if (gx - g.lcx).abs() >= LS / 2 - 2 || (gz - g.lcz).abs() >= LS / 2 - 2 { continue }
+                g.lug[(wrap(gz, LS) * LS + wrap(gx, LS)).to_u64()] = (h * 255.0 * clean).to_i32().to_u8()
+                mark(mut g.l_dirty, mut g.l_n, gx, gz)
+            }
+        }
+        g.lx[i] = x
+        g.lz[i] = z
+        g.lr[i] = r1
+    }
+    g.lug_init = true
+}
+pub fn Ground.flush_lug(mut g: Ground) needs { gl.Gl } {
+    if g.l_n == 0 { return }
+    gl.Gl.active_texture(gl.TEXTURE0)
+    gl.Gl.bind_texture(gl.TEXTURE_2D, g.lug_tex)
+    gl.Gl.pixel_storei(gl.UNPACK_ALIGNMENT, 1)
+    for b in 0..1024 {
+        if !g.l_dirty[b] { continue }
+        g.l_dirty[b] = false
+        let tx = (b & 31) * 32
+        let tz = (b >> 5) * 32
+        for z in 0..32 { for x in 0..32 { g.l_up[z * 32 + x] = g.lug[(tz + z) * 1024 + tx + x] } }
+        gl.Gl.tex_sub_image_2d(gl.TEXTURE_2D, 0, tx.to_i32(), tz.to_i32(), 32, 32, gl.RED, gl.UNSIGNED_BYTE, g.l_up)
+    }
+    g.l_n = 0
+}
+
+// ---------------------------------------------------------------- the grid
+
+pub fn Ground.grid(mut g: Ground, m: i32) needs { gl.Gl } {
+    if g.m == m { return }
+    if g.vao != 0 { glx.Geo.free(glx.Geo { vao: g.vao, vbo: g.vbo, ibo: g.ibo, count: 0 }) }
+    g.m = m
+    let n = 2 * m + 1
+    let v: Vec<f32> = Vec.with_capacity((n * n * 2).to_u64())
+    for z in -m..m + 1 { for x in -m..m + 1 { v.push(x.to_f32())
+        v.push(z.to_f32()) } }
+    let bs = 2 * m / 8
+    let ix: Vec<u32> = Vec.with_capacity((4 * m * m * 6 * 2 + 64).to_u64())
+    g.pieces.clear()
+    // first the full grid by blocks, then the same blocks with the middle cut out
+    let hole = m / 2 - 2
+    for pass in 0..2 { for b in 0i32..64 {
+        // along a Hilbert curve, so pieces seen together lie together
+        let hx: i32 = 0
+        let hz: i32 = 0
+        let u: i32 = 1
+        let d: i32 = b
+        while u < 8 {
+            let rx = d / 2 & 1
+            let rz = (d ^ rx) & 1
+            if rz == 0 { if rx == 1 { hx = u - 1 - hx
+                    hz = u - 1 - hz }
+                let e = hx
+                hx = hz
+                hz = e }
+            hx += u * rx
+            hz += u * rz
+            u *= 2
+            d /= 4
+        }
+        let x0 = -m + hx * bs
+        let z0 = -m + hz * bs
+        let off = ix.len().to_i32()
+        for z in z0..z0 + bs { for x in x0..x0 + bs {
+            if pass == 1 && x >= -hole && x < hole && z >= -hole && z < hole { continue }
+            let a = ((z + m) * n + x + m).to_u32()
+            let w = n.to_u32()
+            let six: [u32; 6] = if (x + z) & 1 == 0 { [a, a + w, a + w + 1, a, a + w + 1, a + 1] } else { [a, a + w, a + 1, a + 1, a + w, a + w + 1] }
+            for i in six { ix.push(i) }
+        } }
+        g.pieces.push(Piece { off, cnt: ix.len().to_i32() - off, x0, z0, x1: x0 + bs, z1: z0 + bs })
+    } }
+    g.vao = glx.gen_vao()
+    gl.Gl.bind_vertex_array(g.vao)
+    g.vbo = glx.gen_buffer()
+    gl.Gl.bind_buffer(gl.ARRAY_BUFFER, g.vbo)
+    gl.Gl.buffer_data_f32(gl.ARRAY_BUFFER, v.len().to_i64() * 4, v, gl.STATIC_DRAW)
+    gl.Gl.enable_vertex_attrib_array(0)
+    gl.Gl.vertex_attrib_pointer(0, 2, gl.FLOAT, false, 8, 0)
+    g.ibo = glx.gen_buffer()
+    gl.Gl.bind_buffer(gl.ELEMENT_ARRAY_BUFFER, g.ibo)
+    gl.Gl.buffer_data_u32(gl.ELEMENT_ARRAY_BUFFER, ix.len().to_i64() * 4, ix, gl.STATIC_DRAW)
+    gl.Gl.bind_vertex_array(0)
+}
+
+priv fn land_inputs(p: glx.Prog, f: frame.Frame, g: Ground) needs { gl.Gl } {
+    p.tex("uHgt", 5, g.hgt)
+    p.tex("uHgtF", 7, g.hgt_far)
+    p.f4("uHgtP", g.h_min, g.h_range, 0.0, 0.0)
+    p.f4("uWinQ", f.wcx, f.wcz, WINR, 0.0)
+    p.tex("uFine", 6, g.fine)
+    p.f4("uFineP", g.fine_x(), g.fine_z(), 58.0, 1.0 / FS.to_f32())
+}
+/// The ground, from the finest ring `from` on. `refl` is the mirror picture, 0 for none; cheap is for drawing that picture itself.
+pub fn Ground.draw(mut g: Ground, f: frame.Frame, w: world.World, from: i32, to: i32, cheap: bool, refl: u32) needs { gl.Gl } {
+    gl.Gl.enable(gl.CULL_FACE)
+    gl.Gl.cull_face(if cheap { gl.FRONT } else { gl.BACK })
+    f.common(g.ter)
+    land_inputs(g.ter, f, g)
+    g.ter.tex("uLug", 9, g.lug_tex)
+    g.ter.f4("uLugP", g.lcx.to_f32() / 32.0, g.lcz.to_f32() / 32.0, 14.0, 1.0 / LS.to_f32())
+    g.ter.tex_of("uGA", 10, gl.TEXTURE_2D_ARRAY, g.ga)
+    g.ter.tex_of("uGN", 11, gl.TEXTURE_2D_ARRAY, g.gn)
+    let mirrored = !cheap && refl != 0
+    g.ter.tex("uRefl", 12, if mirrored { refl } else { f.tex.noise })
+    g.ter.f3("uView", 1.0 / f.w.to_f32(), 1.0 / f.h.to_f32(), if mirrored { 1.0 } else { 0.0 })
+    g.ter.i("uQ", if f.q.scale < 800.0 { 0 } else if f.q.ao > 0 { 2 } else { 1 })
+    if f.own && !cheap {
+        let b = f.body.m
+        let l = std.f32.hypot(b[8], b[10])
+        let gap = std.f32.max(0.0, b[13] - w.base(b[12], b[14]) - 1.3)
+        g.ter.f4("uBlob", b[12], b[14], f.own_len * 0.5, f.own_wide * 0.5)
+        g.ter.f4("uBlobD", b[8] / l, b[10] / l, 0.62 / (1.0 + gap * 3.0), 0.0)
+    } else {
+        g.ter.f4("uBlob", 0.0, 0.0, 1.0, 1.0)
+        g.ter.f4("uBlobD", 0.0, 1.0, 0.0, 0.0)
+    }
+    g.rings(f, w, from, to, false)
+    gl.Gl.disable(gl.CULL_FACE)
+    gl.Gl.cull_face(gl.BACK)
+}
+pub fn Ground.draw_water(mut g: Ground, f: frame.Frame, w: world.World, wake: [f32; 16]) needs { gl.Gl } {
+    if !g.water_ok { return }
+    gl.Gl.enable(gl.BLEND)
+    gl.Gl.blend_func(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA)
+    gl.Gl.depth_mask(false)
+    gl.Gl.color_mask(true, true, true, false)
+    f.common(g.water)
+    land_inputs(g.water, f, g)
+    g.water.tex("uWL", 8, g.wl)
+    g.water.f("uWMax", w.land.water_max)
+    g.water.row4("uWake", wake)
+    gl.Gl.disable(gl.CULL_FACE)
+    g.rings(f, w, 2, 10, true)
+    gl.Gl.depth_mask(true)
+    gl.Gl.disable(gl.BLEND)
+    gl.Gl.color_mask(true, true, true, true)
+}
+priv fn Ground.rings(mut g: Ground, f: frame.Frame, w: world.World, from: i32, to: i32, wet: bool) needs { gl.Gl } {
+    gl.Gl.bind_vertex_array(g.vao)
+    let c0 = f.cam.at
+    let fx = if f.own { c0[0] * 0.35 + f.body.m[12] * 0.65 } else { c0[0] + f.cam.dir[0] * 6.0 }
+    let fz = if f.own { c0[2] * 0.35 + f.body.m[14] * 0.65 } else { c0[2] + f.cam.dir[2] * 6.0 }
+    let m = g.m
+    let base: f32 = if m >= 80 { 0.125 } else if m >= 64 { 0.166667 } else { 0.25 }
+    for l in from..to {
+        let c = base * (1 << l).to_f32()
+        if c * m.to_f32() > 6500.0 && l > from { break }
+        let sx = std.f32.floor(fx / (2.0 * c) + 0.5) * 2.0 * c
+        let sz = std.f32.floor(fz / (2.0 * c) + 0.5) * 2.0 * c
+        if wet { g.water.f4("uLevel", sx, sz, c, m.to_f32()) } else { g.ter.f4("uLevel", sx, sz, c, m.to_f32()) }
+        let off: u64 = if l == from { 0 } else { 64 }
+        let s0: i32 = -1
+        let s1: i32 = 0
+        for b in 0..64 {
+            let k = g.pieces[off + b]
+            if k.cnt == 0 { continue }
+            let x0 = sx + (k.x0 - 1).to_f32() * c
+            let x1 = sx + (k.x1 + 1).to_f32() * c
+            let z0 = sz + (k.z0 - 1).to_f32() * c
+            let z1 = sz + (k.z1 + 1).to_f32() * c
+            let near = x1 - x0 < 90.0
+            let mid = if near { w.land.coarse((x0 + x1) / 2.0, (z0 + z1) / 2.0) } else { 0.0 }
+            let rg = (x1 - x0) * 1.1 + 6.0
+            if !m4.sees(f.planes, [x0, if near { mid - rg } else { g.h_min - 1.0 }, z0], [x1, if near { mid + rg } else { g.h_min + g.h_range + 1.0 }, z1]) { continue }
+            if wet && !g.wet_in(x0, z0, x1, z1) { continue }
+            if s0 >= 0 && k.off - s1 > k.cnt { piece(mut g.n, s0, s1)
+                s0 = -1 }
+            if s0 < 0 { s0 = k.off }
+            s1 = k.off + k.cnt
+        }
+        if s0 >= 0 { piece(mut g.n, s0, s1) }
+    }
+}
+priv fn piece(mut n: [i32; 2], a: i32, b: i32) needs { gl.Gl } {
+    gl.Gl.draw_elements(gl.TRIANGLES, b - a, gl.UNSIGNED_INT, a.to_u64() * 4)
+    n[0] += 1
+    n[1] += (b - a) / 3
+}
