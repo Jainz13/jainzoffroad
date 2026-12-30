@@ -1,0 +1,220 @@
+/// What is kept between two visits: every setting of the menu, the garage, and where the player was.
+/// A list of `name=value` lines with the same names as the Java preferences. The shell opens the file
+/// and hands over its number. The file holds two copies, written in turn, each ending with a sum over
+/// itself: when the phone dies in the middle of one, the other is still whole.
+namespace save
+
+const ROOM: u64 = 32768
+pub const RATES: [i32; 3] = [30, 60, 120]
+pub const CARS: u64 = 9
+pub const PAINTS: i32 = 11
+/// The player's own car: last in the list, first in the garage.
+pub const OWN: i32 = 8
+
+/// The lines as they stand in the file. Every part of the game reads and writes its own here.
+pub struct Lines { map: Map<str, str> }
+pub fn Lines.new() -> Lines { Lines { map: Map.new() } }
+pub fn Lines.has(l: Lines, name: str) -> bool { l.map.contains(name) }
+pub fn Lines.text(l: Lines, name: str, or: str) -> str { if l.map.get_view(name) is .Some(v) { return v.to_owned() }
+    or.clone() }
+pub fn Lines.whole(l: Lines, name: str, or: i32) -> i32 { let .Some(v) = l.map.get_view(name) else { return or }
+    let n: i64 = std.num.parse_i64(v) ?? or.to_i64()
+    if n < -2147483648 || n > 2147483647 { or } else { n.to_i32() } }
+/// A row of 64 marks, as the places already found.
+pub fn Lines.long(l: Lines, name: str, or: i64) -> i64 { let .Some(v) = l.map.get_view(name) else { return or }
+    std.num.parse_i64(v) ?? or }
+pub fn Lines.real(l: Lines, name: str, or: f32) -> f32 { let .Some(v) = l.map.get_view(name) else { return or }
+    let n: f64 = std.num.parse_f64(v) ?? or.to_f64()
+    let f = n.to_f32()
+    if f - f == 0.0 { f } else { or } }
+pub fn Lines.flag(l: Lines, name: str, or: bool) -> bool { let .Some(v) = l.map.get_view(name) else { return or }
+    if v == "true" { true } else if v == "false" { false } else { or } }
+/// A line end or nothing else that would break the list may be in a value.
+pub fn Lines.put(mut l: Lines, name: str, v: str) { let clean = v.replace("\n", " ")
+    l.map.insert(name.clone(), clean) }
+pub fn Lines.put_whole(mut l: Lines, name: str, v: i32) { l.map.insert(name.clone(), "$v") }
+pub fn Lines.put_long(mut l: Lines, name: str, v: i64) { l.map.insert(name.clone(), "$v") }
+/// In thousandths, which is finer than anything kept needs.
+pub fn Lines.put_real(mut l: Lines, name: str, v: f32) {
+    let a = std.f64.abs(v.to_f64())
+    if !(a < 1000000000.0) { return }
+    let n = (a * 10000.0 + 0.5).to_i64()
+    let part = "${n % 10000 + 10000}"
+    let sign = if v < 0.0 { "-" } else { "" }
+    l.map.insert(name.clone(), "$sign${n / 10000}.${part[1..5]}") }
+pub fn Lines.put_flag(mut l: Lines, name: str, v: bool) { l.map.insert(name.clone(), if v { "true" } else { "false" }) }
+
+/// All that a tap in the menu or the garage changes. Numbers mean what they mean in the Java version.
+pub struct Settings {
+    pub lines: Lines
+    /// file of the save, -1 while there is none; which copy comes next; its number
+    pub fd: i32, turn: u64, count: i64
+    /// something changed, write it with the next picture
+    pub stale: bool
+    // garage
+    pub car: i32, pub paints: [i32; 9], pub plate: str, pub home: i32, pub spawn: i32
+    // picture: quality 0..2, frames 0..2 for 30, 60, 120, weather 0 clear 1 mist 2 storm 3 changing, tod 0 dusk 1 night 2 day
+    pub qual: i32, pub pick: i32, pub contact: bool, pub shape: i32, pub weather: i32, pub tod: i32, pub fps: bool
+    // driving: steer 0 wheel 1 arrows 2 tilt; tilt 0..2; cam 0..3
+    pub help: bool, pub steer: i32, pub tilt: i32, pub wheels: bool, pub damage: bool, pub cam: i32
+    // hands and the game: stiff and vibe as on their page
+    pub stiff: i32, pub vibe: i32, pub sound: bool, pub free: bool, pub cash: i32, pub done: i32
+    /// one mark for each place already found
+    pub found: u64
+}
+const IDS: [str; 9] = ["suv", "pickup", "mini", "short", "wagon", "heavy", "comfy", "grand", "own"]
+pub fn id(car: i32) -> str { IDS[std.num.clamp(car, 0, 8).to_u64()] }
+priv fn bits(v: i64) -> u64 { if v >= 0 { v.to_u64() } else { (v + 9223372036854775807 + 1).to_u64() | (1 << 63) } }
+priv fn signed(v: u64) -> i64 { if v >> 63 == 0 { v.to_i64() } else { (v & 9223372036854775807).to_i64() - 9223372036854775807 - 1 } }
+
+pub fn Settings.new() -> Settings { Settings.of(Lines.new()) }
+pub fn Settings.of(move l: Lines) -> Settings {
+    let old = l.whole("paint", 0)
+    let paints: [i32; 9] = [0; 9]
+    for i in 0..CARS { let first = if i.to_i32() == OWN { PAINTS - 1 } else { old }
+        paints[i] = std.num.max(0, l.whole("paint.${IDS[i]}", first)) % PAINTS }
+    let car = if l.flag("own.first", false) { std.num.max(0, l.whole("car", 0)) % 9 } else { OWN }
+    let rate = l.whole("rate", 60)
+    let found = if l.has("places") { bits(l.long("places", 0)) } else { (l.whole("sites", 0).to_i64() & 4294967295).to_u64() }
+    let (plate, home, spawn) = (l.text("plate", "JAINZ 1"), l.whole("home", 0), l.whole("spawn", -1))
+    let (qual, weather, tod) = (std.num.clamp(l.whole("quality", 1), 0, 2), std.num.max(0, l.whole("weather", 0)) % 4, std.num.max(0, l.whole("time", 0)) % 3)
+    let (contact, shape, fps, help) = (l.flag("contact", true), l.whole("shape", 0) & 1, l.flag("fps", false), l.flag("help", true))
+    let (steer, tilt, cam) = (std.num.clamp(l.whole("steer", 0), 0, 2), std.num.clamp(l.whole("tilt", 1), 0, 2), std.num.max(0, l.whole("cam", 0)) % 4)
+    let (wheels, damage, sound, free) = (l.flag("wheels", true), l.flag("damage", true), l.flag("sound", true), l.flag("free", true))
+    let (stiff, vibe, cash, done) = (std.num.max(0, l.whole("stiff", 0)), std.num.max(0, l.whole("vibe", 2)), l.whole("cash", 0), l.whole("done", 0))
+    Settings { lines: l, fd: -1, turn: 0, count: 0, stale: false, car, paints, plate, home, spawn, qual, pick: if rate < 45 { 0 } else if rate < 90 { 1 } else { 2 }
+        contact, shape, weather, tod, fps, help, steer, tilt, wheels, damage, cam, stiff, vibe, sound, free, cash, done, found }
+}
+pub fn Settings.rate(s: Settings) -> i32 { RATES[s.pick.to_u64()] }
+/// Puts the settings back among the lines.
+pub fn Settings.gather(mut s: Settings) {
+    s.lines.put_whole("car", s.car)
+    for i in 0..CARS { s.lines.put_whole("paint.${IDS[i]}", s.paints[i]) }
+    s.lines.put_flag("own.first", true)
+    s.lines.put("plate", s.plate)
+    s.lines.put_whole("home", s.home)
+    s.lines.put_whole("spawn", s.spawn)
+    s.lines.put_whole("quality", s.qual)
+    s.lines.put_whole("rate", RATES[s.pick.to_u64()])
+    s.lines.put_flag("contact", s.contact)
+    s.lines.put_whole("shape", s.shape)
+    s.lines.put_whole("weather", s.weather)
+    s.lines.put_whole("time", s.tod)
+    s.lines.put_flag("fps", s.fps)
+    s.lines.put_flag("help", s.help)
+    s.lines.put_whole("steer", s.steer)
+    s.lines.put_whole("tilt", s.tilt)
+    s.lines.put_flag("wheels", s.wheels)
+    s.lines.put_flag("damage", s.damage)
+    s.lines.put_whole("cam", s.cam)
+    s.lines.put_whole("stiff", s.stiff)
+    s.lines.put_whole("vibe", s.vibe)
+    s.lines.put_flag("sound", s.sound)
+    s.lines.put_flag("free", s.free)
+    s.lines.put_whole("cash", s.cash)
+    s.lines.put_whole("done", s.done)
+    s.lines.put_long("places", signed(s.found))
+    s.lines.put_whole("sites", (s.found & 2147483647).to_i32())
+}
+
+// ---------------------------------------------------------------- the file
+
+@overflow(wrap) priv fn sum(b: [u8]) -> u32 { let h: u32 = 2166136261
+    for x in b { h = (h ^ x.to_u32()) * 16777619 }
+    h }
+/// One copy: its number first, then the lines, then the sum over all that.
+pub fn pack(l: Lines, count: i64) -> std.bytes.Bytes {
+    let b = std.bytes.Bytes.with_capacity(4096)
+    b.push_str("save=$count\n")
+    for k in l.map.keys_view() { let .Some(v) = l.map.get_view(k) else { continue }
+        b.push_str(k)
+        b.push_byte('=')
+        b.push_str(v)
+        b.push_byte('\n') }
+    let s = sum(b.view_of())
+    b.push_str("end=$s\n")
+    b
+}
+/// Reads one copy. Gives its number, or -1 when it is not whole; the whole lines before the break are read even then.
+pub fn unpack(b: [u8], mut l: Lines) -> i64 {
+    let at: u64 = 0
+    let count: i64 = -1
+    while at < b.len() && b[at] != 0 {
+        let e = at
+        while e < b.len() && b[e] != '\n' && b[e] != 0 { e += 1 }
+        if e >= b.len() || b[e] != '\n' { return -1 }
+        let line = std.text.from_utf8_slice(b[at..e]) ?? ""
+        let q: u64 = line.find("=") ?? 0
+        if q > 0 {
+            let name: str = line[0..q].clone()
+            let v: str = line[q + 1..line.len()].clone()
+            if name == "end" { let s: i64 = std.num.parse_i64(v) ?? -1
+                return if s == sum(b[0..at]).to_i64() { std.num.max(0, count) } else { -1 } }
+            if name == "save" { count = std.num.parse_i64(v) ?? 0 } else { l.put(name, v) }
+        }
+        at = e + 1
+    }
+    -1
+}
+/// The newer whole copy; of a file with none, whatever lines are readable at its start.
+pub fn read(fd: i32) -> Settings needs { sys.C } {
+    let all: Vec<u8> = Vec.filled(ROOM * 2, 0)
+    let done: u64 = 0
+    while done < ROOM * 2 {
+        let got = sys.C.pread(fd, mut all.items.slice_mut(done, ROOM * 2), ROOM * 2 - done, done.to_i64())
+        if got <= 0 { break }
+        done += got.to_u64()
+    }
+    let (a, b) = (Lines.new(), Lines.new())
+    let (na, nb) = (unpack(all[0..ROOM], mut a), unpack(all[ROOM..ROOM * 2], mut b))
+    let second = nb > na
+    let s = if second { Settings.of(b) } else { Settings.of(a) }
+    s.fd = fd
+    s.count = std.num.max(0, std.num.max(na, nb))
+    s.turn = if second { 0 } else if na >= 0 { 1 } else { 0 }
+    s
+}
+/// Writes the copy that is the older one. False when it could not be written; the other one still stands then.
+pub fn Settings.write(mut s: Settings) -> bool needs { sys.C } {
+    s.stale = false
+    if s.fd < 0 { return false }
+    s.gather()
+    s.count += 1
+    let b = pack(s.lines, s.count)
+    let n = b.len()
+    if n + 1 > ROOM { return false }
+    let done: u64 = 0
+    while done < n { let put = sys.C.pwrite(s.fd, b.view_of()[done..n], n - done, (s.turn * ROOM + done).to_i64())
+        if put <= 0 { return false }
+        done += put.to_u64() }
+    s.turn = 1 - s.turn
+    true
+}
+
+test "a setting comes back from its copy" {
+    let s = Settings.new()
+    s.qual = 2
+    s.pick = 2
+    s.weather = 3
+    s.plate = "AB 12"
+    s.paints[3] = 7
+    s.car = 3
+    s.found = 1 << 63 | 5
+    s.lines.put_real("wayx", -12.0625)
+    s.gather()
+    let b = pack(s.lines, 4)
+    let l = Lines.new()
+    assert unpack(b.view_of(), mut l) == 4
+    assert l.real("wayx", 0.0) == -12.0625
+    let t = Settings.of(l)
+    assert t.qual == 2 && t.pick == 2 && t.weather == 3 && t.plate == "AB 12" && t.paints[3] == 7 && t.car == 3
+    assert t.found == 1 << 63 | 5
+}
+test "a copy cut short is known" {
+    let s = Settings.new()
+    s.gather()
+    let b = pack(s.lines, 9)
+    let l = Lines.new()
+    assert unpack(b.view_of()[0..b.len() - 9], mut l) == -1
+    assert l.whole("rate", 0) == 60
+}
