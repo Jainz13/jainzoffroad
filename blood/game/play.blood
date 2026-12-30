@@ -242,6 +242,7 @@ priv fn ms(a: u64, b: u64) -> f32 { (b - a).to_f32() / 1000000.0 }
 // ---------------------------------------------------------------- the game while driving
 
 pub struct Play {
+    pub places: places.Places
     pub w: world.World, pub sim: sim.Sim, pub sc: view.Scene, pub pace: Pace, pub state: i32
     smooth: Smooth, acc: f32, tick: u64, time: f32
     /// where the car goes, and which of GO is next
@@ -266,13 +267,14 @@ pub struct Play {
 pub fn Play.new(move w: world.World) -> Play {
     let cam = view.Camera { at: [0.0, 100.0, 0.0], dir: [0.0, 0.0, 1.0], up: [0.0, 1.0, 0.0], fov: 52.0 }
     let sc = view.Scene { cam, env: env.dusk(), time: 0.0, dt: 0.0, speed: 0.0, looks: [], own: 0 }
-    let p = Play { w, sim: sim.Sim { cars: [veh.Vehicle.new(spec.own())] }, sc, pace: Pace {}, state: TRAVEL, smooth: Smooth { one: [] }, acc: 0.0, tick: 0, time: 0.0
+    let here = places.Places.new(mut w)
+    let p = Play { places: here
+        w, sim: sim.Sim { cars: [veh.Vehicle.new(spec.own())] }, sc, pace: Pace {}, state: TRAVEL, smooth: Smooth { one: [] }, acc: 0.0, tick: 0, time: 0.0
         to: [0.0, 0.0, 0.0], stay: false, next: 0, most: 1, qual: 1, tod: 0, rate: 60, l: 34.0, r: 1246.0
         own: [0; 12], px: [0.0; 12], py: [0.0; 12], dx0: [0.0; 12]
         steer_t: 0.0, steer: 0.0, gas_t: 0.0, gas: 0.0, brk_t: 0.0, brk: 0.0, hand: false, lamps: true, bar: false, ped: Pedals {}, k: [false; 4]
         cam_mode: 0, off_yaw: 0.0, off_pitch: 0.0, off_idle: 9.0, cam_yaw: 0.0, cam_init: false, cl: [0.0; 3], was: [0.0; 4], shake: 0.0
         mud_on: 0.0, snow_on: 0.0, wet_on: 0.0, stuck_t: 0.0, msg: "", msg_t: 0.0, demo: false, demo_t: 0.0, changed: false }
-    p.w.no_side = true
     p.sky()
     p.go()
     p
@@ -285,31 +287,13 @@ pub fn Play.say(mut p: Play, s: str, t: f32) { p.msg.clear()
 /// The picture setting as it is drawn at the chosen frame rate.
 pub fn Play.quality(p: Play) -> view.Quality { view.at(match p.qual { 0 => view.low(), 1 => view.medium(), _ => view.high() }, p.rate) }
 
-/// Where a car is put down at a place: beside the road through it, turned along the road. The Java Places.
-priv fn spot(l: land.Land, name: str) -> Option<[f32; 3]> {
-    for s in l.sites { if s.name != name { continue }
-        let bd: f32 = 1.0e9
-        let dx: f32 = 0.0
-        let dz: f32 = 1.0
-        for r in l.roads { let k: u64 = 0
-            while k + 5 < r.len() {
-                let d = std.f32.hypot((r[k] + r[k + 3]) / 2.0 - s.x, (r[k + 1] + r[k + 4]) / 2.0 - s.z)
-                if d < bd { bd = d
-                    dx = r[k + 3] - r[k]
-                    dz = r[k + 4] - r[k + 1] }
-                k += 3
-            } }
-        let yaw = std.f32.atan2(dx, dz)
-        let (f, g) = std.f32.sin_cos(yaw)
-        return .Some([s.x + g * 7.5, s.z - f * 7.5, yaw])
-    }
-    .None
-}
 /// Sets off for the next place; the land there is made first, with a loading bar.
 pub fn Play.go(mut p: Play) {
     let i = p.next
     p.next = (i + 1) % 4
-    if spot(p.w.land, GO[i]) is .Some(at) { p.to = [at[0], at[1], at[2]] } else { p.say("${GO[i]} is not on the map", 3.0)
+    let n = p.places.find(GO[i])
+    if n >= 0 { let k = n.to_u64()
+        p.to = [p.places.all[k].bx, p.places.all[k].bz, p.places.all[k].yaw] } else { p.say("${GO[i]} is not on the map", 3.0)
         if p.state == DRIVE { return } }
     p.state = TRAVEL
     p.stay = false
@@ -336,6 +320,7 @@ priv fn Play.arrive(mut p: Play) {
     p.cam_init = false
     if p.stay { p.stay = false
         return }
+    let _ = p.places.near(mut p.w, t[0], t[1])
     p.sim.cars[0].place(mut p.w, t[0], t[1], t[2])
     p.sim.cars[0].gear_mode = 1
     p.sim.cars[0].help = true
@@ -497,6 +482,7 @@ pub fn Play.frame(mut p: Play, dt: f32, left: u64) {
     if p.tick % 8 == 0 { p.w.centre(p.sim.cars[0].p[0], p.sim.cars[0].p[2], false) }
     if p.demo { p.demo_t += dt
         p.gas_t = if p.demo_t > 1.0 { 0.7 } else { 0.0 } }
+    let _ = p.places.near(mut p.w, p.sim.cars[0].p[0], p.sim.cars[0].p[2])
     p.drive(dt)
     p.scene(dt)
 }
