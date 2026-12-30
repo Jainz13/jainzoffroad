@@ -9,7 +9,7 @@ class Desk:
         if gl: s.context(w, h)
         s.l = C.CDLL(lib); s.fd = os.open(pack, os.O_RDONLY); s.game = s.call('open', C.c_uint64, C.c_int(s.fd), C.c_int64(0), C.c_int(2))
         if not s.game: sys.exit('open failed')
-        if save: s.keep = os.open(save, os.O_RDWR | os.O_CREAT, 0o600); s.go('save_file', C.c_int(s.keep), res=None)
+        if save: s.keep = os.open(save, os.O_RDWR | os.O_CREAT, 0o600); s.go('save_1file', C.c_int(s.keep), res=None)
         s.stop = False; s.made = 0; mail = s.go('mail', res=C.c_uint64); s.hand = threading.Thread(target=s.land, args=(mail,), daemon=True); s.hand.start()
     def land(s, mail):
         """the second thread, as in the phone's shell"""

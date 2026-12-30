@@ -184,7 +184,8 @@ pub fn back(env: u64, cls: u64, game: u64) -> i32 { let _ = env ^ cls
             p.page.leave = false }
         n } ?? 1 }
 /// The file of the save, open for reading and writing. Before the first picture.
-@export("Java_com_jainz_blood_Native_save_file")
+/// (Java writes an underline in a name as _1 here.)
+@export("Java_com_jainz_blood_Native_save_1file")
 pub fn save_file(env: u64, cls: u64, game: u64, fd: i32) { let _ = env ^ cls
     let _ = std.hot.try_with_box_mut<Game, bool>(game) { mut g => g.fd = fd
         true } }
