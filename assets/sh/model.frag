@@ -108,6 +108,7 @@ void main(){
     alb=mix(alb,alb*2.1+vec3(.018,.014,.010),w*.6);alb*=(.82+.36*g)*(1.-.45*cr);rough=clamp(mix(rough,.34,w*.6)+(g-.5)*.22,.1,1.);N=normalize(N+(vec3(g,c,b)-.5)*.10);}
   if(k==12){float g=texture(uNoise,vO.xz*9.+vO.y*5.).g;alb*=.88+.24*g;}
   if(!cabin){float rw=uWx.y*(1.-sd);alb*=1.-.22*rw*(1.-coat)*(k==1||k==2?0.:1.);rough=mix(rough,min(rough,.22),rw*.75*(.4+.6*max(N.y,0.)));if(uWx.x>0.&&dc<14.){vec3 rn;if(vN.y>.75&&k!=2){vec2 dn=drops(vO.xz*2.2);rn=vec3(dn.x,0.,dn.y)*.5;}else{rn=runs(vec2(abs(vN.x)>.6?vO.z:vO.x,vO.y));water=rn.z;rn=vec3(rn.xy,0.);rn=abs(vN.x)>.6?rn.zyx:rn;}if(!lens)N=normalize(N+rn*.22);N0=normalize(N0+rn*.22);}}
+  {float t=dot(N,V);if(t<.04&&k!=2)N=normalize(N+V*(.04-t));}   // at the very edge a smoothed normal can look away from the eye: those points came out black
   float spark=0.; if(!lens&&!cabin&&k!=2)N0=N; if(k==2)N0=N;
   if(k==1&&dc<7.){float f=(1.-smoothstep(2.5,6.,dc))*max(coat,0.);vec2 q=vN.y*vN.y>.5?vO.xz:(abs(vN.x)>.6?vO.zy:vO.xy);vec3 pl=texture(uNoise,q*8.).rgb-.5;N0=normalize(N+pl*.020*f);
     if(uPaint.a>.5&&uPaint.a<1.5){vec2 fq=q*460.;float fw=max(length(dFdx(fq)),length(dFdy(fq)));float h=hash12(floor(fq));spark=smoothstep(.90,1.,fract(h*5.+dot(V,vec3(5.1,3.7,6.3))))*(1.-smoothstep(.6,1.6,fw))*f;}}

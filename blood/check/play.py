@@ -163,7 +163,7 @@ def settings():
     ok('Low, Medium, High', sorted(got) == [0, 1, 2], got)
     while num('qual') != 2: row(0, contact())
     row(2, True); a = num('contact'); d.frame(); row(2, True); ok('contact shadows off and on', a == 0 and num('contact') == 1 and num('shown') == 1); got = []
-    for i in range(3): row(1, True); got.append((num('rate'), d.frame()))
+    for i in range(3): row(1, True); r = num('rate'); resume(); [d.frame() for i in range(3)]; got.append((r, d.frame())); menu()
     ok('30, 60, 120', sorted(a for a, b in got) == [30, 60, 120] and all(a == b for a, b in got), got); got = []
     for i in range(4): row(4, True); w = int(num('weather')); resume(); [d.frame() for i in range(3)]; got.append((w, round(num('rain'), 1), round(num('mist'), 1))); pic('weather%d' % w); menu()
     ok('four weathers', sorted(a[0] for a in got) == [0, 1, 2, 3] and [a for a in got if a[0] == 2][0][1] > .5 and [a for a in got if a[0] == 1][0][2] == 1, got); got = []

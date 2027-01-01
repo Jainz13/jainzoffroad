@@ -1,7 +1,7 @@
 #!/bin/bash
 # Routes, offers, auto drive and whole jobs in Blood against the Java version. Prints the results of both where they differ, and the time to plan a way. Use: drives.sh [EMPTY FOLDER]
 cd "$(dirname "$0")/../.."; unset JAVA_TOOL_OPTIONS; T=$(realpath -m "${1:-/tmp/offroad-drives}"); L=${LIBS:-lib/desktop}; mkdir -p "$T/cls"
-javac -nowarn -d "$T/cls" -cp "$L/*" $(find src test blood/check -name '*.java') 2>&1 | grep -v ^Note; (cd blood/game && BLOOD_CC="$PWD/../ndk/clang" blood build drives.main -o "$T/drives") || exit 1
+javac -nowarn -d "$T/cls" -cp "$L/*" $(find src test blood/check -name '*.java') blood/bench/Drive.java 2>&1 | grep -v ^Note; (cd blood/game && BLOOD_CC="$PWD/../ndk/clang" blood build drives.main -o "$T/drives") || exit 1
 J="java -Dauto=true -Xmx1500m -cp $T/cls:$L/* com.jainz.offroad.Drives"; B="$T/drives assets/world.bin assets/rocks.bin"; set -f
 both() { $J "$@" | grep -E "$K" > "$T/$N.java"; $B "$@" | grep -E "$K" > "$T/$N.blood"; echo "== $N: $(wc -l < "$T/$N.blood") lines"; python3 blood/check/same.py "$T/$N.java" "$T/$N.blood"; }
 K=. N=plan both plan; K=RESULT N=auto both auto 0,1,0 3,1,1 6,1,0
