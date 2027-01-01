@@ -2,6 +2,8 @@
 
 An open-world off-road game for Android: 8 x 8 km island, nine 4x4s from two invented makers, a workshop, hauling, towing and rescue jobs.
 
+The same game is also written in the Blood language, in the folder [blood](blood/README.md). That version (0.8-blood-3) has everything 0.7 has and installs beside it as its own app.
+
 ## Install
 Copy `JainzOffroad-0.7.apk` to the phone and open it. Allow installs from that app when Android asks. Needs Android 8 or newer.
 A later version installs over an older one only if it is signed with the same key. The key is private and is not in the GitHub repository, so an app built there is for testing.
