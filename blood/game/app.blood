@@ -129,6 +129,7 @@ priv fn one(mut g: Game, w: i32, h: i32, dt: f32) -> i32 needs { gl.Gl, sys.C } 
             gl.Gl.bind_framebuffer(gl.FRAMEBUFFER, 0)
             gl.Gl.clear_color(0.03, 0.045, 0.075, 1.0)
             gl.Gl.clear(gl.COLOR_BUFFER_BIT) }
+        if v.stuck { fail sys.Stop { what: "the phone refused the pictures to draw into, ${v.f.w}x${v.f.h}" } }
         u.begin(w, h)
         if p.state == play.DRIVE { p.hud(mut u, v.draws, v.tris, v.f.w, v.f.h) } else { pages.draw(mut p, mut u) }
         padplay.draw(mut p, mut u, p.state == pages.MAP, p.state == pages.GARAGE)

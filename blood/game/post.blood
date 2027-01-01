@@ -41,6 +41,8 @@ pub fn may(mut p: glx.Prog, log: i32) -> bool needs { gl.Gl, sys.C } {
 }
 pub fn Post.scene(p: Post) -> glx.Target { p.t_scene }
 
+/// Can the two that everything goes through be drawn into?
+pub fn Post.whole(p: Post) -> bool { p.t_scene.ok && p.t_fin.ok }
 pub fn Post.targets(mut p: Post, w: i32, h: i32, q: view.Quality, hdr: bool, small: bool) needs { gl.Gl } {
     for t in [p.t_scene, p.t_fin, p.t_vol, p.t_ao] { t.free() }
     for t in p.bloom { t.free() }

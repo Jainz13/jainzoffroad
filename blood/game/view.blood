@@ -56,6 +56,8 @@ pub struct View {
     pub choose: f32
     /// milliseconds of the last picture by part: 0 new land, 1 fine ground and tread, 2 choosing plants, 3 shadows, 4 mirror, 5 scene, 6 rest
     pub parts: [f32; 8]
+    /// the phone refused the pictures to draw into, plain ones too
+    pub stuck: bool
     pub q: Quality, pub draws: i32, pub tris: i32
     /// less than 1 when the graphics can't keep up
     pub dyn_scale: f32
@@ -128,7 +130,7 @@ pub fn View.new(pack: sys.Pack, w: world.World, q: Quality, log: i32) -> View ne
     let props = props.Props.new(pack, cars.shapes)?
     props.check()?
     let signs = signs.Signs.new(pack, log)?
-    let v = View { q, choose: 0.0, parts: [0.0; 8], draws: 0, tris: 0, dyn_scale: 1.0, hdr, small, sky, cube, dep, flake, flake_ok, ground, cars, flora, post: move after, air, props, signs, noise, branch, cube_tex: 0, vao: glx.gen_vao(), quad, flake_vao, env: [], sh: [0.0; 27]
+    let v = View { q, choose: 0.0, parts: [0.0; 8], stuck: false, draws: 0, tris: 0, dyn_scale: 1.0, hdr, small, sky, cube, dep, flake, flake_ok, ground, cars, flora, post: move after, air, props, signs, noise, branch, cube_tex: 0, vao: glx.gen_vao(), quad, flake_vao, env: [], sh: [0.0; 27]
         sh0: shade(q.shadow), sh1: shade(q.shadow), spare: shade(q.shadow), refl: glx.Target.none(), f: empty(q), made: 0, out: [0, 0], pvp: m4.id(), has_pvp: false
         far_step: 0, far_now: true, far_x: 0.0, far_z: 0.0, s1x: 1000000000.0, s1z: 0.0, s1age: 0, svp_b: m4.id() }
     trouble(log, "set-up")
@@ -282,6 +284,14 @@ priv fn View.targets(mut v: View, ow: i32, oh: i32) needs { gl.Gl } {
     let light = post.light(v.hdr, v.small)
     v.refl = if v.q.reflect > 0 { glx.Target.new(w / v.q.reflect, h / v.q.reflect, .{ color: light.0, fmt: light.1, kind: light.2, depth: gl.DEPTH_COMPONENT16, mips: true }) } else { glx.Target.none() }
     v.post.targets(w, h, v.q, v.hdr, v.small)
+    // a phone that says it can and then can't: plain colours take half the memory
+    if !v.post.whole() && v.hdr { v.hdr = false
+        v.small = false
+        v.refl.free()
+        v.refl = glx.Target.none()
+        glx.calm()
+        v.post.targets(w, h, v.q, false, false) }
+    v.stuck = !v.post.whole()
     v.has_pvp = false
 }
 
