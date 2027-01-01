@@ -76,7 +76,7 @@ public final class Main extends Activity implements GLSurfaceView.Renderer, Runn
     @Override protected void onResume() { super.onResume(); run = true; here = true; shake.resume(); hear(); view.onResume(); view.queueEvent(new Runnable() { public void run() { last = 0; if (game != 0) Native.resume(game); } }); beat.go(true); }
     @Override protected void onPause() {
         if (!shown && !ready) App.log("LEFT while loading"); run = false; here = false; shake.pause(); tilt.send(false); wished &= ~1; hear(); beat.go(false); final boolean end = isFinishing(); if (end) over = true;
-        view.queueEvent(new Runnable() { public void run() { if (game == 0) return; Native.pause(game); if (end) shut(); } }); // it saves view.onPause(); super.onPause();
+        view.queueEvent(new Runnable() { public void run() { if (game == 0) return; Native.pause(game); if (end) shut(); } }); /* it saves */ view.onPause(); super.onPause();
     }
     /** drawing thread */
     private void shut() { ok = up = false; if (game != 0) Native.close(game); game = 0; }
