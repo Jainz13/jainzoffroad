@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """One long play session, as a player would: garage, workshop, jobs, a rescue, a heavy mission, fuel, damage, map, menu, saves. Prints PASS and FAIL lines.
-   Use: play.py LIB PACK [PICTURE_PREFIX]. ONLY=garage,job plays only those parts (names of the functions below)"""
+   Use: play.py LIB PACK [PICTURE_PREFIX]. ONLY=garage,job plays only those parts (names of the functions below); SIZE=320x144 for small pictures"""
 import ctypes as C, math, os, struct, sys, tempfile, time
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'tools')); from desk import Desk
 OUT = sys.argv[3] if len(sys.argv) > 3 else None; T0 = time.time(); bad = []; n = 0
@@ -8,9 +8,9 @@ NUM = {k: i for i, k in enumerate('''state car paint owned cash done free has st
 fragile bx bz byaw px pz pump kind sites found action jx jz tx tz jkind pay tank engine wayleft wx wz pick shown rain mist held price cost cars up drive lock helped mission sx sz to from home gear wayset msg_t may opay obig okind rope cargo other ox oz
 lamps fps wheel gap odist road roadyaw'''.split())}
 LOAD, TRAVEL, DRIVE, GARAGE, SHOP, JOBS, MAP, MENU, MISSIONS = range(9)
-SAVE = tempfile.mktemp(prefix='offroad-play-', suffix='.save'); d = None; R = 1566; L = 34; MID = 800
+SIZE = [int(v) for v in os.environ.get('SIZE', '640x288').split('x')]; SAVE = tempfile.mktemp(prefix='offroad-play-', suffix='.save'); d = None; R = 1566; L = 34; MID = 800
 def start():
-    global d; d = Desk(sys.argv[1], sys.argv[2], 640, 288, save=SAVE); assert d.go('start'); d.settle()
+    global d; d = Desk(sys.argv[1], sys.argv[2], *SIZE, save=SAVE); assert d.go('start'); d.settle()
 def num(k, i=0): return d.go('testplay', C.c_int(NUM[k]), C.c_int(int(i)), res=C.c_float)
 def words(k):
     b = b''
@@ -23,7 +23,9 @@ def put(k, a=0, b=0, c=0): d.go('testput', C.c_int(k), C.c_float(a), C.c_float(b
 def ok(name, good, more=''):
     global n; n += 1; bad.append(name) if not good else None
     print(('PASS ' if good else 'FAIL ') + name + ('' if good and not more else '   ' + str(more) if good else '   %s state %d at %d,%d says "%s"' % (more, num('state'), num('x'), num('z'), said())), flush=True)
-def pic(name): OUT and d.save(OUT + '-' + name + '.png')
+def pic(name):
+    if num('state') != TRAVEL: d.frame()
+    OUT and d.save(OUT + '-' + name + '.png')
 def tap(x, y): d.tap(x, y)
 def hold(f, x, y): k = 1600 / d.w; d.touch(f, 0, x / k, y / k)
 def up(f): d.touch(f, 2, 0, 0)
@@ -92,8 +94,8 @@ def drive():
 def jobpage(i):
     tap(R - 340, 52); ok('jobs page', num('state') == JOBS, '%d offers' % num('offers'))
 def auto_to_end(name, limit=900):
-    tap(R - 56, 440); ok(name + ': auto drive on', num('auto'), said()); t = time.time(); skip(limit, lambda: not num('auto'), 2)
-    ok(name + ': auto drive comes there', not num('auto') and num('action') > 0 or 'reached' in said(), '%d m left, %s, %d s' % (num('left'), said(), time.time() - t))
+    was = num('x'), num('z'); tap(R - 56, 440); ok(name + ': auto drive on', num('auto'), said()); t = time.time(); skip(limit, lambda: not num('auto'), 2)
+    ok(name + ': auto drive comes there', not num('auto') and num('action') > 0 or 'reached' in said(), '%d m away from the start, %d m left, %s, %d s' % (math.hypot(num('x') - was[0], num('z') - was[1]), num('left'), said(), time.time() - t))
 def act(): tap(MID, 548)
 def job():
     at_place(int(num('home'))); jobpage(1); pic('jobs'); tap(MID, 112 + 116 + 50); ok('goods job taken', num('has') and num('state') == DRIVE, words(1) + ', ' + said())
@@ -113,10 +115,16 @@ def beside_road(dist, back=0):
 def rescue():
     at_place(int(num('home'))); jobpage(1); tap(MID, 112 + 50); ok('rescue taken', num('has') and num('jkind') == 1, words(1)); beside_road(0); skip(12, lambda: num('other') > 0, .5); ok('the stuck car is there', num('other') > 0, '%d m away' % math.hypot(num('ox') - num('x'), num('oz') - num('z')))
     # across the road, nose to the stuck car, as a player would stand
-    x, z = num('ox'), num('oz'); rx, rz = num('road', 0), num('road', 1); yaw = num('roadyaw'); k = math.hypot(x - rx, z - rz); best = (rx + (rx - x) / k * 1, rz + (rz - z) / k * 1)
+    x, z = num('ox'), num('oz'); rx, rz = num('near', 0), num('near', 1); k = math.hypot(x - rx, z - rz); best = (rx + (rx - x) / k * 1, rz + (rz - z) / k * 1)
     stand(*best, math.atan2(x - rx, z - rz)); skip(1); pic('stuck'); ok('Tow rope is offered', num('action') == 5, '%.0f m' % math.hypot(num('ox') - num('x'), num('oz') - num('z'))); act(); ok('rope on', num('winch') and num('stage') == 1, said()); done = num('done')
     if num('drive') != 2: tap(MID - 152, 655); tap(MID - 152, 655) if num('drive') != 2 else None
-    hold(2, R - 195, 580); skip(50, lambda: num('done') > done, .5); up(2); ok('pulled onto the road', num('done') == done + 1 and num('winch') == 0, said()); pic('rescued')
+    tap(MID - 52, 655); far = lambda: round(math.hypot(num('ox') - num('near', 0), num('oz') - num('near', 1)), 1); way = [far()]
+    for go in range(12):
+        if go % 2 == 0: num('hand') or tap(MID + 148, 655); hold(2, MID - 50, 550)
+        else: num('hand') and tap(MID + 148, 655); hold(2, R - 195, 580)
+        skip(6, lambda: num('done') > done, .2); up(2); way.append(far())
+        if num('done') > done: break
+    print('     metres from the road', way); ok('pulled onto the road', num('done') == done + 1 and num('winch') == 0, said()); pic('rescued')
     if num('has'): tap(R - 340, 52); tap(400, 360); tap(1225, 57)
 def mission():
     at_place(int(num('home'))); tap(R - 340, 52); tap(970, 57); ok('heavy missions page', num('state') == MISSIONS); tap(280 + 262 + 120, 150); tap(280 + 120, 150); pic('missions'); tap(280 + 532 + 26 + 100, 610); ok('mission taken', num('mission') == 0 and num('state') == DRIVE, words(1) + ', ' + said())
@@ -131,10 +139,10 @@ def mission():
     ok('Drop off is offered', num('action') == 4); pic('drop'); act(); ok('mission done', num('done') == done + 1 and num('trailer') < 0, said())
 def trailer_yaw(): return d.go('testplay', C.c_int(NUM['tx']), C.c_int(0), res=C.c_float) * 0 + num('traileryaw')
 def fuel():
-    i = next(k for k in range(int(num('sites'))) if num('pump', k)); stand(num('px', i) + 4, num('pz', i), 0); put(1, 5); put(4, .5); skip(1); said_ = said(); skip(8); ok('the pump fills and repairs', num('fuel') > num('tank') - 2 and num('damage') < .02, '%s, %.0f l' % (said_, num('fuel')))
-    put(1, .02); gas(True); skip(6); gas(False); ok('runs dry', num('fuel') <= 0 and not num('engine'), said()); ok('and says so', 'Out of fuel' in said() or num('msg_t') > 0); pic('dry')
+    i = next(k for k in range(int(num('sites'))) if num('pump', k)); a, b = num('bx', i) - num('px', i), num('bz', i) - num('pz', i); k = min(1, 5 / math.hypot(a, b)); stand(num('px', i) + a * k, num('pz', i) + b * k, 0); put(1, 5); put(4, .5); skip(1); said_ = said(); skip(8); ok('the pump fills and repairs', num('fuel') > num('tank') - 2 and num('damage') < .02, '%s, %.0f l' % (said_, num('fuel')))
+    stand(num('bx', place('Dairy farm')), num('bz', place('Dairy farm')), 0); put(1, .001); gas(True); skip(9); gas(False); ok('runs dry', num('fuel') <= 0 and not num('engine'), said()); ok('and says so', 'Out of fuel' in said() or num('msg_t') > 0); pic('dry')
     menu(); side(3); ok('towed', num('state') == DRIVE and num('fuel') > num('tank') - 1 and num('damage') == 0, said())
-    put(5); skip(2); ok('on its side', num('up') < .5, '%.2f' % num('up')); menu(); side(1); skip(1); ok('recovered', num('up') > .8 and num('state') == DRIVE, '%.2f' % num('up'))
+    put(5); skip(.3); ok('on its side', num('up') < .5, '%.2f' % num('up')); menu(); side(1); skip(1); ok('recovered', num('up') > .8 and num('state') == DRIVE, '%.2f' % num('up'))
 def damage():
     menu(1); a = num('fragile'); row(4); ok('damage off', a == 1 and num('fragile') == 0); resume(); put(4, 0); put(3, 5); skip(3); ok('a hard landing does no harm', num('damage') == 0, num('damage')); menu(1); row(4); resume(); put(3, 5); skip(3); ok('damage on: it does', num('damage') > .01, '%.2f' % num('damage')); put(4, 0); skip(1); menu(); side(1)
 def auto():
@@ -164,7 +172,7 @@ def settings():
     menu(1); d.go('tell', C.c_int(0), C.c_int(1), res=None); got = []
     for i in range(3):
         row(1); s = int(num('steer')); resume(); d.frame(); pic('steer%d' % s); x = num('wheel')
-        if s == 0: hold(4, L + 138, 566); d.touch(4, 1, (L + 238) / 2.5, 566 / 2.5); skip(.5); y = num('wheel'); up(4)
+        if s == 0: hold(4, L + 138, 566); d.touch(4, 1, (L + 238) / 1600 * d.w, 566 / 1600 * d.w); skip(.5); y = num('wheel'); up(4)
         elif s == 1: hold(4, L + 190, 620); skip(.5); y = num('wheel'); up(4)
         else:
             for k in range(20): d.go('axis', C.c_int(10), C.c_float(0), res=None); d.frame()
@@ -177,12 +185,12 @@ def settings():
     row(1); ok('no tilt sensor, no tilt', num('steer') == 0 and 'no tilt' in words(3), words(3)); resume()
 def contact(): return num('qual') == 2 or True
 def demo():
-    d.go('demo', res=None); t = time.time(); k = 0
-    while time.time() - t < 280 and num('demodone') != 1: d.frame(1 / 20); k += 1
-    ok('the demo comes to its end', num('demodone') == 1, '%d pictures, %d s' % (k, time.time() - t))
+    d.go('demo', res=None); t = time.time(); k = 0; seen = set(); pics = set(); shot = lambda k: k % 40 == 39 and k not in pics and (pic('demo%d' % k), k)[1]
+    while time.time() - t < 280 and num('demodone') != 1: d.frame(1 / 20); k += num('state') != TRAVEL; num('state') == TRAVEL and time.sleep(.01); seen.add(int(num('state'))); pics.add(shot(int(k)))
+    ok('the demo comes to its end', num('demodone') == 1, '%d pictures, %d s' % (k, time.time() - t)); ok('and saw workshop, jobs, map and road', {DRIVE, SHOP, JOBS, MAP} <= seen | {GARAGE}, seen)
 ALL = 'garage workshop drive job saved rescue mission fuel damage auto spawn settings demo'.split()
 if __name__ == '__main__':
-    NUM.update(traileryaw=94, demodone=95); start()
+    NUM.update(traileryaw=94, demodone=95, near=96); start()
     for p in os.environ.get('ONLY', ','.join(ALL)).split(','):
         if num('state') == GARAGE and p not in ('garage', 'workshop', 'drive', 'demo'): tap(R - 135, 643); there()
         print('== %s, %d s' % (p, time.time() - T0), flush=True); globals()[p]()

@@ -17,7 +17,6 @@ pub fn testskip(env: u64, cls: u64, game: u64, n: i32, dt: f32) -> i32 { let _ =
                         if p.tick % 8 == 0 { p.w.centre(at[0], at[2], false) }
                         return i } }
                 for u in g.ui { let _ = pages.frame(mut p, u, dt, left) }
-                p.w.fresh.clear()
                 p.hidden()
                 if p.set.stale { pages.save(mut p)
                     provide { sys.C } { if p.set.fd >= 0 { let _ = p.set.write() } } }
@@ -54,6 +53,8 @@ fn one(mut p: play.Play, what: i32, i: u64) -> f32 {
         93 => { let r: [f32] = p.w.land.roads[p.jobs.job.road.to_u64()]
             let k = p.jobs.job.pt.to_u64() * 3
             std.f32.atan2(r[k + 3] - r[k - 3], r[k + 4] - r[k - 2]) }
+        96 => { let o = p.jobs.other.to_u64()
+            p.map.way.road(p.sim.cars[o].p[0], p.sim.cars[o].p[2])[i] }
         94 => { let y: f32 = 0.0
             for k in 1..p.sim.cars.len() { if p.sim.cars[k].passive { y = p.sim.cars[k].yaw() } }
             y }

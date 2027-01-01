@@ -9,6 +9,8 @@ const NAME: [str; 3] = ["mountains", "marsh", "dunes"]
 /// Pictures each step lasts at least, and seconds of driving.
 const FRAMES: i32 = 25
 const SECS: f32 = 5.0
+/// But no longer than this on a slow machine.
+const SLOW: u64 = 15000000000
 
 /// Off to the nearest place more than 300 m away.
 fn drive(mut p: play.Play) {
@@ -35,9 +37,10 @@ pub fn step(mut d: Demo, mut p: play.Play, dt: f32, log: i32) needs { sys.C } {
     let road = p.state == play.DRIVE
     if road { d.dist += p.sim.cars[0].speed().abs() * dt
         if d.frames == 3 && !p.auto.auto { p.tap_auto() } }
-    if d.frames < FRAMES || road && d.t < SECS { return }
+    let ns = std.perf.now_ns() - d.from
+    if d.frames < FRAMES || road && d.t < SECS && ns < SLOW { return }
     let c = p.sim.cars[0]
-    let ms = (std.perf.now_ns() - d.from) / 1000000 / d.frames.to_u64()
+    let ms = ns / 1000000 / d.frames.to_u64()
     sys.log(log, "DEMO step ${d.step} state ${p.state} ${c.s.id} at ${c.p[0].to_i32()},${c.p[2].to_i32()} speed ${(c.speed() * 3.6).to_i32()} km/h, moved ${d.dist.to_i32()} m, $ms ms a frame, auto ${p.auto.auto}, job ${p.jobs.has}, stage ${p.jobs.stage}")
     d.frames = 0
     d.t = 0.0

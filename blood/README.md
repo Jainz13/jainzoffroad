@@ -9,6 +9,8 @@ The game is being rewritten in [Blood](https://github.com/anomalyco/blood) (0.0.
 - `tools/desk.py`: runs the same library on a computer without a screen and saves pictures.
 - `tools/emulator.sh`: the test on an Android emulator: the demo to its end, other screen shapes, home and back.
 - `check/names.sh`: do the shell and the library know the same calls? `build_apk.sh` stops when not.
+- `tools/emulator.sh`: the test on an Android emulator. The game plays itself there (`game/demo.blood`).
+- `check/play.py LIB PACK [PICTURE_PREFIX]`: one long play session through everything, PASS and FAIL lines. `ONLY=job,rescue` for parts of it.
 
 It uses the shaders and data in `../assets`, the same as the Java version.
 
